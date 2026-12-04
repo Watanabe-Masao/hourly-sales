@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp, LV } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
-import { periodLabel, hourLabel } from '../lib/period';
+import { periodLabel, hourLabel, periodDates } from '../lib/period';
+import { hourIn } from '../lib/agg';
+import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money, fmtInt, rateTxt, metricLabel } from '../lib/fmt';
 import { ImportScreen } from './ImportScreen';
-import { SalesTable, CMPC, OTHER, chainOf } from './SalesTable';
+import { SalesTable, OTHER, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
-import { CellPanel, type Scope } from './CellPanel';
+import { CellPanel } from './panel/CellPanel';
+import { Toast } from './toast';
 import { useTable } from './useTable';
 
 export function App() {
@@ -35,6 +38,18 @@ function Main({ onImport }: { onImport: () => void }) {
   const data = useTable();
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [scope, setScope] = useState<Scope | null>(null);
+  const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
+  const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
+  const colors = useMemo(() => (data ? rankColors(data.rows) : new Map<number, string>()), [data]);
+  const openCell = (rowId: number | null, colKey: number | null) => {
+    const node: Node = rowId != null && data ? [data.level, rowId] : v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
+    setScope({
+      node,
+      store: colKey != null && v.axis === 'store' ? colKey : v.store,
+      dates: colKey != null && v.axis === 'date' ? [colKey] : pdates,
+      hours: colKey != null && v.axis === 'hour' ? [colKey] : tableHours,
+    });
+  };
   const [menu, setMenu] = useState(false);
 
   const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
@@ -43,10 +58,10 @@ function Main({ onImport }: { onImport: () => void }) {
     if (!data) return [];
     const rows = data.rows.map((r) => [r.id, Math.max(0, r.t[1])] as [number, number]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
     const T = rows.reduce((a, b) => a + b[1], 0) || 1;
-    const top = rows.slice(0, 7).map(([id, x], i) => ({ id, x, p: x / T, c: CMPC[i], n: ds.levels[data.level][id][0] }));
+    const top = rows.slice(0, 7).map(([id, x]) => ({ id, x, p: x / T, c: colors.get(id) || OTHER, n: ds.levels[data.level][id][0] }));
     const rest = rows.slice(7).reduce((a, b) => a + b[1], 0);
     return rest > 0 ? [...top, { id: -1, x: rest, p: rest / T, c: OTHER, n: `他 ${rows.length - 7}件` }] : top;
-  }, [data, ds]);
+  }, [data, ds, colors]);
 
   return (
     <div className="app">
@@ -77,7 +92,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <div className="cmpl">{band.map((g) => <button key={g.id} disabled={g.id < 0} onClick={() => data.level < 3 && set({ path: chainOf(ds, data.level, g.id), flat: null })}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
         </section>
       )}
-      <main className="wrap">{data ? <SalesTable data={data} onCell={(rowId, colKey) => setScope({ rowId, colKey })} /> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap">{data ? <SalesTable data={data} color={colors} onCell={openCell} /> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
         <button onClick={() => setSheet('period')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
@@ -86,7 +101,8 @@ function Main({ onImport }: { onImport: () => void }) {
         <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
       </nav>
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
-      {scope && <CellPanel scope={scope} onClose={() => setScope(null)} />}
+      {scope && data && <CellPanel key={scope.node.join(':') + scope.dates.join(',')} init={scope} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level} onClose={() => setScope(null)} />}
+      <Toast />
     </div>
   );
 }
