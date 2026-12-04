@@ -29,8 +29,11 @@ type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
 
 const nodeKey = (n: Node) => n.join(':');
 
-export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose }: {
-  init: Scope; pdates: number[]; tableHours: number[]; tableColors: Map<number, string>; tableLevel: number; onClose: () => void;
+export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout }: {
+  init: Scope; pdates: number[]; tableHours: number[]; tableColors: Map<number, string>; tableLevel: number;
+  /** ひとつ前の画面へ */ onClose: () => void;
+  /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
+  /** 商品のとき：売り切れの疑い（最後に売れた時刻の日別推移）へ */ onStockout?: (item: number, store: number | null, date: number | null) => void;
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
@@ -217,7 +220,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     const d = sc.dates;
     const per = sameArr(d, pdates) ? {} : d.length === 1 ? { period: `d:${d[0]}` } : { period: 'custom', from: d[0], to: d[d.length - 1] };
     set({ path, flat: null, h1: all ? null : sc.hours[0], h2: all ? null : sc.hours[sc.hours.length - 1], ...per, ...(sc.store !== v.store ? { store: sc.store } : {}) });
-    onClose(); toast('表で開きました');
+    (onExit ?? onClose)(); toast('表で開きました');
   };
 
   const title = (
@@ -297,6 +300,9 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
           <ShareTable keys={dIdx} label={(k) => ds.dates[k].label} src={serD} sel={new Set(dsc.dates)} mi={mi} unit={v.unit}
             onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
         </section>
+      )}
+      {sc.node[0] === 3 && onStockout && (
+        <div className="sobtn"><button onClick={() => onStockout(sc.node[1], sc.store >= 0 ? sc.store : null, sc.dates.length === 1 ? sc.dates[0] : null)}>最後に売れた時刻の日別推移（売り切れの疑い）</button></div>
       )}
       <p className="hint">{line === 'disc' ? '黄色の線は値引率（右の目盛り）。' : 'オレンジの線は累積構成比（左から足して右端で100%）。'}棒をタップ → その数字を読む。横になぞる → パネル全体をその範囲に絞る。薄い棒は表の絞り込みの外</p>
     </Shell>

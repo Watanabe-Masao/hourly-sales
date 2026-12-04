@@ -239,3 +239,40 @@ button { font: inherit; color: inherit; }
 .ovsh { position: fixed; z-index: 6; pointer-events: none; width: 28px; opacity: 0; transition: opacity .3s; }
 .ovsh.l { background: radial-gradient(60% 50% at 0 50%, rgba(148,163,184,.22), transparent); }
 .ovsh.r { background: radial-gradient(60% 50% at 100% 50%, rgba(148,163,184,.22), transparent); }
+
+/* 次にできること */
+.nx { position: sticky; left: 0; width: min(100vw, 640px); box-sizing: border-box; padding: 12px max(3vw, 10px) 8px; }
+.nx h4 { margin: 0 0 6px; font-size: 12px; color: var(--mut); }
+.nx button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-bottom: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--zone); text-align: left; cursor: pointer; }
+.nx svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--co); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nx span { flex: 1; min-width: 0; }
+.nx b { display: block; font-size: 14px; }
+.nx small { display: block; font-size: 12px; color: var(--mut); }
+.nx i { font-style: normal; color: var(--mut); }
+
+/* 売り切れの疑い */
+.sodays { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 0 8px; }
+.sodays::-webkit-scrollbar { display: none; }
+.sodays button { flex: none; min-height: 36px; border: 1px solid var(--line); background: none; color: var(--mut); border-radius: 18px; padding: 0 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.sodays button[aria-pressed=true] { background: var(--co); border-color: var(--co); color: #fff; }
+.sohelp { font-size: 11px; color: var(--mut); margin: 0 0 6px; line-height: 1.5; }
+.sonote { font-size: 11px; color: var(--mut); margin: 10px 0 0; line-height: 1.5; }
+.son { color: var(--mut); font-size: 13px; padding: 16px 0; text-align: center; }
+.sosv { display: block; width: 100%; height: auto; }
+.sosv text { font-family: "Inter", "Noto Sans JP", sans-serif; }
+.soax { fill: var(--mut); font-size: 10px; }
+.sonm { fill: var(--ink); font-size: 11px; }
+.sor { cursor: pointer; outline: none; }
+.sor .sobg { fill: transparent; }
+.sor.on .sobg, .sor:focus-visible .sobg { fill: color-mix(in srgb, var(--co) 16%, transparent); }
+.sotrw { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sost { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
+.sost small { margin-left: 6px; font-weight: 500; color: var(--mut); font-size: 11px; }
+.soinfo { margin: 4px 0 0; font-size: 12px; color: var(--mut); min-height: 18px; }
+.soinfo em { font-style: normal; color: #ef5d6b; font-weight: 700; }
+.soleg { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--mut); margin: 4px 0; }
+.soleg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.soleg i.dash { height: 0; border-top: 2px dashed var(--mut); border-radius: 0; vertical-align: 3px; width: 12px; }
+.soread { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 12px; }
+.sobtn { display: flex; gap: 6px; margin-top: 10px; }
+.sobtn button { flex: 1; min-height: 44px; border: 1px solid var(--line); background: var(--bg); color: var(--co); border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
