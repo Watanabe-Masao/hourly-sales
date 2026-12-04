@@ -35,7 +35,8 @@ function Main({ onImport }: { onImport: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
-  const data = useTable();
+  const tq = useTable();
+  const data = tq.data;
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [scope, setScope] = useState<Scope | null>(null);
   const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
@@ -92,7 +93,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <div className="cmpl">{band.map((g) => <button key={g.id} disabled={g.id < 0} onClick={() => data.level < 3 && set({ path: chainOf(ds, data.level, g.id), flat: null })}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
         </section>
       )}
-      <main className="wrap">{data ? <SalesTable data={data} color={colors} onCell={openCell} /> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap">{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <SalesTable data={data} color={colors} onCell={openCell} /> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
         <button onClick={() => setSheet('period')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>

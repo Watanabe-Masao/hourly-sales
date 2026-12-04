@@ -41,7 +41,9 @@ export const siblings = (ds: Dataset, n: Node): number[] => {
 
 export const nodeWhere = (n: Node): string[] => (n[0] < 0 ? [] : [`${LCOL[n[0]]} = ${n[1] | 0}`]);
 
-/** 集計から外す条件。keep を指定すると、keep 自身とその上の階層の除外は無視する（外した行を開いても中身が見えるように） */
+/**
+ * 集計から外す条件。どの集計にもこの関数で付ける（決まり）。
+ * keep を指定すると、keep 自身とその上の階層の除外は無視する（外した行を開いても中身が見えるように） */
 export function exWhere(ds: Dataset, ex: string[], keep?: Node): string[] {
   const out: string[] = [];
   for (const e of ex) {
@@ -69,7 +71,7 @@ export function panelSql(ds: Dataset, sc: Scope, pdates: number[], ex: string[])
     kidsH: `SELECT ${kc} AS k, h AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(sc.dates), ...nw].join(' AND ')} GROUP BY 1, 2`,
     kidsD: `SELECT ${kc} AS k, d AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(pdates), 'h IN ' + inList(sc.hours), ...nw].join(' AND ')} GROUP BY 1, 2`,
     tot: `SELECT sum(q) FILTER (WHERE ${pc})::DOUBLE AS pq, sum(a) FILTER (WHERE ${pc})::DOUBLE AS pa, sum(disc) FILTER (WHERE ${pc})::DOUBLE AS pd, sum(disc_ex) FILTER (WHERE ${pc})::DOUBLE AS px, ${SUMS}
-      FROM facts WHERE ${['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...exWhere(ds, ex)].join(' AND ')}`,
+      FROM facts WHERE ${['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...exWhere(ds, ex, sc.node)].join(' AND ')}`,
   };
 }
 
@@ -80,9 +82,9 @@ export function nodeHoursSql(ds: Dataset, n: Node, sc: Scope, ex: string[]) {
 }
 
 /** 同じ階層の項目それぞれの合計（今の範囲） */
-export function siblingSql(ds: Dataset, n: Node, sc: Scope, mi: number) {
+export function siblingSql(ds: Dataset, n: Node, sc: Scope, mi: number, ex: string[]) {
   const par = parentOf(ds, n);
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(par)];
+  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(par), ...exWhere(ds, ex, n)];
   return `SELECT ${LCOL[n[0]]} AS k, sum(${mi ? 'a' : 'q'})::DOUBLE AS v FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
 }
 

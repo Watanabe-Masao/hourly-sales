@@ -88,9 +88,9 @@ button { font: inherit; color: inherit; }
 .cpn { max-width: 640px; }
 .ech.pk { touch-action: pan-y; }
 .cst { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
-.cst .up { border: 0; background: none; color: var(--co); font-size: 12px; font-weight: 600; min-height: 32px; padding: 0 2px; cursor: pointer; }
+.cst .up { border: 0; background: none; color: var(--co); font-size: 13px; font-weight: 600; min-height: 44px; padding: 0 2px; cursor: pointer; }
 .cst .sep { font-style: normal; color: var(--mut); font-size: 12px; }
-.cst .cur { border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 700; min-height: 32px; padding: 0 2px; cursor: pointer; text-align: left; }
+.cst .cur { border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 700; min-height: 44px; padding: 0 2px; cursor: pointer; text-align: left; }
 .cst .cur:disabled { cursor: default; }
 .cst .cur i { font-style: normal; color: var(--mut); font-size: 12px; }
 .rs { margin-left: 6px; min-height: 28px; border: 1px solid var(--co); background: none; color: var(--co); border-radius: 14px; padding: 0 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
@@ -185,3 +185,16 @@ button { font: inherit; color: inherit; }
 .csf .ok { width: auto; margin: 0; padding: 0 16px; min-height: 40px; }
 .toast { position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 40; transform: translateX(-50%); padding: 8px 14px; border-radius: 18px; background: #e8ecf5; color: #0b0f19; font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: tin .18s ease; white-space: nowrap; }
 @keyframes tin { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* パネル：読み込み中・失敗・絞るボタン・選択中の名前・押しやすさ */
+.cpn .shh .ib { min-width: 44px; height: 44px; }
+.cpn:focus { outline: none; }
+.shb.busy > * { opacity: .55; transition: opacity .15s; }
+.err { color: #ef5d6b; font-size: 13px; }
+.rd { display: flex; align-items: center; gap: 8px; }
+.rd > span { flex: 1; min-width: 0; }
+.nar { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--co); border-radius: 18px; background: var(--co); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
+.hln { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 2px 8px; border-radius: 12px; background: color-mix(in srgb, var(--co) 18%, transparent); font-style: normal; font-size: 12px; font-weight: 700; }
+.hln i { width: 8px; height: 8px; border-radius: 2px; }
+.lnt button, .seg button { min-height: 36px; }
+.tmtb tr:focus-visible, .ctb tr:focus-visible { outline: 2px solid var(--co); outline-offset: -2px; }

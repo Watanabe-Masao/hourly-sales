@@ -1,11 +1,12 @@
 // 時間の売れ方：内訳どうしの累積カーブ／ピーク時刻。選んだ項目は、その場で中身まで展開できる
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Dataset } from '../../data/importer';
-import { query } from '../../data/duck';
+import { useSql } from '../../data/useSql';
 import { LV } from '../../state/store';
 import { type Cell } from '../../lib/agg';
 import { byKid, nodeHoursSql, reach, sumArrays, nodeName, type Node, type PanelData, type Row, type Scope } from '../../lib/scope';
 import { EChart } from '../EChart';
+import { tapRow } from '../a11y';
 import { cumCurvesOption, singleOption } from './charts';
 
 export function KidsTime({ ds, data, ids, color, hl, setHl, mi, ox, line, setLine, sc, ex, fmt, dp, setDp }: {
@@ -34,8 +35,8 @@ export function KidsTime({ ds, data, ids, color, hl, setHl, mi, ox, line, setLin
       {mode === 'cum'
         ? <EChart option={curves} height={180} onClick={(p) => p.seriesId != null && tap(Number(p.seriesId))} />
         : <PeakDots ids={ids} ser={ser} color={color} nm={nm} hl={hl} hs={hs} onTap={tap} />}
-      {hl != null && ids.includes(hl) && dp && (
-        <Detail ds={ds} dp={dp} setDp={setDp} color={color(hl)} mi={mi} ox={ox} line={line} setLine={setLine} sc={sc} ex={ex} fmt={fmt} onClose={() => setHl(null)} />
+      {hl != null && dp && (
+        <Detail key={dp.map((n) => n.join(':')).join('>')} ds={ds} dp={dp} setDp={setDp} color={color(hl)} mi={mi} ox={ox} line={line} setLine={setLine} sc={sc} ex={ex} fmt={fmt} onClose={() => setHl(null)} />
       )}
       <table className="tmtb">
         <thead><tr><th /><th>半分</th><th>8割</th><th>ピーク</th></tr></thead>
@@ -43,7 +44,7 @@ export function KidsTime({ ds, data, ids, color, hl, setHl, mi, ox, line, setLin
           {ids.map((id) => {
             const a = ser(id), r5 = reach(a, 0.5), r8 = reach(a, 0.8), pk = a.indexOf(Math.max(...a));
             return (
-              <tr key={id} className={hl === id ? 'on' : ''} onClick={() => tap(id)}>
+              <tr key={id} className={hl === id ? 'on' : ''} {...tapRow(() => tap(id))}>
                 <th><i style={{ background: color(id) }} />{nm(id)}</th>
                 <td>{r5 != null ? hs[r5] + '時台' : '—'}</td><td>{r8 != null ? hs[r8] + '時台' : '—'}</td><td>{pk >= 0 ? hs[pk] + '時台' : '—'}</td>
               </tr>
@@ -73,7 +74,7 @@ function PeakDots({ ids, ser, color, nm, hl, hs, onTap }: {
         while (p > 0 && a[p - 1] >= mx * 0.7) p--;
         while (q < NH - 1 && a[q + 1] >= mx * 0.7) q++;
         return (
-          <g key={id} onClick={() => onTap(id)} style={{ cursor: 'pointer' }}>
+          <g key={id} {...tapRow(() => onTap(id))} aria-label={nm(id)} style={{ cursor: 'pointer' }}>
             <rect x={0} y={yy - rowH / 2} width={W} height={rowH} fill="transparent" />
             <g opacity={hl != null && hl !== id ? 0.25 : 1}>
               <text x={L2 - 6} y={yy + 4} textAnchor="end" className="tnm">{nm(id).slice(0, 8)}</text>
@@ -93,13 +94,9 @@ function Detail({ ds, dp, setDp, color, mi, ox, line, setLine, sc, ex, fmt, onCl
   line: 'cum' | 'disc'; setLine: (l: 'cum' | 'disc') => void; sc: Scope; ex: string[]; fmt: (x: number) => string; onClose: () => void;
 }) {
   const cur = dp[dp.length - 1];
-  const [kids, setKids] = useState<Map<number, Cell[]> | null>(null);
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    query(nodeHoursSql(ds, cur, sc, ex)).then((r) => { if (alive) setKids(byKid(ds, r as unknown as Row[], 'h')); });
-    return () => { alive = false; };
-  }, [ds, cur[0], cur[1], sc, ex]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kq = useSql([nodeHoursSql(ds, cur, sc, ex)], ([r]) => byKid(ds, r as unknown as Row[], 'h'));
+  const kids: Map<number, Cell[]> | null = kq.data;
   const labels = ds.hours.map(String);
   const self = kids ? sumArrays(kids, ds.hours.length) : null;
   const opt = useMemo(() => (self ? singleOption(self, labels, mi, color, line, ox, fmt) : null), [kids, line, mi, color]); // eslint-disable-line react-hooks/exhaustive-deps

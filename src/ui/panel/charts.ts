@@ -43,7 +43,7 @@ export function barLineOption(o: {
     let run = 0;
     const cum = o.lineVals.map((v) => +(((run += v) / tot) * 100).toFixed(1));
     line = {
-      id: 'ln', name: '累積', type: 'line', yAxisIndex: 1, z: 5, symbolSize: 5, lineStyle: { color: C.cum, width: 2.5 }, itemStyle: { color: C.cum },
+      id: 'ln', name: '累積', type: 'line', yAxisIndex: 1, z: 5, symbolSize: 5, showSymbol: n <= 31, lineStyle: { color: C.cum, width: 2.5 }, itemStyle: { color: C.cum },
       data: cum.map((v, i) => (i === markAt && i < n - 1
         ? { value: v, symbolSize: 9, label: { show: true, position: i > n * 0.7 ? 'left' : 'right', formatter: `累積 ${v < 10 ? v.toFixed(1) : v.toFixed(0)}%`, color: '#ffb08f', fontSize: 11, fontWeight: 700, textBorderColor: '#0b0f19', textBorderWidth: 3 } }
         : v)),
@@ -56,7 +56,7 @@ export function barLineOption(o: {
     const mx = Math.max(2, Math.ceil(Math.max(0, ...ok) / 2) * 2);
     const mk = ok.length ? r.indexOf(Math.max(...ok)) : -1;
     line = {
-      id: 'ln', name: '値引率', type: 'line', yAxisIndex: 1, z: 5, symbolSize: 6, connectNulls: false, lineStyle: { color: C.disc, width: 2.5 }, itemStyle: { color: C.disc },
+      id: 'ln', name: '値引率', type: 'line', yAxisIndex: 1, z: 5, symbolSize: 6, showSymbol: n <= 31, connectNulls: false, lineStyle: { color: C.disc, width: 2.5 }, itemStyle: { color: C.disc },
       data: r.map((v, i) => (i === mk && v != null ? { value: v, symbolSize: 9, label: { show: true, position: 'top', formatter: v.toFixed(1) + '%', color: C.disc, fontSize: 11, fontWeight: 700, textBorderColor: '#0b0f19', textBorderWidth: 3 } } : v)),
     };
     y2 = { type: 'value', min: 0, max: mx, interval: mx / 2, axisLabel: { color: C.disc, formatter: '{value}%', fontSize: 10 }, splitLine: { show: false } };

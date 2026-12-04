@@ -34,4 +34,6 @@ export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): stri
   return d.length === 1 ? ds.dates[d[0]].label : `${l(d[0])}〜${l(d[d.length - 1])}`;
 }
 
-export const hourLabel = (h1: number | null, h2: number | null) => (h1 == null || h2 == null ? '終日' : h1 === h2 ? `${h1}時台` : `${h1}〜${h2 + 1}時`);
+/** 時間帯の表示。終わりは「その時台の終わり」（23時台まで→〜24時）。24時台は「24時台まで」とする */
+export const hourLabel = (h1: number | null, h2: number | null) =>
+  h1 == null || h2 == null ? '終日' : h1 === h2 ? `${h1}時台` : h2 >= 24 ? `${h1}〜24時台` : `${h1}〜${h2 + 1}時`;

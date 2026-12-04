@@ -8,6 +8,8 @@ import type { EChartsCoreOption } from 'echarts/core';
 
 echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
+/** move＝なぞっている途中、end＝なぞり終わり（範囲を決める）、tap＝タップ（読み出すだけ）、cancel＝取りやめ */
+export type PickPhase = 'move' | 'end' | 'tap' | 'cancel';
 export type ClickInfo = { dataIndex: number; seriesIndex: number; seriesId?: string };
 
 /**
@@ -17,7 +19,7 @@ export type ClickInfo = { dataIndex: number; seriesIndex: number; seriesId?: str
 export function EChart({ option, height = 200, onClick, pick }: {
   option: EChartsCoreOption; height?: number;
   onClick?: (p: ClickInfo) => void;
-  pick?: (lo: number, hi: number, final: boolean) => void;
+  pick?: (lo: number, hi: number, phase: PickPhase) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
@@ -36,7 +38,7 @@ export function EChart({ option, height = 200, onClick, pick }: {
     ro.observe(box);
 
     // なぞって範囲を選ぶ
-    let st: { a: number; b: number; x0: number; y0: number; pend: boolean } | null = null;
+    let st: { a: number; b: number; x0: number; y0: number; pend: boolean; shown?: boolean } | null = null;
     const idx = (e: PointerEvent) => {
       const r = box.getBoundingClientRect();
       const n = ((c.getOption() as { xAxis?: { data?: unknown[] }[] }).xAxis?.[0]?.data?.length) || 1;
@@ -56,11 +58,11 @@ export function EChart({ option, height = 200, onClick, pick }: {
         try { box.setPointerCapture(e.pointerId); } catch { /* 無視 */ }
       }
       const k = idx(e);
-      if (k !== st.b) { st.b = k; pickRef.current?.(Math.min(st.a, st.b), Math.max(st.a, st.b), false); }
-      else if (!st.pend) pickRef.current?.(Math.min(st.a, st.b), Math.max(st.a, st.b), false);
+      // 同じ棒の上で動いているあいだは何もしない（描き直しを増やさない）
+      if (k !== st.b || !st.shown) { st.b = k; st.shown = true; pickRef.current?.(Math.min(st.a, st.b), Math.max(st.a, st.b), 'move'); }
     };
-    const up = () => { if (!st) return; const s = st; st = null; pickRef.current?.(Math.min(s.a, s.b), Math.max(s.a, s.b), true); };
-    const cancel = () => { if (st && !st.pend) pickRef.current?.(-1, -1, true); st = null; };
+    const up = () => { if (!st) return; const s = st; st = null; pickRef.current?.(Math.min(s.a, s.b), Math.max(s.a, s.b), s.pend ? 'tap' : 'end'); };
+    const cancel = () => { if (st && !st.pend) pickRef.current?.(-1, -1, 'cancel'); st = null; };
     box.addEventListener('pointerdown', down);
     box.addEventListener('pointermove', move);
     box.addEventListener('pointerup', up);
