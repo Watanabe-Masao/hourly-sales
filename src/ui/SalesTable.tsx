@@ -1,0 +1,79 @@
+// 表：行＝今の階層の項目、列＝日別／時間帯／店舗
+import { useMemo } from 'react';
+import { useApp, LV } from '../state/store';
+import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
+
+export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
+export const OTHER = '#64748b';
+
+export function SalesTable({ data, onCell }: { data: TableData; onCell: (rowId: number | null, colKey: number | null) => void }) {
+  const ds = useApp((s) => s.ds)!;
+  const v = useApp((s) => s.v);
+  const set = useApp((s) => s.set);
+  const lvl = data.level;
+  const rows = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
+  // 構成比の色（金額の大きい順に上位7件）
+  const color = useMemo(() => {
+    const m = new Map<number, string>();
+    data.rows.slice().sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
+    return m;
+  }, [data.rows]);
+  const colLabel = (k: number) => (v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`);
+  const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
+  const maxCol = Math.max(1, ...rows.flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
+  const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: 'd', sx: true } : s.sd === 'd' ? { sd: 'a' } : { sk: 'tot', sd: 'd', sx: false }));
+  const arrow = (k: string) => (v.sx && v.sk === k ? (v.sd === 'a' ? ' ▲' : ' ▼') : '');
+  const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
+
+  const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
+    const ox = k != null && outH(k);
+    if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} onClick={() => onCell(rowId, k)} />;
+    const x = metricVal(c, v.metric) || 0;
+    const bg = heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
+    return (
+      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} onClick={() => onCell(rowId, k)}>
+        {cellMain(c, v)}
+        {v.metric === 'a' && <small>{fmtInt(c[0])}点</small>}
+      </td>
+    );
+  };
+
+  return (
+    <table className="tb">
+      <thead>
+        <tr>
+          <th className="nm" onClick={() => sortBy('name')}>{LV[lvl]}（{rows.length}）{arrow('name')}</th>
+          <th className="n" onClick={() => sortBy('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
+          {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        <tr className="sum">
+          <td className="nm">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</td>
+          {td(data.tot, null, null, false)}
+          {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
+        </tr>
+        {rows.map((r) => {
+          const [name, , code] = ds.levels[lvl][r.id];
+          return (
+            <tr key={r.id} className={lvl < 3 ? 'dr' : 'leaf'}>
+              <td className="nm" style={{ boxShadow: color.has(r.id) ? `inset 4px 0 0 ${color.get(r.id)}` : undefined }} onClick={() => drill(r.id)}>
+                <span className="tx">{name}{lvl === 3 && code ? <small>{code}</small> : null}</span>
+              </td>
+              {td(r.t, null, r.id, false)}
+              {data.colKeys.map((k) => td(r.c.get(k), k, r.id))}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export function chainOf(ds: { levels: [string, number, string][][] }, l: number, id: number): number[] {
+  const ids: number[] = [];
+  let x = id;
+  for (let k = l; k >= 0; k--) { ids.unshift(x); x = ds.levels[k][x][1]; }
+  return ids;
+}

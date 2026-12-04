@@ -1,0 +1,37 @@
+// 期間の候補（データにある日付から作る）
+import type { Dataset } from '../data/importer';
+
+export type Preset = { key: string; label: string };
+
+const md = (ymd: string) => ({ y: +ymd.slice(0, 4), m: +ymd.slice(5, 7), d: +ymd.slice(8, 10) });
+
+export function presets(ds: Dataset): Preset[] {
+  const out: Preset[] = [{ key: 'all', label: '全期間' }];
+  const has = (f: (x: ReturnType<typeof md>) => boolean) => ds.dates.some((d) => f(md(d.ymd)));
+  if (has((x) => x.m === 12 && x.d >= 24) && has((x) => x.m === 1 && x.d <= 7)) out.push({ key: 'ny', label: '年末年始' });
+  const months = [...new Set(ds.dates.map((d) => d.ymd.slice(0, 7)))];
+  months.forEach((m) => out.push({ key: `m:${m}`, label: `${+m.slice(5)}月` }));
+  return out;
+}
+
+/** 期間に入る日の番号 */
+export function periodDates(ds: Dataset, period: string, from = 0, to = 0): number[] {
+  const all = ds.dates.map((_, i) => i);
+  if (period === 'all') return all;
+  if (period === 'ny') return all.filter((i) => { const x = md(ds.dates[i].ymd); return (x.m === 12 && x.d >= 24) || (x.m === 1 && x.d <= 7); });
+  if (period.startsWith('m:')) return all.filter((i) => ds.dates[i].ymd.startsWith(period.slice(2)));
+  if (period.startsWith('d:')) { const i = +period.slice(2); return i >= 0 && i < all.length ? [i] : all; }
+  if (period === 'custom') { const a = Math.max(0, Math.min(from, to)), b = Math.min(all.length - 1, Math.max(from, to)); return all.slice(a, b + 1); }
+  return all;
+}
+
+export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): string {
+  const p = presets(ds).find((x) => x.key === period);
+  if (p) return p.label;
+  const d = periodDates(ds, period, from, to);
+  if (!d.length) return '—';
+  const l = (i: number) => ds.dates[i].label.replace(/\(.\)/, '');
+  return d.length === 1 ? ds.dates[d[0]].label : `${l(d[0])}〜${l(d[d.length - 1])}`;
+}
+
+export const hourLabel = (h1: number | null, h2: number | null) => (h1 == null || h2 == null ? '終日' : h1 === h2 ? `${h1}時台` : `${h1}〜${h2 + 1}時`);

@@ -1,0 +1,100 @@
+// 画面で選んだ ZIP / CSV を読み取り、店・日・階層・時間帯の表に組み立てる
+import { unzipSync } from 'fflate';
+import { parseSalesCsv, type Rec } from './csv';
+
+export type Dataset = {
+  stores: string[]; // 店コード
+  dates: { ymd: string; label: string }[];
+  /** 階層 0=部門 1=ライン 2=クラス 3=商品。[名前, 親の番号, コード] */
+  levels: [string, number, string][][];
+  /** 時間帯ごとの行（列ごとの配列） */
+  facts: {
+    store: Int16Array; d: Int16Array; dept: Int32Array; line: Int32Array; cls: Int32Array; item: Int32Array;
+    h: Int8Array; q: Int32Array; a: Float64Array; disc: Float64Array; discEx: Float64Array;
+  };
+  hours: number[]; // データにある時間帯（開始時刻）
+  importedAt: string;
+  files: string[];
+};
+
+const decoder = () => new TextDecoder('shift_jis');
+
+/** ZIP の中のパスから店コードを決める：親フォルダ名 → ファイル名の「_」の前 */
+export function storeOf(path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length >= 2) return parts[parts.length - 2];
+  const m = parts[0].match(/^([^_]+)_/);
+  return m ? m[1] : parts[0].replace(/\.csv$/i, '');
+}
+
+export async function readFiles(files: File[], onProgress?: (msg: string) => void): Promise<{ recs: Rec[]; names: string[] }> {
+  const recs: Rec[] = [];
+  const names: string[] = [];
+  const dec = decoder();
+  for (const f of files) {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    if (/\.zip$/i.test(f.name)) {
+      const ent = unzipSync(buf, { filter: (e) => /\.csv$/i.test(e.name) && !e.name.startsWith('__MACOSX') });
+      const keys = Object.keys(ent).sort();
+      for (const k of keys) {
+        onProgress?.(`${k} を読み込み中…`);
+        recs.push(...parseSalesCsv(dec.decode(ent[k]), storeOf(k), k));
+        names.push(k);
+      }
+    } else if (/\.csv$/i.test(f.name)) {
+      onProgress?.(`${f.name} を読み込み中…`);
+      const path = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+      recs.push(...parseSalesCsv(dec.decode(buf), storeOf(path), f.name));
+      names.push(path);
+    }
+  }
+  return { recs, names };
+}
+
+/** 明細を番号付きの表にする。同じ店・日・商品が複数ファイルにあれば後のもので上書き */
+export function buildDataset(recs: Rec[], names: string[]): Dataset {
+  const stores = [...new Set(recs.map((r) => r.store))].sort();
+  const dmap = new Map<string, string>();
+  recs.forEach((r) => dmap.set(r.ymd, r.label));
+  const ymds = [...dmap.keys()].sort();
+  const levels: [string, number, string][][] = [[], [], [], []];
+  const idx: Map<string, number>[] = [new Map(), new Map(), new Map(), new Map()];
+  const gid = (l: number, key: string, name: string, code: string, parent: number) => {
+    let i = idx[l].get(key);
+    if (i == null) { i = levels[l].length; idx[l].set(key, i); levels[l].push([name, parent, code]); }
+    return i;
+  };
+  // 重複（同じ店・日・商品）は後のものを使う
+  const uniq = new Map<string, Rec>();
+  for (const r of recs) uniq.set(`${r.store}|${r.ymd}|${r.dept[0]}|${r.line[0]}|${r.cls[0]}|${r.item[0]}|${r.item[1]}`, r);
+  let n = 0;
+  for (const r of uniq.values()) n += r.hours.length;
+  const f = {
+    store: new Int16Array(n), d: new Int16Array(n), dept: new Int32Array(n), line: new Int32Array(n), cls: new Int32Array(n), item: new Int32Array(n),
+    h: new Int8Array(n), q: new Int32Array(n), a: new Float64Array(n), disc: new Float64Array(n), discEx: new Float64Array(n),
+  };
+  const hourSet = new Set<number>();
+  let k = 0;
+  for (const r of uniq.values()) {
+    const di = gid(0, r.dept[0] + r.dept[1], r.dept[1], r.dept[0], -1);
+    const li = gid(1, `${di}|${r.line[0]}${r.line[1]}`, r.line[1], r.line[0], di);
+    const ci = gid(2, `${li}|${r.cls[0]}${r.cls[1]}`, r.cls[1], r.cls[0], li);
+    const ii = gid(3, `${ci}|${r.item[0]}${r.item[1]}`, r.item[1], r.item[0], ci);
+    // 値引は税込で入っている。花き・包装資材は10%、そのほかは8%で税抜に直す
+    const tx = /花き|包装資材/.test(r.dept[1]) ? 1.1 : 1.08;
+    const si = stores.indexOf(r.store), dd = ymds.indexOf(r.ymd);
+    for (const x of r.hours) {
+      f.store[k] = si; f.d[k] = dd; f.dept[k] = di; f.line[k] = li; f.cls[k] = ci; f.item[k] = ii;
+      f.h[k] = x.h; f.q[k] = x.q; f.a[k] = x.a; f.disc[k] = x.d; f.discEx[k] = x.d / tx;
+      hourSet.add(x.h);
+      k++;
+    }
+  }
+  const hs = [...hourSet].sort((a, b) => a - b);
+  const hours: number[] = [];
+  if (hs.length) for (let h = hs[0]; h <= hs[hs.length - 1]; h++) hours.push(h);
+  return {
+    stores, dates: ymds.map((y) => ({ ymd: y, label: dmap.get(y)! })), levels, facts: f, hours,
+    importedAt: new Date().toISOString(), files: names,
+  };
+}

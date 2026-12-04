@@ -1,0 +1,92 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useApp, LV } from '../state/store';
+import { loadDataset, clearDataset } from '../data/persist';
+import { loadIntoDuck } from '../data/duck';
+import { periodLabel, hourLabel } from '../lib/period';
+import { money, fmtInt, rateTxt, metricLabel } from '../lib/fmt';
+import { ImportScreen } from './ImportScreen';
+import { SalesTable, CMPC, OTHER, chainOf } from './SalesTable';
+import { Sheets, type SheetKind } from './Sheets';
+import { CellPanel, type Scope } from './CellPanel';
+import { useTable } from './useTable';
+
+export function App() {
+  const ds = useApp((s) => s.ds);
+  const setDs = useApp((s) => s.setDs);
+  const [boot, setBoot] = useState(true);
+  const [imp, setImp] = useState(false);
+
+  useEffect(() => {
+    loadDataset()
+      .then(async (d) => { if (d) { await loadIntoDuck(d); setDs(d); } })
+      .catch(() => undefined)
+      .finally(() => setBoot(false));
+  }, [setDs]);
+
+  if (boot) return <div className="imp"><p className="prog">準備しています…</p></div>;
+  if (!ds || imp) return <ImportScreen onClose={ds ? () => setImp(false) : undefined} />;
+  return <Main onImport={() => setImp(true)} />;
+}
+
+function Main({ onImport }: { onImport: () => void }) {
+  const ds = useApp((s) => s.ds)!;
+  const v = useApp((s) => s.v);
+  const set = useApp((s) => s.set);
+  const data = useTable();
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [scope, setScope] = useState<Scope | null>(null);
+  const [menu, setMenu] = useState(false);
+
+  const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
+  const tot = data?.tot;
+  const band = useMemo(() => {
+    if (!data) return [];
+    const rows = data.rows.map((r) => [r.id, Math.max(0, r.t[1])] as [number, number]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    const T = rows.reduce((a, b) => a + b[1], 0) || 1;
+    const top = rows.slice(0, 7).map(([id, x], i) => ({ id, x, p: x / T, c: CMPC[i], n: ds.levels[data.level][id][0] }));
+    const rest = rows.slice(7).reduce((a, b) => a + b[1], 0);
+    return rest > 0 ? [...top, { id: -1, x: rest, p: rest / T, c: OTHER, n: `他 ${rows.length - 7}件` }] : top;
+  }, [data, ds]);
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}</p></div>
+        {tot && <div className="kpi"><span>金額 <b>{money(tot[1], v.unit)}</b></span><span>数量 <b>{fmtInt(tot[0])}</b></span><span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b></span><span>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b></span></div>}
+      </header>
+      <nav className="nav">
+        <button className="ib" aria-label="一つ上の階層へ" disabled={!v.path.length && v.flat == null} onClick={() => set((s) => (s.flat != null ? { flat: null } : { path: s.path.slice(0, -1) }))}>‹</button>
+        <div className="crumb">{crumb.map((c, j) => (
+          <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
+        ))}</div>
+        <button className="lvb" onClick={() => set({ flat: v.flat == null && v.path.length < 3 ? 3 : null })}>{v.flat != null ? '階層表示' : '商品一覧'}</button>
+        <button className="ib" aria-label="データ" onClick={() => setMenu((x) => !x)}>⋯</button>
+      </nav>
+      {menu && (
+        <div className="menu">
+          <p className="mut">データ：{ds.dates[0]?.label}〜{ds.dates[ds.dates.length - 1]?.label}・{ds.stores.length}店・{ds.files.length}ファイル（{new Date(ds.importedAt).toLocaleString('ja-JP')} 読み込み）</p>
+          <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
+          <button className="danger" onClick={async () => { if (confirm('この端末に保存したデータを消しますか？')) { await clearDataset(); location.reload(); } }}>保存したデータを消す</button>
+        </div>
+      )}
+      {data && band.length > 1 && (
+        <section className="cmp">
+          <div className="cmph">{LV[data.level]}の構成比（金額）</div>
+          <div className="cmpb">{band.map((g) => <button key={g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${(g.p * 100).toFixed(0)}%`}
+            onClick={() => data.level < 3 && set({ path: chainOf(ds, data.level, g.id), flat: null })} />)}</div>
+          <div className="cmpl">{band.map((g) => <button key={g.id} disabled={g.id < 0} onClick={() => data.level < 3 && set({ path: chainOf(ds, data.level, g.id), flat: null })}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
+        </section>
+      )}
+      <main className="wrap">{data ? <SalesTable data={data} onCell={(rowId, colKey) => setScope({ rowId, colKey })} /> : <p className="mut pad">集計中…</p>}</main>
+      <nav className="bnav">
+        <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
+        <button onClick={() => setSheet('period')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
+        <button onClick={() => setSheet('hour')}><span>時間帯</span><b>{hourLabel(v.h1, v.h2)}</b></button>
+        <button onClick={() => setSheet('axis')}><span>列</span><b>{{ date: '日別', hour: '時間帯', store: '店舗' }[v.axis]}</b></button>
+        <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
+      </nav>
+      <Sheets kind={sheet} onClose={() => setSheet(null)} />
+      {scope && <CellPanel scope={scope} onClose={() => setScope(null)} />}
+    </div>
+  );
+}
