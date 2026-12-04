@@ -35,6 +35,24 @@ export function exState(ds: Dataset, ex: string[], l: number, id: number): 'own'
   return st;
 }
 
+/**
+ * 効く除外：開いている階層（path）自身とその上の階層の除外は無視する。
+ * 「開いている項目とその上の除外は無視する」はどの集計でも同じ（表・パネル・プレビュー・売り切れ）。
+ */
+export function effectiveEx(ds: Dataset, v: View): string[] {
+  if (!v.path.length) return v.ex;
+  const l = v.path.length - 1, id = v.path[l];
+  return v.ex.filter((e) => {
+    const [el, eid] = e.split(':').map(Number);
+    if (el > l) return true;
+    let x = id;
+    for (let k = l; k > el; k--) x = ds.levels[k][x][1];
+    return x !== eid;
+  });
+}
+/** 開いている階層が外した項目の中か */
+export const pathExcluded = (ds: Dataset, v: View) => effectiveEx(ds, v).length !== v.ex.length;
+
 /** 外した項目に当たる行の印（1＝外した中身） */
 export function exFlag(ex: string[]): string {
   const c = ex.map((e) => { const [l, id] = e.split(':').map(Number); return LCOL[l] ? `${LCOL[l]} = ${id | 0}` : ''; }).filter(Boolean);
@@ -51,7 +69,7 @@ export function tableSql(ds: Dataset, v: View): string {
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   // 時間帯の絞り込み。列が時間帯のときは全時間を出して、範囲の外は薄く表示する
   if (v.axis !== 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
-  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(v.ex)} AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx
+  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx
     FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 
@@ -66,13 +84,14 @@ type Res = { id: number; k: number; x?: boolean | number; q: number; a: number; 
  */
 export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
   const rl = rowLevel(v);
+  const ex = effectiveEx(ds, v);
   const rows = new Map<number, TableRow>();
   const tot = zero(), totCol = new Map<number, Cell>();
   for (const r of res) {
     const id = Number(r.id), k = Number(r.k), xr = !!r.x;
     const cell: Cell = [r.q, r.a, r.disc, r.dx];
     let row = rows.get(id);
-    if (!row) rows.set(id, (row = { id, t: zero(), c: new Map(), ex: v.ex.length ? exState(ds, v.ex, rl, id) : null }));
+    if (!row) rows.set(id, (row = { id, t: zero(), c: new Map(), ex: ex.length ? exState(ds, ex, rl, id) : null }));
     const inRange = v.axis !== 'hour' || hourIn(v, k);
     if (!xr || row.ex) {
       row.c.set(k, addTo(row.c.get(k) || zero(), cell));

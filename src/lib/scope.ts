@@ -168,3 +168,22 @@ export function squarify<T extends { a: number }>(items: T[], x: number, y: numb
   }
   return out;
 }
+
+/** 日×時台の合計（日×時間帯の表・プレビュー） */
+export function matrixSql(ds: Dataset, n: Node, sc: Scope, ex: string[]) {
+  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...exWhere(ds, ex, n)];
+  return `SELECT d, h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
+}
+
+/** 店が開いていた日（その店の販売があった日） */
+export const openDaysSql = (st: number, dates: number[]) => `SELECT DISTINCT d FROM facts WHERE store = ${st | 0} AND d IN ${inList(dates)}`;
+
+/** 項目の中の商品ランキング（上位 limit 件と全件数） */
+export function itemRankSql(ds: Dataset, n: Node, sc: Scope, ex: string[], limit = 6) {
+  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...exWhere(ds, ex, n)];
+  return `SELECT item AS k, sum(a)::DOUBLE AS v, count(*) OVER () AS n FROM facts WHERE ${w.join(' AND ')} GROUP BY 1 ORDER BY 2 DESC LIMIT ${limit | 0}`;
+}
+
+/** 商品のいちばん売れた店 */
+export const itemTopStoreSql = (item: number, dates: number[]) =>
+  `SELECT store, sum(a)::DOUBLE AS v FROM facts WHERE item = ${item | 0} AND d IN ${inList(dates)} GROUP BY 1 ORDER BY 2 DESC LIMIT 1`;

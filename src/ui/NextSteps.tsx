@@ -2,6 +2,7 @@
 import { useApp, LV } from '../state/store';
 import type { TableData } from '../lib/agg';
 import { chainOf } from './SalesTable';
+import { changeView } from './toast';
 
 const IC: Record<string, string> = {
   in: 'M9 6l6 6-6 6', up: 'M15 6l-6 6 6 6', rank: 'M4 6h16M4 12h10M4 18h6',
@@ -32,7 +33,7 @@ export function NextSteps({ data, onCell, onStockout }: { data: TableData; onCel
     <section className="nx" aria-label="次にできること">
       <h4>次にできること</h4>
       {out.slice(0, 5).map((x, i) => (
-        <button key={i} onClick={() => { x.f(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+        <button key={i} onClick={() => { if (x.f === onStockout) x.f(); else changeView(x.t, x.f); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={IC[x.ic]} /></svg>
           <span><b>{x.t}</b><small>{x.s}</small></span><i>›</i>
         </button>

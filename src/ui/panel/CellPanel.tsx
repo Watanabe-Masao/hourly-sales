@@ -17,7 +17,7 @@ import {
 } from '../../lib/scope';
 import { EChart, type PickPhase } from '../EChart';
 import { chainOf, CMPC, OTHER } from '../SalesTable';
-import { toast } from '../toast';
+import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
 import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
@@ -29,21 +29,30 @@ type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
 
 const nodeKey = (n: Node) => n.join(':');
 
-export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout }: {
+/** パネルの状態（重なり画面を離れて戻ったときに元どおりにするため） */
+export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; line: 'cum' | 'disc' };
+
+export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout, onMatrix, memo, onMemo }: {
   init: Scope; pdates: number[]; tableHours: number[]; tableColors: Map<number, string>; tableLevel: number;
   /** ひとつ前の画面へ */ onClose: () => void;
   /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
   /** 商品のとき：売り切れの疑い（最後に売れた時刻の日別推移）へ */ onStockout?: (item: number, store: number | null, date: number | null) => void;
+  /** 日×時間帯の表へ */ onMatrix?: (sc: Scope) => void;
+  /** 前に離れたときの状態（戻ったら元どおりにする） */ memo?: PanelMemo;
+  onMemo?: (m: PanelMemo) => void;
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
-  const [sc, setSc] = useState<Scope>(init);
-  const [orig, setOrig] = useState<Scope>(init);
-  const [stack, setStack] = useState<Node[]>([]);
-  const [hl, setHlRaw] = useState<number | null>(null);
-  const [dp, setDp] = useState<Node[] | null>(null);
-  const [line, setLine] = useState<'cum' | 'disc'>('cum');
+  const [sc, setSc] = useState<Scope>(memo?.sc ?? init);
+  const [orig, setOrig] = useState<Scope>(memo?.orig ?? init);
+  const [stack, setStack] = useState<Node[]>(memo?.stack ?? []);
+  const [hl, setHlRaw] = useState<number | null>(memo?.hl ?? null);
+  const [dp, setDp] = useState<Node[] | null>(memo?.dp ?? null);
+  const [line, setLine] = useState<'cum' | 'disc'>(memo?.line ?? 'cum');
+  const memoRef = useRef(onMemo);
+  memoRef.current = onMemo;
+  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, line }); }, [sc, orig, stack, hl, dp, line]);
   const [drag, setDrag] = useState<Drag>(null);
   const [sibOpen, setSibOpen] = useState(false);
   const mi = v.metric === 'q' ? 0 : 1;
@@ -219,8 +228,8 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     const all = sameArr(sc.hours, ds.hours);
     const d = sc.dates;
     const per = sameArr(d, pdates) ? {} : d.length === 1 ? { period: `d:${d[0]}` } : { period: 'custom', from: d[0], to: d[d.length - 1] };
-    set({ path, flat: null, h1: all ? null : sc.hours[0], h2: all ? null : sc.hours[sc.hours.length - 1], ...per, ...(sc.store !== v.store ? { store: sc.store } : {}) });
-    (onExit ?? onClose)(); toast('表で開きました');
+    (onExit ?? onClose)();
+    changeView('表で開きました', () => set({ path, flat: null, h1: all ? null : sc.hours[0], h2: all ? null : sc.hours[sc.hours.length - 1], ...per, ...(sc.store !== v.store ? { store: sc.store } : {}) }));
   };
 
   const title = (
@@ -301,6 +310,9 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
             onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
         </section>
       )}
+      <div className="sobtn">
+        {onMatrix && <button onClick={() => onMatrix({ ...sc, dates: pdates, hours: tableHours })}>日×時間帯の表</button>}
+      </div>
       {sc.node[0] === 3 && onStockout && (
         <div className="sobtn"><button onClick={() => onStockout(sc.node[1], sc.store >= 0 ? sc.store : null, sc.dates.length === 1 ? sc.dates[0] : null)}>最後に売れた時刻の日別推移（売り切れの疑い）</button></div>
       )}

@@ -12,7 +12,7 @@ export const closeSql = (st: number, dates: number[]) =>
 
 /** 商品×時台の販売数（範囲の項目の中だけ、外した項目は除く） */
 export function itemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, ex: string[]) {
-  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...exWhere(ds, ex)];
+  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...exWhere(ds, ex, scope ?? undefined)];
   return `SELECT item AS k, h AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
 
@@ -44,16 +44,18 @@ export type SoRow = { i: number; q: number; L: number; ex: number; yen: number; 
 
 /**
  * 疑いのある商品を、取りこぼした金額の大きい順に（最大20件）。
- * day: 商品→時台ごとの [数量, 金額]、prof: 商品→参照日の時台ごとの数量、C: 閉店の時台（位置）
+ * day: 商品→時台ごとの [数量, 金額]、prof: 商品→参照日の時台ごとの数量、C: 閉店の時台（位置）。
+ * 2時間の判定は時刻の値（hours）で比べる（売上のない時台が抜けていても時間の差がずれないように）
  */
-export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, number[]>, C: number): SoRow[] {
+export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, number[]>, C: number, hours?: number[]): SoRow[] {
+  const hv = (k: number) => (hours ? hours[k] : k);
   const res: SoRow[] = [];
   for (const [i, hs] of day) {
     let q = 0, a = 0, L = -1;
     const hq = hs.map(([x]) => x);
     hs.forEach(([x, y], k) => { a += y; if (x > 0) { q += x; L = k; } });
     const p = prof.get(i);
-    if (!p || q < 10 || L < 0 || C - L < 2) continue;
+    if (!p || q < 10 || L < 0 || hv(C) - hv(L) < 2) continue;
     const pb = p.slice(0, L + 1).reduce((s, x) => s + x, 0);
     const pa = p.slice(L + 1, C + 1).reduce((s, x) => s + x, 0);
     if (pb < 10) continue;

@@ -5,14 +5,17 @@ import { useApp, LV } from '../state/store';
 import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
-import { toast } from './toast';
+import { useLongPress } from './useLongPress';
+import { toast, changeView } from './toast';
 
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, color, onCell, chk, setChk, wrapRef }: {
+export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }: {
   data: TableData; color: Map<number, string>;
   onCell: (rowId: number | null, colKey: number | null) => void;
+  /** 長押し：行のプレビュー（null は「計」の行） */
+  onPeek: (key: string | null) => void;
   chk: boolean; setChk: (on: boolean) => void;
   wrapRef: RefObject<HTMLElement | null>;
 }) {
@@ -34,9 +37,11 @@ export function SalesTable({ data, color, onCell, chk, setChk, wrapRef }: {
       else if (useApp.getState().v.ex.length) toast('外した行は左へスワイプで戻せます');
     },
     ownEx: (key) => useApp.getState().v.ex.includes(key),
-    restore: (key) => { set((s) => ({ ex: s.ex.filter((x) => x !== key) })); toast(`${nameOf(key)}を集計に戻しました`); },
+    restore: (key) => changeView(`${nameOf(key)}を集計に戻しました`, () => set((s) => ({ ex: s.ex.filter((x) => x !== key) }))),
   });
   useEdgeCue(wrapRef, tbRef);
+  const lp = useLongPress(wrapRef, 'tbody tr[data-key], tbody tr.sum', (tr) => { if (!chk) onPeek(tr.dataset.key ?? null); });
+  const swallowed = () => swipe.swallowed() || lp.fired();
 
   const sorted = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
@@ -47,7 +52,7 @@ export function SalesTable({ data, color, onCell, chk, setChk, wrapRef }: {
   const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: 'd', sx: true } : s.sd === 'd' ? { sd: 'a' } : { sk: 'tot', sd: 'd', sx: false }));
   const arrow = (k: string) => (v.sx && v.sk === k ? (v.sd === 'a' ? ' ▲' : ' ▼') : '');
   const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
-  const cellTap = (rowId: number | null, k: number | null) => { if (!swipe.swallowed()) onCell(rowId, k); };
+  const cellTap = (rowId: number | null, k: number | null) => { if (!swallowed()) onCell(rowId, k); };
 
   const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const ox = k != null && outH(k);
@@ -89,7 +94,7 @@ export function SalesTable({ data, color, onCell, chk, setChk, wrapRef }: {
             return (
               <tr key={r.id} data-key={key} className={(lvl < 3 ? 'dr' : 'leaf') + (r.ex ? ' exr' : '')}>
                 <td className="nm" style={rc ? ({ '--rc': rc } as CSSProperties) : undefined}
-                  onClick={() => { if (swipe.swallowed()) return; if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); }}>
+                  onClick={() => { if (swallowed()) return; if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); }}>
                   <span className="nw">
                     {chk && (
                       <button className="ck2" style={{ '--i': ri++ } as CSSProperties} aria-pressed={!r.ex} disabled={r.ex === 'anc'} aria-label={`${name}を集計に含める`}
@@ -113,10 +118,13 @@ export function SalesTable({ data, color, onCell, chk, setChk, wrapRef }: {
   );
 }
 
-/** 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う。外した行には色をつけない */
+/**
+ * 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う。
+ * 順位は外す前の値で決める（1件外しても、ほかの行の色は変わらない）。外した行は色を表示しないだけ。
+ */
 export function rankColors(rows: { id: number; t: Cell; ex?: unknown }[]): Map<number, string> {
   const m = new Map<number, string>();
-  rows.filter((r) => !r.ex && r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
+  rows.filter((r) => r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
   return m;
 }
 
