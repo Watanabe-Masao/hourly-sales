@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, LV } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
@@ -10,7 +10,7 @@ import { ImportScreen } from './ImportScreen';
 import { SalesTable, OTHER, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
 import { CellPanel } from './panel/CellPanel';
-import { Toast } from './toast';
+import { Toast, toast } from './toast';
 import { useTable } from './useTable';
 
 export function App() {
@@ -52,12 +52,14 @@ function Main({ onImport }: { onImport: () => void }) {
     });
   };
   const [menu, setMenu] = useState(false);
+  const [chk, setChk] = useState(false);
+  const wrapRef = useRef<HTMLElement>(null);
 
   const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
   const tot = data?.tot;
   const band = useMemo(() => {
     if (!data) return [];
-    const rows = data.rows.map((r) => [r.id, Math.max(0, r.t[1])] as [number, number]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    const rows = data.rows.filter((r) => !r.ex).map((r) => [r.id, Math.max(0, r.t[1])] as [number, number]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
     const T = rows.reduce((a, b) => a + b[1], 0) || 1;
     const top = rows.slice(0, 7).map(([id, x]) => ({ id, x, p: x / T, c: colors.get(id) || OTHER, n: ds.levels[data.level][id][0] }));
     const rest = rows.slice(7).reduce((a, b) => a + b[1], 0);
@@ -67,7 +69,7 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}</p></div>
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}</p></div>
         {tot && <div className="kpi"><span>金額 <b>{money(tot[1], v.unit)}</b></span><span>数量 <b>{fmtInt(tot[0])}</b></span><span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b></span><span>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b></span></div>}
       </header>
       <nav className="nav">
@@ -93,7 +95,14 @@ function Main({ onImport }: { onImport: () => void }) {
           <div className="cmpl">{band.map((g) => <button key={g.id} disabled={g.id < 0} onClick={() => data.level < 3 && set({ path: chainOf(ds, data.level, g.id), flat: null })}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
         </section>
       )}
-      <main className="wrap">{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <SalesTable data={data} color={colors} onCell={openCell} /> : <p className="mut pad">集計中…</p>}</main>
+      {v.ex.length > 0 && (
+        <div className="exb">
+          <span>除外中：<b>{v.ex.slice(0, 3).map((k) => { const [l, id] = k.split(':').map(Number); return ds.levels[l]?.[id]?.[0] ?? '?'; }).join('、')}</b>{v.ex.length > 3 ? ` ほか${v.ex.length - 3}件` : ''}</span>
+          <button className={'exhb' + (v.hideEx ? ' on' : '')} aria-pressed={v.hideEx} onClick={() => { set({ hideEx: !v.hideEx }); toast(v.hideEx ? '除外した行を表示しました' : '除外した行を隠しました'); }}>{v.hideEx ? '除外を表示' : '除外を隠す'}</button>
+          <button onClick={() => { set({ ex: [] }); toast('すべて集計に戻しました'); }}>すべて戻す</button>
+        </div>
+      )}
+      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <SalesTable data={data} color={colors} onCell={openCell} chk={chk} setChk={setChk} wrapRef={wrapRef} /> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
         <button onClick={() => setSheet('period')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
