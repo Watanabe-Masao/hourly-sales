@@ -11,6 +11,10 @@ import { SalesTable, OTHER, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
 import { CellPanel } from './panel/CellPanel';
 import { Toast, toast } from './toast';
+import { Stockout, type SoState } from './Stockout';
+import { NextSteps } from './NextSteps';
+
+type Ov = { k: 'cell'; sc: Scope } | { k: 'so'; st: SoState };
 import { useTable } from './useTable';
 
 export function App() {
@@ -38,19 +42,25 @@ function Main({ onImport }: { onImport: () => void }) {
   const tq = useTable();
   const data = tq.data;
   const [sheet, setSheet] = useState<SheetKind>(null);
-  const [scope, setScope] = useState<Scope | null>(null);
+  // 重なり画面の積み重ね：閉じると、開いた元の画面へ戻る
+  const [ovs, setOvs] = useState<Ov[]>([]);
+  const push = (o: Ov) => setOvs((x) => [...x, o]);
+  const pop = () => setOvs((x) => { if (x.length > 1) toast('ひとつ前の画面に戻りました'); return x.slice(0, -1); });
+  const exitAll = () => setOvs([]);
+  const top = ovs[ovs.length - 1];
   const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
   const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
   const colors = useMemo(() => (data ? rankColors(data.rows) : new Map<number, string>()), [data]);
   const openCell = (rowId: number | null, colKey: number | null) => {
     const node: Node = rowId != null && data ? [data.level, rowId] : v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
-    setScope({
+    push({ k: 'cell', sc: {
       node,
       store: colKey != null && v.axis === 'store' ? colKey : v.store,
       dates: colKey != null && v.axis === 'date' ? [colKey] : pdates,
       hours: colKey != null && v.axis === 'hour' ? [colKey] : tableHours,
-    });
+    } });
   };
+  const openSo = (st: SoState = { st: null, d: null, it: null }) => push({ k: 'so', st });
   const [menu, setMenu] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
@@ -102,7 +112,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => { set({ ex: [] }); toast('すべて集計に戻しました'); }}>すべて戻す</button>
         </div>
       )}
-      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <SalesTable data={data} color={colors} onCell={openCell} chk={chk} setChk={setChk} wrapRef={wrapRef} /> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} color={colors} onCell={openCell} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} /></> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
         <button onClick={() => setSheet('period')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
@@ -111,7 +121,15 @@ function Main({ onImport }: { onImport: () => void }) {
         <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
       </nav>
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
-      {scope && data && <CellPanel key={scope.node.join(':') + scope.dates.join(',')} init={scope} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level} onClose={() => setScope(null)} />}
+      {top?.k === 'cell' && data && (
+        <CellPanel key={ovs.length + ':' + top.sc.node.join(':')} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
+          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} />
+      )}
+      {top?.k === 'so' && (
+        <Stockout key={ovs.length} init={top.st} onClose={pop}
+          onChange={(st) => setOvs((x) => x.map((o, i) => (i === x.length - 1 && o.k === 'so' ? { k: 'so', st } : o)))}
+          onOpenCell={(sc) => push({ k: 'cell', sc })} />
+      )}
       <Toast />
     </div>
   );
