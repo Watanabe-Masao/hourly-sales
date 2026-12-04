@@ -1,0 +1,390 @@
+// グラフと内訳パネル：表のマスをタップすると開く。
+// 内訳（ツリーマップ）・時間別・時間の売れ方・日別を、同じ範囲・同じ色で連動させる。
+//
+// 決まり（レビューで決めたこと）
+//  ・色は項目について回る。項目を開いた時点で一度決めたら、範囲を絞っても変えない
+//  ・範囲を変えるのは「なぞる」か「絞るボタン」だけ。タップは読み出すだけ。変えたら必ず戻せる
+//  ・問い合わせは useSql で（古い応答を捨てる・読み込み中・失敗）
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSql } from '../../data/useSql';
+import { useApp, LV } from '../../state/store';
+import { hourLabel } from '../../lib/period';
+import { discRate, type Cell } from '../../lib/agg';
+import { money, fmtInt } from '../../lib/fmt';
+import {
+  ancestors, nodeName, panelSql, parentOf, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
+  type Node, type PanelData, type Row, type Scope,
+} from '../../lib/scope';
+import { EChart, type PickPhase } from '../EChart';
+import { chainOf, CMPC, OTHER } from '../SalesTable';
+import { toast } from '../toast';
+import { tapRow } from '../a11y';
+import { barLineOption, type Seg } from './charts';
+import { Treemap, type TmItem } from './Treemap';
+import { KidsTime } from './KidsTime';
+
+/** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
+type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
+
+
+const nodeKey = (n: Node) => n.join(':');
+
+export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose }: {
+  init: Scope; pdates: number[]; tableHours: number[]; tableColors: Map<number, string>; tableLevel: number; onClose: () => void;
+}) {
+  const ds = useApp((s) => s.ds)!;
+  const v = useApp((s) => s.v);
+  const set = useApp((s) => s.set);
+  const [sc, setSc] = useState<Scope>(init);
+  const [orig, setOrig] = useState<Scope>(init);
+  const [stack, setStack] = useState<Node[]>([]);
+  const [hl, setHlRaw] = useState<number | null>(null);
+  const [dp, setDp] = useState<Node[] | null>(null);
+  const [line, setLine] = useState<'cum' | 'disc'>('cum');
+  const [drag, setDrag] = useState<Drag>(null);
+  const [sibOpen, setSibOpen] = useState(false);
+  const mi = v.metric === 'q' ? 0 : 1;
+  const fmt = (x: number) => (mi ? money(x, v.unit) : fmtInt(x) + '点');
+
+  const sqls = useMemo(() => { const q = panelSql(ds, sc, pdates, v.ex); return [q.kidsH, q.kidsD, q.tot]; }, [ds, sc, pdates, v.ex]);
+  const q = useSql(sqls, ([a, b, t]) => ({ sc, d: shapePanel(ds, sc, a as unknown as Row[], b as unknown as Row[], (t[0] || {}) as Record<string, number>) }));
+  const sibQ = useSql(sibOpen && sc.node[0] >= 0 ? [siblingSql(ds, sc.node, sc, mi, v.ex)] : null, ([r]) => {
+    const m = new Map(r.map((x) => [Number(x.k), Number(x.v)]));
+    return siblings(ds, sc.node).map((id) => ({ id, v: m.get(id) || 0 })).sort((a, b) => b.v - a.v);
+  });
+
+  // 結果は、それを問い合わせたときの範囲と組にして持つ。今の範囲と違えば薄く出しておく
+  const data: PanelData | null = q.data?.d ?? null;
+  const dsc = q.data?.sc ?? sc;
+  const stale = q.loading || (!!q.data && q.data.sc !== sc);
+
+  // 範囲が変わったら、読み出し中の棒は消す
+  useEffect(() => { setDrag(null); }, [sc]);
+
+  const hIdx = useMemo(() => { const s = new Set(dsc.hours); return ds.hours.map((h, i) => (s.has(h) ? i : -1)).filter((i) => i >= 0); }, [ds, dsc.hours]);
+  const hSel = useMemo(() => new Set(hIdx), [hIdx]);
+  const tH = useMemo(() => new Set(tableHours), [tableHours]);
+  const ox = useMemo(() => (i: number) => !tH.has(ds.hours[i]), [tH, ds]);
+  const dIdx = pdates;
+  const dSelN = useMemo(() => { const s = new Set(dsc.dates); return new Set(dIdx.map((k, n) => (s.has(k) ? n : -1)).filter((n) => n >= 0)); }, [dIdx, dsc.dates]);
+
+  const kidsOK = !!data && dsc.node[0] < 3 && data.kidsH.size > 1;
+
+  // 色：項目を開いた最初の結果で決めて、その項目のあいだは変えない
+  const colCache = useRef(new Map<string, Map<number, string>>());
+  const col = useMemo(() => {
+    const m0 = new Map<number, string>();
+    if (!data || !kidsOK) return m0;
+    const key = nodeKey(dsc.node) + '|' + mi;
+    const hit = colCache.current.get(key);
+    if (hit) return hit;
+    const rk = [...data.kidsH.entries()].map(([id, H]) => [id, sumAt(H, hIdx)[mi]] as const).sort((a, b) => b[1] - a[1]);
+    const used = new Set<string>();
+    if (data.CL === tableLevel) rk.forEach(([id]) => { const c = tableColors.get(id); if (c) { m0.set(id, c); used.add(c); } });
+    const free = CMPC.filter((c) => !used.has(c));
+    let n = m0.size;
+    rk.forEach(([id]) => { if (m0.has(id)) return; m0.set(id, n < 7 && free.length ? free.shift()! : OTHER); n++; });
+    colCache.current.set(key, m0);
+    return m0;
+  }, [data, kidsOK, dsc.node, mi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const colorOf = (id: number) => col.get(id) || OTHER;
+  // 色のついた項目は、今の範囲の大きい順に並べる（色はそのまま）
+  const ids = useMemo(() => {
+    if (!data) return [];
+    return [...col.keys()].filter((id) => col.get(id) !== OTHER && data.kidsH.has(id))
+      .sort((a, b) => sumAt(data.kidsH.get(b)!, hIdx)[mi] - sumAt(data.kidsH.get(a)!, hIdx)[mi]);
+  }, [col, data, hIdx, mi]);
+
+  const hlOk = hl != null && !!data?.kidsH.has(hl) ? hl : null;
+  const setHl = (id: number | null) => { setHlRaw(id); setDp(id != null && data ? [[data.CL, id]] : null); };
+
+  const hk = data && hlOk != null ? { H: data.kidsH.get(hlOk)!, D: data.kidsD.get(hlOk) } : null;
+  const zeros = useMemo(() => ds.dates.map((): Cell => [0, 0, 0, 0]), [ds]);
+  const serH = data ? (hk ? hk.H : data.byH) : [];
+  const serD = data ? (hk ? hk.D || zeros : data.byD) : [];
+
+  // ---- 積み上げの段とグラフ（option は作り直しを減らす）
+  const segsOf = (get: (id: number) => number[], total: number[]): Seg[] => {
+    if (!data || !kidsOK) return [{ id: null, name: '', color: '#338ced', values: total, dim: false }];
+    let order = ids.slice();
+    if (hlOk != null && order.includes(hlOk)) order = [hlOk, ...order.filter((x) => x !== hlOk)];
+    const segs: Seg[] = order.map((id) => ({ id, name: ds.levels[data.CL][id][0], color: colorOf(id), values: get(id), dim: hlOk != null && hlOk !== id }));
+    const rest = total.map((t, i) => Math.max(0, t - segs.reduce((a, s) => a + s.values[i], 0)));
+    if (rest.some((x) => x > 0)) segs.push({ id: null, name: 'その他', color: OTHER, values: rest, dim: hlOk != null && ids.includes(hlOk) });
+    return segs;
+  };
+  const dragH = drag?.k === 'h' ? ([drag.lo, drag.hi] as [number, number]) : null;
+  const dragD = drag?.k === 'd' ? ([drag.lo, drag.hi] as [number, number]) : null;
+  const optH = useMemo(() => (data ? barLineOption({
+    labels: ds.hours.map(String), segs: segsOf((id) => data.kidsH.get(id)!.map((x) => x[mi]), data.byH.map((x) => x[mi])),
+    sel: hSel, ox, drag: dragH, line, lineVals: serH.map((x) => x[mi]), rateCells: serH, fmt,
+  }) : null), [data, hSel, dragH?.[0], dragH?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dLab = (n: number) => ds.dates[dIdx[n]].label.replace(/\(.\)/, '');
+  const one = dSelN.size === 1 ? [...dSelN][0] : -1;
+  const step = dIdx.length > 20 ? 7 : dIdx.length > 10 ? 2 : 1;
+  const dTick = (n: number) => (n === one ? dLab(n) : one >= 0 && Math.abs(n - one) <= (step > 2 ? 2 : 1) ? '' : n % step === 0 ? dLab(n) : '');
+  const optD = useMemo(() => (data && dIdx.length > 1 ? barLineOption({
+    labels: dIdx.map((_, n) => dLab(n)), tickLabel: dTick,
+    segs: segsOf((id) => dIdx.map((k) => (data.kidsD.get(id)?.[k][mi]) || 0), dIdx.map((k) => data.byD[k][mi])),
+    sel: dSelN, drag: dragD, line, lineVals: dIdx.map((k) => serD[k][mi]), rateCells: dIdx.map((k) => serD[k]), fmt,
+  }) : null), [data, dSelN, dragD?.[0], dragD?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const titleId = useId();
+  if (!data) {
+    return (
+      <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, sc.node)}</b>} sub="" onClose={onClose}>
+        {q.error ? <p className="err">集計できませんでした：{q.error}</p> : <p className="mut">集計中…</p>}
+      </Shell>
+    );
+  }
+
+  const c = hk ? sumAt(hk.H, hIdx) : data.cell;
+  const name = nodeName(ds, sc.node);
+  const hlName = hlOk != null ? ds.levels[data.CL][hlOk][0] : '';
+
+  // ---- 移動（見出しの ‹ は、見出しの項目の移動だけを戻す）
+  const goTo = (n: Node, msg?: string) => {
+    setStack((s) => [...s, sc.node]); setSc({ ...sc, node: n }); setOrig({ ...orig, node: n }); setHlRaw(null); setDp(null); setSibOpen(false);
+    if (msg) toast(`${msg}へ（‹で戻る）`);
+  };
+  const back = () => {
+    if (!stack.length) return;
+    const n = stack[stack.length - 1];
+    setStack(stack.slice(0, -1)); setSc({ ...sc, node: n }); setOrig({ ...orig, node: n }); setHlRaw(null); setDp(null); setSibOpen(false);
+  };
+
+  // ---- 範囲：なぞる＝絞る、タップ＝読み出すだけ（「この時間に絞る」で絞れる）
+  const has = (x: Cell | undefined) => !!x && (x[0] !== 0 || x[1] !== 0);
+  const narrow = (k: 'h' | 'd', lo: number, hi: number) => {
+    const val = (i: number) => (k === 'h' ? data.byH[i] : data.byD[dIdx[i]]);
+    while (lo <= hi && !has(val(lo))) lo++;
+    while (hi >= lo && !has(val(hi))) hi--;
+    if (lo > hi) { toast('売上のない範囲です'); setDrag(null); return; }
+    if (k === 'h') { const hs = ds.hours.slice(lo, hi + 1); setSc({ ...sc, hours: hs }); toast(`${hLabel(hs, ds.hours)}に絞りました（「元のマスに戻す」で戻せます）`); }
+    else { const d = dIdx.slice(lo, hi + 1); setSc({ ...sc, dates: d }); toast(`${dText(ds, d)}に絞りました（「元のマスに戻す」で戻せます）`); }
+  };
+  const picker = (k: 'h' | 'd') => (lo: number, hi: number, ph: PickPhase) => {
+    if (ph === 'move') { setDrag({ k, lo, hi }); return; }
+    if (ph === 'cancel') { setDrag(null); return; }
+    if (ph === 'tap') { setDrag((d) => (d?.peek && d.k === k && d.lo === lo ? null : { k, lo, hi, peek: true })); return; }
+    narrow(k, lo, hi);
+  };
+
+  // ---- 読み出し（なぞっている・タップした棒があればその範囲）
+  const cumTo = (vals: number[], end: number) => { const T = vals.reduce((a, b) => a + b, 0); let a = 0; vals.forEach((x, i) => { if (i <= end) a += x; }); return T ? ` ・累積${((a / T) * 100).toFixed(a / T < 0.1 ? 1 : 0)}%` : ''; };
+  const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+  const hLab = (lo: number, hi: number) => (lo === hi ? `${ds.hours[lo]}時台` : hourLabel(ds.hours[lo], ds.hours[hi]));
+  const rdH = dragH
+    ? { c: sumAt(serH, range(dragH[0], dragH[1])), t: hLab(dragH[0], dragH[1]) + cumTo(serH.map((x) => x[mi]), dragH[1]) }
+    : { c: sumAt(serH, hIdx), t: hLabel(dsc.hours, ds.hours) + (hk ? '・' + hlName : '') };
+  const rdD = dragD
+    ? { c: sumAt(serD, range(dragD[0], dragD[1]).map((n) => dIdx[n])), t: (dragD[0] === dragD[1] ? ds.dates[dIdx[dragD[0]]].label : `${dLab(dragD[0])}〜${dLab(dragD[1])}`) + cumTo(dIdx.map((k) => serD[k][mi]), dragD[1]) }
+    : { c: sumAt(serD, dsc.dates), t: dText(ds, dsc.dates) + (hk ? '・' + hlName : '') };
+
+  // ---- ツリーマップ（なぞっている・タップした範囲があればその範囲）
+  const tmItems: TmItem[] = (() => {
+    if (!kidsOK) return [];
+    let pick: (id: number) => number;
+    if (dragH) pick = (id) => sumAt(data.kidsH.get(id)!, range(dragH[0], dragH[1]))[mi];
+    else if (dragD) pick = (id) => { const D = data.kidsD.get(id); return D ? sumAt(D, range(dragD[0], dragD[1]).map((n) => dIdx[n]))[mi] : 0; };
+    else pick = (id) => sumAt(data.kidsH.get(id)!, hIdx)[mi];
+    let items = [...data.kidsH.keys()].map((id) => ({ id: id as number | null, name: ds.levels[data.CL][id][0], v: Math.max(0, pick(id)), color: colorOf(id) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+    if (items.length > 12) { const r = items.slice(12).reduce((a, b) => a + b.v, 0); items = [...items.slice(0, 12), { id: null, name: `他 ${items.length - 12}件`, v: r, color: OTHER }]; }
+    return items;
+  })();
+  const tmLabel = dragH ? rdH.t.split(' ・')[0] : dragD ? rdD.t.split(' ・')[0] : '上の範囲';
+
+  // ---- KPI
+  const sh = (a: Cell, b: Cell) => (b[1] ? ((a[1] / b[1]) * 100).toFixed(a[1] / b[1] < 0.01 ? 2 : 1) + '%' : '—');
+  const r = discRate(c);
+  const kp: [string, ReactNode][] = [
+    ['金額', money(c[1], v.unit)], ['数量', <>{fmtInt(c[0])}<small>点</small></>], ['単価', c[0] ? <>{fmtInt(c[1] / c[0])}<small>円</small></> : '—'],
+    ['値引', <>{money(c[2] ? -c[2] : 0, v.unit)}<small>{r != null ? ` ${(r * 100).toFixed(1)}%` : ''}</small></>],
+  ];
+  if (hk) kp.push([`${nodeName(ds, dsc.node)}内の比率`, sh(c, data.cell)]);
+  else if (dsc.node[0] > 0) kp.push([`${nodeName(ds, parentOf(ds, dsc.node))}内の比率`, sh(c, data.parT)]);
+  if (hk || dsc.node[0] >= 0) kp.push(['全体比', sh(c, data.allT)]);
+  const span = kp.length % 3 ? 3 - (kp.length % 3) + 1 : 1;
+
+  // ---- 表と範囲がずれたとき：表に反映／表で開く
+  const moved = !sameArr(sc.hours, orig.hours) || !sameArr(sc.dates, orig.dates);
+  const diff = moved && (!sameArr(sc.hours, tableHours) || !sameArr(sc.dates, pdates));
+  const keyMoved = !sameNode(sc.node, init.node);
+  const apply = () => {
+    const n = sc.node;
+    const path = n[0] < 0 ? [] : n[0] < 3 ? chainOf(ds, n[0], n[1]) : chainOf(ds, 2, ds.levels[3][n[1]][1]);
+    const all = sameArr(sc.hours, ds.hours);
+    const d = sc.dates;
+    const per = sameArr(d, pdates) ? {} : d.length === 1 ? { period: `d:${d[0]}` } : { period: 'custom', from: d[0], to: d[d.length - 1] };
+    set({ path, flat: null, h1: all ? null : sc.hours[0], h2: all ? null : sc.hours[sc.hours.length - 1], ...per, ...(sc.store !== v.store ? { store: sc.store } : {}) });
+    onClose(); toast('表で開きました');
+  };
+
+  const title = (
+    <span className="cst" id={titleId}>
+      {ancestors(ds, sc.node).map((a) => (
+        <span key={nodeKey(a)}><button className="up" onClick={() => goTo(a, nodeName(ds, a))}>{nodeName(ds, a)}</button><i className="sep">›</i></span>
+      ))}
+      <button className="cur" onClick={() => setSibOpen(!sibOpen)} disabled={sc.node[0] < 0} aria-haspopup="listbox" aria-expanded={sibOpen}>
+        {name}{sc.node[0] >= 0 && <i aria-hidden="true"> ▾</i>}
+      </button>
+      {hk && <em className="hln"><i style={{ background: colorOf(hlOk!) }} />{hlName}</em>}
+    </span>
+  );
+  const sub = (
+    <>
+      {sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・{dText(ds, sc.dates)}・{hLabel(sc.hours, ds.hours)}
+      {moved && <button className="rs" onClick={() => setSc({ ...orig, node: sc.node })}>元のマスに戻す</button>}
+    </>
+  );
+  const peekBtn = (k: 'h' | 'd') => (drag?.peek && drag.k === k
+    ? <button className="nar" onClick={() => narrow(k, drag.lo, drag.hi)}>この{k === 'h' ? '時間' : '日'}に絞る</button> : null);
+
+  return (
+    <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale}
+      foot={diff || keyMoved ? (
+        <div className="csf"><span><b>{diff ? '表と範囲が違います' : name}</b>{diff ? `${dText(ds, sc.dates)}・${hLabel(sc.hours, ds.hours)}` : 'を表で見る'}</span>
+          <button className="ok" onClick={apply}>{keyMoved ? '表で開く' : '表に反映'}</button></div>
+      ) : null}>
+      {q.error && <p className="err">集計できませんでした：{q.error}</p>}
+      {sibOpen && (
+        <div className="sibp" role="listbox" aria-label={`同じ${LV[sc.node[0]]}`}>
+          <p>同じ{LV[sc.node[0]]}に切り替え（今の範囲の{mi ? '金額' : '数量'}）</p>
+          {!sibQ.data ? <p className="mut">集計中…</p> : (() => { const T = sibQ.data.reduce((a, b) => a + b.v, 0); return sibQ.data.map((s) => (
+            <button key={s.id} role="option" aria-selected={s.id === sc.node[1]} disabled={!s.v || s.id === sc.node[1]} onClick={() => goTo([sc.node[0], s.id])}>
+              <span>{ds.levels[sc.node[0]][s.id][0]}</span><b>{fmt(s.v)}</b><em>{T ? ((s.v / T) * 100).toFixed(s.v / T < 0.1 ? 1 : 0) + '%' : ''}</em>
+            </button>)); })()}
+        </div>
+      )}
+      <div className="kp">{kp.map(([l, x], i) => <div key={l} style={i === kp.length - 1 && span > 1 ? { gridColumn: `span ${span}` } : undefined}><span>{l}</span><b>{x}</b></div>)}</div>
+
+      {kidsOK && (
+        <section className="ch">
+          <h4>内訳（{LV[data.CL]}）<small>{tmLabel}・{mi ? '金額' : '数量'}</small></h4>
+          {hk && (
+            <div className="hlb"><i style={{ background: colorOf(hlOk!) }} /><b>{hlName}</b>を選択中
+              <button onClick={() => goTo([data.CL, hlOk!], hlName)}>中へ ›</button>
+              <button onClick={() => setHl(null)}>解除</button></div>
+          )}
+          <Treemap items={tmItems} hl={hlOk} onTap={(id) => setHl(hlOk === id ? null : id)} fmt={fmt} />
+        </section>
+      )}
+
+      <section className="ch">
+        <h4>時間別
+          <span className="lnt">
+            <button aria-pressed={line === 'cum'} onClick={() => setLine('cum')}>累積</button>
+            <button aria-pressed={line === 'disc'} className="d" onClick={() => setLine('disc')}>値引率</button>
+          </span>
+          <small>{dText(ds, dsc.dates)}</small>
+        </h4>
+        <Readout c={rdH.c} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
+        {optH && <EChart option={optH} height={210} pick={picker('h')} />}
+        <ShareTable keys={ds.hours.map((_, i) => i)} label={(i) => ds.hours[i] + '時'} src={serH} sel={hSel} ox={ox} mi={mi} unit={v.unit}
+          onPick={(i) => narrow('h', i, i)} />
+      </section>
+
+      {kidsOK && (
+        <KidsTime ds={ds} data={data} ids={ids} color={colorOf} hl={hlOk} setHl={setHl} mi={mi} ox={ox} line={line} setLine={setLine}
+          sc={dsc} ex={v.ex} fmt={fmt} dp={dp} setDp={setDp} />
+      )}
+
+      {optD && (
+        <section className="ch">
+          <h4>日別<small>{hLabel(dsc.hours, ds.hours)}</small></h4>
+          <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
+          <EChart option={optD} height={190} pick={picker('d')} />
+          <ShareTable keys={dIdx} label={(k) => ds.dates[k].label} src={serD} sel={new Set(dsc.dates)} mi={mi} unit={v.unit}
+            onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
+        </section>
+      )}
+      <p className="hint">{line === 'disc' ? '黄色の線は値引率（右の目盛り）。' : 'オレンジの線は累積構成比（左から足して右端で100%）。'}棒をタップ → その数字を読む。横になぞる → パネル全体をその範囲に絞る。薄い棒は表の絞り込みの外</p>
+    </Shell>
+  );
+}
+
+function Readout({ c, t, unit, extra }: { c: Cell; t: string; unit: 'k' | 'y'; extra?: ReactNode }) {
+  return (
+    <div className="rd" aria-live="polite">
+      <span>{money(c[1], unit)}<small>{fmtInt(c[0])}点{c[0] ? '・単価' + fmtInt(c[1] / c[0]) + '円' : ''}</small><small>{t}</small></span>
+      {extra}
+    </div>
+  );
+}
+
+export function dText(ds: { dates: { label: string }[] }, d: number[]) {
+  if (!d.length) return '—';
+  return d.length === 1 ? ds.dates[d[0]].label : `${ds.dates[d[0]].label}〜${ds.dates[d[d.length - 1]].label}`;
+}
+export function hLabel(hs: number[], all: number[]) {
+  if (sameArr(hs, all)) return '終日';
+  return hourLabel(hs[0], hs[hs.length - 1]);
+}
+
+/** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
+export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
+  titleId: string; title: ReactNode; sub: ReactNode; onClose: () => void; onBack?: () => void; foot?: ReactNode; busy?: boolean; children: ReactNode;
+}) {
+  const pn = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    pn.current?.focus();
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
+      if (e.key !== 'Tab' || !pn.current) return;
+      const f = [...pn.current.querySelectorAll<HTMLElement>('button:not([disabled]),[tabindex="0"],summary')];
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', k);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', k); document.body.style.overflow = ''; prev?.focus?.(); };
+  }, []);
+  return (
+    <div className="sh on">
+      <div className="bd" onClick={onClose} />
+      <div className="pn cpn" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
+        <div className="shh">
+          {onBack && <button className="ib" aria-label="ひとつ戻る" onClick={onBack}>‹</button>}
+          <div className="tt">{title}<small>{sub}</small></div>
+          <button className="ib" onClick={onClose} aria-label="閉じる">×</button>
+        </div>
+        <div className={'shb' + (busy ? ' busy' : '')}>{children}</div>
+        {foot}
+      </div>
+    </div>
+  );
+}
+
+/** グラフの下の表：金額・点数・構成比・累積構成比 */
+function ShareTable({ keys, label, src, sel, ox, mi, unit, onPick }: {
+  keys: number[]; label: (k: number) => string; src: Cell[]; sel: Set<number>; ox?: (k: number) => boolean; mi: number; unit: 'k' | 'y'; onPick: (k: number) => void;
+}) {
+  const T = keys.reduce((a, k) => a + (src[k]?.[mi] || 0), 0);
+  if (!T) return null;
+  let run = 0;
+  return (
+    <details className="ctd">
+      <summary>表で見る（構成比・累積構成比）</summary>
+      <table className="ctb">
+        <thead><tr><th /><th>金額</th><th>点数</th><th>構成比</th><th>累積</th></tr></thead>
+        <tbody>
+          {keys.map((k) => {
+            const x = src[k]; run += x[mi];
+            const z = !x[0] && !x[1];
+            return (
+              <tr key={k} className={(sel.has(k) ? 'on' : '') + (ox?.(k) ? ' ox' : '') + (z ? ' zr' : '')} {...(z ? {} : tapRow(() => onPick(k)))}>
+                <th>{label(k)}</th><td>{money(x[1], unit)}</td><td>{fmtInt(x[0])}</td><td>{((x[mi] / T) * 100).toFixed(1)}%</td>
+                <td className="cu"><span style={{ width: `${((run / T) * 100).toFixed(1)}%` }} />{((run / T) * 100).toFixed(1)}%</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </details>
+  );
+}

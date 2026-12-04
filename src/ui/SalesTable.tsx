@@ -7,18 +7,12 @@ import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, onCell }: { data: TableData; onCell: (rowId: number | null, colKey: number | null) => void }) {
+export function SalesTable({ data, color, onCell }: { data: TableData; color: Map<number, string>; onCell: (rowId: number | null, colKey: number | null) => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   const lvl = data.level;
   const rows = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
-  // 構成比の色（金額の大きい順に上位7件）
-  const color = useMemo(() => {
-    const m = new Map<number, string>();
-    data.rows.slice().sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
-    return m;
-  }, [data.rows]);
   const colLabel = (k: number) => (v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
   const maxCol = Math.max(1, ...rows.flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
@@ -69,6 +63,13 @@ export function SalesTable({ data, onCell }: { data: TableData; onCell: (rowId: 
       </tbody>
     </table>
   );
+}
+
+/** 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う */
+export function rankColors(rows: { id: number; t: Cell }[]): Map<number, string> {
+  const m = new Map<number, string>();
+  rows.filter((r) => r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
+  return m;
 }
 
 export function chainOf(ds: { levels: [string, number, string][][] }, l: number, id: number): number[] {
