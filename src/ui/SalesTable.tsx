@@ -1,74 +1,122 @@
 // 表：行＝今の階層の項目、列＝日別／時間帯／店舗
-import { useMemo } from 'react';
+// 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
+import { useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
+import { useSwipe, useEdgeCue, buzz } from './useSwipe';
+import { toast } from './toast';
 
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, color, onCell }: { data: TableData; color: Map<number, string>; onCell: (rowId: number | null, colKey: number | null) => void }) {
+export function SalesTable({ data, color, onCell, chk, setChk, wrapRef }: {
+  data: TableData; color: Map<number, string>;
+  onCell: (rowId: number | null, colKey: number | null) => void;
+  chk: boolean; setChk: (on: boolean) => void;
+  wrapRef: RefObject<HTMLElement | null>;
+}) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
+  const tbRef = useRef<HTMLTableElement>(null);
   const lvl = data.level;
-  const rows = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
+  const nameOf = (key: string) => { const [l, id] = key.split(':').map(Number); return ds.levels[l][id][0]; };
+  const toggle = (key: string) => {
+    buzz();
+    set((s) => ({ ex: s.ex.includes(key) ? s.ex.filter((x) => x !== key) : [...s.ex, key] }));
+  };
+  const swipe = useSwipe(tbRef, {
+    chk,
+    setChk: (on) => {
+      setChk(on);
+      if (on) toast('名前をタップでも外せます');
+      else if (useApp.getState().v.ex.length) toast('外した行は左へスワイプで戻せます');
+    },
+    ownEx: (key) => useApp.getState().v.ex.includes(key),
+    restore: (key) => { set((s) => ({ ex: s.ex.filter((x) => x !== key) })); toast(`${nameOf(key)}を集計に戻しました`); },
+  });
+  useEdgeCue(wrapRef, tbRef);
+
+  const sorted = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
+  const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
+  const rows = hidden ? sorted.filter((r) => !r.ex) : sorted;
   const colLabel = (k: number) => (v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
-  const maxCol = Math.max(1, ...rows.flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
+  const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: 'd', sx: true } : s.sd === 'd' ? { sd: 'a' } : { sk: 'tot', sd: 'd', sx: false }));
   const arrow = (k: string) => (v.sx && v.sk === k ? (v.sd === 'a' ? ' ▲' : ' ▼') : '');
   const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
+  const cellTap = (rowId: number | null, k: number | null) => { if (!swipe.swallowed()) onCell(rowId, k); };
 
   const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const ox = k != null && outH(k);
-    if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} onClick={() => onCell(rowId, k)} />;
+    if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} onClick={() => cellTap(rowId, k)} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
     return (
-      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} onClick={() => onCell(rowId, k)}>
+      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} onClick={() => cellTap(rowId, k)}>
         {cellMain(c, v)}
         {v.metric === 'a' && <small>{fmtInt(c[0])}点</small>}
       </td>
     );
   };
 
+  let ri = 0;
   return (
-    <table className="tb">
-      <thead>
-        <tr>
-          <th className="nm" onClick={() => sortBy('name')}>{LV[lvl]}（{rows.length}）{arrow('name')}</th>
-          <th className="n" onClick={() => sortBy('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
-          {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
-        </tr>
-      </thead>
-      <tbody>
-        <tr className="sum">
-          <td className="nm">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</td>
-          {td(data.tot, null, null, false)}
-          {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
-        </tr>
-        {rows.map((r) => {
-          const [name, , code] = ds.levels[lvl][r.id];
-          return (
-            <tr key={r.id} className={lvl < 3 ? 'dr' : 'leaf'}>
-              <td className="nm" style={{ boxShadow: color.has(r.id) ? `inset 4px 0 0 ${color.get(r.id)}` : undefined }} onClick={() => drill(r.id)}>
-                <span className="tx">{name}{lvl === 3 && code ? <small>{code}</small> : null}</span>
-              </td>
-              {td(r.t, null, r.id, false)}
-              {data.colKeys.map((k) => td(r.c.get(k), k, r.id))}
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <>
+      <table ref={tbRef} className={'tb' + (chk ? ' chk' : '')}>
+        <thead>
+          <tr>
+            <th className="nm" onClick={() => !chk && sortBy('name')}>
+              {chk && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setChk(false); }}>完了</button>}
+              {LV[lvl]}（{rows.length}）{arrow('name')}
+            </th>
+            <th className="n" onClick={() => sortBy('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
+            {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="sum">
+            <td className="nm"><span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
+            {td(data.tot, null, null, false)}
+            {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
+          </tr>
+          {rows.map((r) => {
+            const [name, , code] = ds.levels[lvl][r.id];
+            const key = `${lvl}:${r.id}`;
+            const rc = !r.ex ? color.get(r.id) : undefined;
+            return (
+              <tr key={r.id} data-key={key} className={(lvl < 3 ? 'dr' : 'leaf') + (r.ex ? ' exr' : '')}>
+                <td className="nm" style={rc ? ({ '--rc': rc } as CSSProperties) : undefined}
+                  onClick={() => { if (swipe.swallowed()) return; if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); }}>
+                  <span className="nw">
+                    {chk && (
+                      <button className="ck2" style={{ '--i': ri++ } as CSSProperties} aria-pressed={!r.ex} disabled={r.ex === 'anc'} aria-label={`${name}を集計に含める`}
+                        onClick={(e) => { e.stopPropagation(); if (r.ex !== 'anc') toggle(key); }}>
+                        <svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></svg>
+                      </button>
+                    )}
+                    <span className="tx">{name}{lvl === 3 && code ? <small>{code}</small> : null}</span>
+                    {r.ex && <i className="exg">除外</i>}
+                  </span>
+                </td>
+                {td(r.t, null, r.id, false)}
+                {data.colKeys.map((k) => td(r.c.get(k), k, r.id, !r.ex))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {hidden > 0 && <p className="mut pad">除外した {hidden} 行を隠しています</p>}
+    </>
   );
 }
 
-/** 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う */
-export function rankColors(rows: { id: number; t: Cell }[]): Map<number, string> {
+/** 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う。外した行には色をつけない */
+export function rankColors(rows: { id: number; t: Cell; ex?: unknown }[]): Map<number, string> {
   const m = new Map<number, string>();
-  rows.filter((r) => r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
+  rows.filter((r) => !r.ex && r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
   return m;
 }
 

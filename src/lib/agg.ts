@@ -20,7 +20,28 @@ export function metricVal(c: Cell, m: View['metric']): number | null {
 export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h >= v.h1 && h <= v.h2);
 export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour' ? 'h' : 'store');
 
-/** 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む） */
+/** 集計から外す項目が、この項目自身かその上の階層にあるか（'own'＝自分を外した、'anc'＝上の階層ごと外れている） */
+export function exState(ds: Dataset, ex: string[], l: number, id: number): 'own' | 'anc' | null {
+  let st: 'own' | 'anc' | null = null;
+  for (const e of ex) {
+    const [el, eid] = e.split(':').map(Number);
+    if (el > l) continue;
+    let x = id;
+    for (let k = l; k > el; k--) x = ds.levels[k][x][1];
+    if (x !== eid) continue;
+    if (el === l) return 'own';
+    st = 'anc';
+  }
+  return st;
+}
+
+/** 外した項目に当たる行の印（1＝外した中身） */
+export function exFlag(ex: string[]): string {
+  const c = ex.map((e) => { const [l, id] = e.split(':').map(Number); return LCOL[l] ? `${LCOL[l]} = ${id | 0}` : ''; }).filter(Boolean);
+  return c.length ? `(${c.join(' OR ')})` : 'FALSE';
+}
+
+/** 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む）。外した項目も行には出すので、印 x をつけて取る */
 export function tableSql(ds: Dataset, v: View): string {
   const rl = rowLevel(v);
   const w: string[] = [];
@@ -30,32 +51,42 @@ export function tableSql(ds: Dataset, v: View): string {
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   // 時間帯の絞り込み。列が時間帯のときは全時間を出して、範囲の外は薄く表示する
   if (v.axis !== 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
-  for (const e of v.ex) { const [l, id] = e.split(':').map(Number); if (LCOL[l]) w.push(`${LCOL[l]} <> ${id | 0}`); }
-  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx
-    FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
+  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(v.ex)} AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx
+    FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 
-export type TableRow = { id: number; t: Cell; c: Map<number, Cell> };
+export type TableRow = { id: number; t: Cell; c: Map<number, Cell>; ex: 'own' | 'anc' | null };
 export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[] };
+type Res = { id: number; k: number; x?: boolean | number; q: number; a: number; disc: number; dx: number };
 
-/** SQL の結果を、行ごと・列ごとの合計にまとめる */
-export function shapeTable(ds: Dataset, v: View, res: { id: number; k: number; q: number; a: number; disc: number; dx: number }[]): TableData {
+/**
+ * SQL の結果を、行ごと・列ごとの合計にまとめる。
+ * 外した行は自分の値をそのまま見せる（薄く・取り消し線）が、合計には入れない。
+ * 中身の一部を外した行は、外した分を引いた値にする。
+ */
+export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
+  const rl = rowLevel(v);
   const rows = new Map<number, TableRow>();
   const tot = zero(), totCol = new Map<number, Cell>();
   for (const r of res) {
+    const id = Number(r.id), k = Number(r.k), xr = !!r.x;
     const cell: Cell = [r.q, r.a, r.disc, r.dx];
-    let row = rows.get(r.id);
-    if (!row) rows.set(r.id, (row = { id: r.id, t: zero(), c: new Map() }));
-    row.c.set(r.k, addTo(row.c.get(r.k) || zero(), cell));
-    const inRange = v.axis !== 'hour' || hourIn(v, r.k);
-    if (inRange) { addTo(row.t, cell); addTo(tot, cell); }
-    totCol.set(r.k, addTo(totCol.get(r.k) || zero(), cell));
+    let row = rows.get(id);
+    if (!row) rows.set(id, (row = { id, t: zero(), c: new Map(), ex: v.ex.length ? exState(ds, v.ex, rl, id) : null }));
+    const inRange = v.axis !== 'hour' || hourIn(v, k);
+    if (!xr || row.ex) {
+      row.c.set(k, addTo(row.c.get(k) || zero(), cell));
+      if (inRange) addTo(row.t, cell);
+    }
+    if (xr) continue;
+    if (inRange) addTo(tot, cell);
+    totCol.set(k, addTo(totCol.get(k) || zero(), cell));
   }
   let colKeys: number[];
   if (v.axis === 'date') colKeys = periodDates(ds, v.period, v.from, v.to);
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
-  return { level: rowLevel(v), rows: [...rows.values()], tot, totCol, colKeys };
+  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys };
 }
 
 /** 並べ替え（降順→昇順→解除） */

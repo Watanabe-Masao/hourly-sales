@@ -52,7 +52,7 @@ describe('データの組み立てと集計', () => {
   });
   it('列が時間帯のとき、範囲の外は合計に入れない', () => {
     const v = { ...initialView, axis: 'hour' as const, h1: 10, h2: 10, flat: 3 };
-    expect(tableSql(ds, v)).toContain('GROUP BY 1, 2');
+    expect(tableSql(ds, v)).toContain('GROUP BY 1, 2, 3');
     const t = shapeTable(ds, v, [
       { id: 0, k: 9, q: 2, a: 400, disc: 0, dx: 0 },
       { id: 0, k: 10, q: 3, a: 600, disc: -50, dx: -46.3 },
@@ -60,5 +60,24 @@ describe('データの組み立てと集計', () => {
     expect(t.tot[1]).toBe(600);
     expect(t.totCol.get(9)![1]).toBe(400);
     expect(sortRows(ds, v, t.rows)[0].id).toBe(0);
+  });
+  it('外した行は自分の値を見せるが、合計には入れない', () => {
+    const v = { ...initialView, flat: 3, ex: ['3:1'] };
+    expect(tableSql(ds, v)).toContain('(item = 1) AS x');
+    const t = shapeTable(ds, v, [
+      { id: 0, k: 0, x: false, q: 2, a: 400, disc: 0, dx: 0 },
+      { id: 1, k: 0, x: true, q: 1, a: 100, disc: 0, dx: 0 },
+    ]);
+    expect(t.tot[1]).toBe(400);
+    expect(t.rows.find((r) => r.id === 1)).toMatchObject({ ex: 'own', t: [1, 100, 0, 0] });
+  });
+  it('中身の一部を外した行は、外した分を引く', () => {
+    const v = { ...initialView, ex: ['3:1'] };
+    const t = shapeTable(ds, v, [
+      { id: 0, k: 0, x: false, q: 2, a: 400, disc: 0, dx: 0 },
+      { id: 0, k: 0, x: true, q: 1, a: 100, disc: 0, dx: 0 },
+    ]);
+    expect(t.rows[0].ex).toBeNull();
+    expect(t.rows[0].t[1]).toBe(400);
   });
 });
