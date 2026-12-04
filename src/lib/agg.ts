@@ -1,0 +1,70 @@
+// 表の集計：SQL を組み立て、結果を表の形にする
+import type { Dataset } from '../data/importer';
+import { LCOL, rowLevel, type View } from '../state/store';
+import { periodDates } from './period';
+
+/** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
+export type Cell = [number, number, number, number];
+export const zero = (): Cell => [0, 0, 0, 0];
+export const addTo = (a: Cell, b: Cell) => { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; a[3] += b[3]; return a; };
+
+/** 値引率＝税抜の値引 ÷（売上＋税抜の値引） */
+export const discRate = (c: Cell) => { const d = -c[3], base = c[1] + d; return base > 0 ? d / base : null; };
+export function metricVal(c: Cell, m: View['metric']): number | null {
+  if (m === 'q') return c[0];
+  if (m === 'a') return c[1];
+  if (m === 'd') return -c[2];
+  return c[0] ? c[1] / c[0] : null;
+}
+
+export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h >= v.h1 && h <= v.h2);
+export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour' ? 'h' : 'store');
+
+/** 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む） */
+export function tableSql(ds: Dataset, v: View): string {
+  const rl = rowLevel(v);
+  const w: string[] = [];
+  const dates = periodDates(ds, v.period, v.from, v.to);
+  w.push(`d IN (${dates.join(',') || -1})`);
+  if (v.store >= 0) w.push(`store = ${v.store | 0}`);
+  if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
+  // 時間帯の絞り込み。列が時間帯のときは全時間を出して、範囲の外は薄く表示する
+  if (v.axis !== 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
+  for (const e of v.ex) { const [l, id] = e.split(':').map(Number); if (LCOL[l]) w.push(`${LCOL[l]} <> ${id | 0}`); }
+  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx
+    FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
+}
+
+export type TableRow = { id: number; t: Cell; c: Map<number, Cell> };
+export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[] };
+
+/** SQL の結果を、行ごと・列ごとの合計にまとめる */
+export function shapeTable(ds: Dataset, v: View, res: { id: number; k: number; q: number; a: number; disc: number; dx: number }[]): TableData {
+  const rows = new Map<number, TableRow>();
+  const tot = zero(), totCol = new Map<number, Cell>();
+  for (const r of res) {
+    const cell: Cell = [r.q, r.a, r.disc, r.dx];
+    let row = rows.get(r.id);
+    if (!row) rows.set(r.id, (row = { id: r.id, t: zero(), c: new Map() }));
+    row.c.set(r.k, addTo(row.c.get(r.k) || zero(), cell));
+    const inRange = v.axis !== 'hour' || hourIn(v, r.k);
+    if (inRange) { addTo(row.t, cell); addTo(tot, cell); }
+    totCol.set(r.k, addTo(totCol.get(r.k) || zero(), cell));
+  }
+  let colKeys: number[];
+  if (v.axis === 'date') colKeys = periodDates(ds, v.period, v.from, v.to);
+  else if (v.axis === 'hour') colKeys = ds.hours.slice();
+  else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
+  return { level: rowLevel(v), rows: [...rows.values()], tot, totCol, colKeys };
+}
+
+/** 並べ替え（降順→昇順→解除） */
+export function sortRows(ds: Dataset, v: View, rows: TableRow[]): TableRow[] {
+  const out = rows.slice();
+  const lv = ds.levels[rowLevel(v)];
+  const dir = v.sd === 'a' ? 1 : -1;
+  if (v.sk === 'name') return out.sort((a, b) => dir * lv[a.id][0].localeCompare(lv[b.id][0], 'ja'));
+  const k = v.sk.startsWith('c:') ? +v.sk.slice(2) : null;
+  const val = (r: TableRow) => { const c = k == null ? r.t : r.c.get(k); const x = c ? metricVal(c, v.metric) : null; return x == null || !Number.isFinite(x) ? null : x; };
+  return out.sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); });
+}

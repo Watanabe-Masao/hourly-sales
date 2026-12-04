@@ -1,0 +1,55 @@
+// 画面の状態（何を・どの範囲で・どう並べて見ているか）
+import { create } from 'zustand';
+import type { Dataset } from '../data/importer';
+
+export type Axis = 'date' | 'hour' | 'store';
+export type Metric = 'a' | 'q' | 'p' | 'd'; // 金額・数量・単価・値引
+export type View = {
+  path: number[]; // 部門→ライン→クラス の番号
+  flat: number | null; // 階層を飛ばした一覧（3=商品）
+  period: string; // 'all' | 'ny' | 'm:2026-01' | 'd:12' | 'custom'
+  from: number; to: number; // custom のときの日の番号
+  h1: number | null; h2: number | null; // 時間帯（null=終日）
+  store: number; // -1=全店
+  axis: Axis;
+  metric: Metric;
+  unit: 'k' | 'y';
+  sk: string; sd: 'd' | 'a'; sx: boolean; // 並べ替え（キー・向き・明示したか）
+  ex: string[]; // 集計から外す "階層:番号"
+};
+
+export const initialView: View = {
+  path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', unit: 'k',
+  sk: 'tot', sd: 'd', sx: false, ex: [],
+};
+
+const LS = 'hourly-sales.view';
+function restore(): View {
+  try {
+    const v = JSON.parse(localStorage.getItem(LS) || '{}');
+    return { ...initialView, ...v, path: [], flat: null };
+  } catch { return initialView; }
+}
+
+type St = {
+  ds: Dataset | null;
+  v: View;
+  setDs: (d: Dataset | null) => void;
+  set: (p: Partial<View> | ((v: View) => Partial<View>)) => void;
+};
+
+export const useApp = create<St>((set) => ({
+  ds: null,
+  v: restore(),
+  setDs: (ds) => set({ ds }),
+  set: (p) => set((s) => {
+    const v = { ...s.v, ...(typeof p === 'function' ? p(s.v) : p) };
+    try { const { path: _p, flat: _f, ...keep } = v; localStorage.setItem(LS, JSON.stringify(keep)); } catch { /* 保存できない環境では無視 */ }
+    return { v };
+  }),
+}));
+
+export const LV = ['部門', 'ライン', 'クラス', '商品'] as const;
+export const LCOL = ['dept', 'line', 'cls', 'item'] as const;
+/** 表の行の階層 */
+export const rowLevel = (v: View) => (v.flat != null && v.flat > v.path.length ? v.flat : Math.min(v.path.length, 3));

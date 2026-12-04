@@ -1,0 +1,64 @@
+import { describe, it, expect } from 'vitest';
+import { parseSalesCsv, splitCsv, codeName, CsvError } from '../data/csv';
+import { buildDataset, storeOf } from '../data/importer';
+import { shapeTable, tableSql, sortRows } from '../lib/agg';
+import { periodDates, presets } from '../lib/period';
+import { initialView } from '../state/store';
+
+// 実データは使わない。形だけ同じ架空のCSV
+const H1 = ['', '', '', '', '', '【取引時間】', '【取引時間】', '【取引時間】', '09:00', '09:00', '09:00', '10:00', '10:00', '10:00'];
+const H2 = ['', '', '', '', '', '数量', '金額', '値引（金額）', '数量', '金額', '値引（金額）', '数量', '金額', '値引（金額）'];
+const T = ['【期間】', '【部門】', '【ライン】', '【クラス】', '【商品】', '5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'];
+const row = (d: string, item: string, v: string[]) => [d, '000061:果物', '000601:柑橘', '601010:温州みかん', item, ...v];
+const csv = (rows: string[][]) => [H1, H2, T, ...rows].map((r) => r.map((x) => `"${x}"`).join(',')).join('\r\n');
+
+describe('CSV の読み取り', () => {
+  it('ダブルクォートとカンマを分けられる', () => {
+    expect(splitCsv('"a,b","c"\n"d",e')).toEqual([['a,b', 'c'], ['d', 'e']]);
+  });
+  it('コードと名前を分ける（全角空白は半角に）', () => {
+    expect(codeName('0261:みかん　箱')).toEqual(['0261', 'みかん 箱']);
+  });
+  it('時間帯ごとの値を読み、空の時間は飛ばす', () => {
+    const r = parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', ['5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'])]), '26');
+    expect(r).toHaveLength(1);
+    expect(r[0].label).toBe('12/31(水)');
+    expect(r[0].hours).toEqual([{ h: 9, q: 2, a: 400, d: 0 }, { h: 10, q: 3, a: 600, d: -50 }]);
+  });
+  it('合計と時間帯の和が合わないとエラー', () => {
+    expect(() => parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', ['9', '1,000', '-50', '2', '400', '0', '3', '600', '-50'])]), '26')).toThrow(CsvError);
+  });
+});
+
+describe('データの組み立てと集計', () => {
+  const recs = [
+    ...parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', ['5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'])]), '26'),
+    ...parseSalesCsv(csv([row('2026年01月01日(木)', '2:ぽんかん', ['1', '300', '0', '1', '300', '0', '', '', ''])]), '03'),
+  ];
+  const ds = buildDataset(recs, ['26/a.csv', '03/b.csv']);
+  it('店・日・階層に番号を付ける', () => {
+    expect(ds.stores).toEqual(['03', '26']);
+    expect(ds.dates.map((d) => d.ymd)).toEqual(['2025-12-31', '2026-01-01']);
+    expect(ds.levels[3].map((x) => x[0])).toEqual(['みかん', 'ぽんかん']);
+    expect(ds.hours).toEqual([9, 10]);
+  });
+  it('店コードはフォルダ名か、ファイル名の _ の前', () => {
+    expect(storeOf('top/26/26_2601.csv')).toBe('26');
+    expect(storeOf('03_2512.csv')).toBe('03');
+  });
+  it('期間の候補と日の絞り込み', () => {
+    expect(presets(ds).map((p) => p.key)).toEqual(['all', 'ny', 'm:2025-12', 'm:2026-01']);
+    expect(periodDates(ds, 'm:2026-01')).toEqual([1]);
+  });
+  it('列が時間帯のとき、範囲の外は合計に入れない', () => {
+    const v = { ...initialView, axis: 'hour' as const, h1: 10, h2: 10, flat: 3 };
+    expect(tableSql(ds, v)).toContain('GROUP BY 1, 2');
+    const t = shapeTable(ds, v, [
+      { id: 0, k: 9, q: 2, a: 400, disc: 0, dx: 0 },
+      { id: 0, k: 10, q: 3, a: 600, disc: -50, dx: -46.3 },
+    ]);
+    expect(t.tot[1]).toBe(600);
+    expect(t.totCol.get(9)![1]).toBe(400);
+    expect(sortRows(ds, v, t.rows)[0].id).toBe(0);
+  });
+});

@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+# 売上データはリポジトリに入れない
+*.csv
+*.zip
+/data/
+*.tsbuildinfo
