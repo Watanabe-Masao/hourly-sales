@@ -1,7 +1,7 @@
 name: CI
 on:
+  # 積み重ねた PR（向き先が main 以外）でもテストを走らせる
   pull_request:
-    branches: [main]
 jobs:
   test:
     runs-on: ubuntu-latest
