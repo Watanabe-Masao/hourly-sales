@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { parseSalesCsv, splitCsv, codeName, CsvError } from '../data/csv';
 import { buildDataset, storeOf } from '../data/importer';
-import { shapeTable, tableSql, sortRows } from '../lib/agg';
+import { shapeTable, tableSql, sortRows, effectiveEx, pathExcluded } from '../lib/agg';
+import { rankColors } from '../ui/SalesTable';
 import { periodDates, presets } from '../lib/period';
 import { initialView } from '../state/store';
 
@@ -79,5 +80,19 @@ describe('データの組み立てと集計', () => {
     ]);
     expect(t.rows[0].ex).toBeNull();
     expect(t.rows[0].t[1]).toBe(400);
+  });
+  it('開いている階層とその上の除外は、表でも無視する', () => {
+    const v = { ...initialView, path: [0], ex: ['0:0', '3:1'] };
+    expect(effectiveEx(ds, v)).toEqual(['3:1']);
+    expect(pathExcluded(ds, v)).toBe(true);
+    expect(tableSql(ds, v)).toContain('(item = 1) AS x');
+    expect(tableSql(ds, v)).not.toContain('dept = 0) AS x');
+  });
+  it('色は外す前の順位で決める（外しても他の行の色は変わらない）', () => {
+    const z = (id: number, a: number, ex: 'own' | null = null) => ({ id, t: [0, a, 0, 0] as [number, number, number, number], ex });
+    const before = rankColors([z(1, 300), z(2, 200), z(3, 100)]);
+    const after = rankColors([z(1, 300, 'own'), z(2, 200), z(3, 100)]);
+    expect(after.get(2)).toBe(before.get(2));
+    expect(after.get(3)).toBe(before.get(3));
   });
 });

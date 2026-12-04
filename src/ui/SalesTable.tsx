@@ -6,7 +6,7 @@ import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
-import { toast } from './toast';
+import { toast, changeView } from './toast';
 
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
@@ -37,7 +37,7 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
       else if (useApp.getState().v.ex.length) toast('外した行は左へスワイプで戻せます');
     },
     ownEx: (key) => useApp.getState().v.ex.includes(key),
-    restore: (key) => { set((s) => ({ ex: s.ex.filter((x) => x !== key) })); toast(`${nameOf(key)}を集計に戻しました`); },
+    restore: (key) => changeView(`${nameOf(key)}を集計に戻しました`, () => set((s) => ({ ex: s.ex.filter((x) => x !== key) }))),
   });
   useEdgeCue(wrapRef, tbRef);
   const lp = useLongPress(wrapRef, 'tbody tr[data-key], tbody tr.sum', (tr) => { if (!chk) onPeek(tr.dataset.key ?? null); });
@@ -118,10 +118,13 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
   );
 }
 
-/** 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う。外した行には色をつけない */
+/**
+ * 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う。
+ * 順位は外す前の値で決める（1件外しても、ほかの行の色は変わらない）。外した行は色を表示しないだけ。
+ */
 export function rankColors(rows: { id: number; t: Cell; ex?: unknown }[]): Map<number, string> {
   const m = new Map<number, string>();
-  rows.filter((r) => !r.ex && r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
+  rows.filter((r) => r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
   return m;
 }
 

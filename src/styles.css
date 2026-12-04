@@ -24,7 +24,7 @@ button { font: inherit; color: inherit; }
 .kpi { display: flex; gap: 12px; overflow-x: auto; font-size: 12px; white-space: nowrap; scrollbar-width: none; }
 .kpi b { font: 600 13px "Inter", sans-serif; }
 .nav { display: flex; align-items: center; gap: 6px; padding: 4px max(3vw, 10px); background: var(--zone); border-bottom: 1px solid var(--line); }
-.ib { flex: none; min-width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; }
+.ib { flex: none; min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; }
 .ib:disabled { opacity: .35; }
 .crumb { display: flex; align-items: center; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 .crumb button { border: 0; background: none; color: var(--co); font-weight: 600; min-height: 32px; padding: 0 3px; cursor: pointer; }
@@ -346,3 +346,21 @@ button { font: inherit; color: inherit; }
 .mx td.t { font-weight: 600; border-right: 1px solid var(--line); }
 .mx td.off { text-align: left; color: var(--mut); }
 .mx tr.mt td, .mx tr.mt th { border-bottom: 2px solid var(--line); font-weight: 600; }
+.toast { display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); box-sizing: border-box; white-space: normal; }
+.toast button { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: var(--co); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
+
+/* レビュー：押しやすさ（44px）・除外の案内 */
+.ck2 { position: relative; width: 44px; height: 44px; margin: -8px -6px -8px -10px; border: 0 !important; background: none !important; }
+.ck2::before { content: ""; position: absolute; inset: 8px; border-radius: 7px; border: 2px solid var(--co); background: var(--co); box-sizing: border-box; }
+.ck2[aria-pressed=false]::before { background: none; border-color: var(--mut); }
+.ck2 svg { position: relative; }
+.ckdone { min-height: 40px; }
+.exb button { min-height: 40px; }
+.sodays button { min-height: 40px; }
+.ckb svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ckb[aria-pressed=true] { background: var(--co); border-color: var(--co); color: #fff; }
+.exn { margin: 0; padding: 6px max(3vw, 10px); font-size: 12px; color: #f59e0b; background: color-mix(in srgb, #f59e0b 10%, var(--bg)); border-bottom: 1px solid var(--line); }
+.sonav { display: flex; align-items: center; gap: 6px; }
+.sonav .soinfo { flex: 1; text-align: center; }
+.sonav .ib { min-width: 44px; height: 44px; }
+.pktr .sonav { display: none; }

@@ -3,22 +3,25 @@ import { useApp, LV } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, periodDates } from '../lib/period';
-import { hourIn } from '../lib/agg';
+import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money, fmtInt, rateTxt, metricLabel } from '../lib/fmt';
 import { ImportScreen } from './ImportScreen';
 import { SalesTable, OTHER, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
-import { CellPanel } from './panel/CellPanel';
-import { Toast, toast } from './toast';
+import { CellPanel, type PanelMemo } from './panel/CellPanel';
+import { Toast, toast, changeView } from './toast';
 import { Stockout, type SoState } from './Stockout';
 import { NextSteps } from './NextSteps';
 import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
 import { useLongPress } from './useLongPress';
 
-type Ov = { k: 'cell'; sc: Scope } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope };
+
 import { useTable } from './useTable';
+
+/** 重なり画面（積み重ねて、閉じると元へ戻る）。離れたときの状態も持つ */
+type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope };
 
 export function App() {
   const ds = useApp((s) => s.ds);
@@ -48,7 +51,8 @@ function Main({ onImport }: { onImport: () => void }) {
   // 重なり画面の積み重ね：閉じると、開いた元の画面へ戻る
   const [ovs, setOvs] = useState<Ov[]>([]);
   const push = (o: Ov) => setOvs((x) => [...x, o]);
-  const pop = () => setOvs((x) => { if (x.length > 1) toast('ひとつ前の画面に戻りました'); return x.slice(0, -1); });
+  const pop = () => { if (ovs.length > 1) toast('ひとつ前の画面に戻りました'); setOvs((x) => x.slice(0, -1)); };
+  const saveTop = (o: Ov) => setOvs((x) => x.map((p, i) => (i === x.length - 1 && p.k === o.k ? o : p)));
   const exitAll = () => setOvs([]);
   const top = ovs[ovs.length - 1];
   const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
@@ -74,9 +78,9 @@ function Main({ onImport }: { onImport: () => void }) {
   };
   const peekAct: PeekActions = {
     cell: (sc) => push({ k: 'cell', sc }),
-    drill: (n) => { exitAll(); if (n[0] >= 0 && n[0] < 3) set({ path: chainOf(ds, n[0], n[1]), flat: null }); },
+    drill: (n) => { exitAll(); if (n[0] >= 0 && n[0] < 3) changeView(`${ds.levels[n[0]][n[1]][0]}の中へ`, () => set({ path: chainOf(ds, n[0], n[1]), flat: null })); },
     matrix: (sc) => push({ k: 'mx', sc }),
-    ranking: (n) => { exitAll(); set({ path: n[0] < 0 ? [] : chainOf(ds, n[0], n[1]), flat: 3, sk: 'tot', sd: 'd', sx: false }); },
+    ranking: (n) => { exitAll(); changeView('商品ランキングにしました', () => set({ path: n[0] < 0 ? [] : chainOf(ds, n[0], n[1]), flat: 3, sk: 'tot', sd: 'd', sx: false })); },
     stockout: (it, st) => openSo({ st, d: null, it }),
   };
   const [menu, setMenu] = useState(false);
@@ -110,6 +114,9 @@ function Main({ onImport }: { onImport: () => void }) {
           <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
         ))}</div>
         <button className="lvb" onClick={() => set({ flat: v.flat == null && v.path.length < 3 ? 3 : null })}>{v.flat != null ? '階層表示' : '商品一覧'}</button>
+        <button className="ib ckb" aria-label="集計から外す行を選ぶ" aria-pressed={chk} onClick={() => { setChk(!chk); if (!chk) toast('外す行のチェックを外してください（名前を右へスワイプでも開けます）'); }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></svg>
+        </button>
         <button className="ib" aria-label="データ" onClick={() => setMenu((x) => !x)}>⋯</button>
       </nav>
       {menu && (
@@ -127,11 +134,14 @@ function Main({ onImport }: { onImport: () => void }) {
           <div className="cmpl">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} disabled={g.id < 0} onClick={() => bandTap(g.id)}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
         </>)}
       </section>
+      {data && pathExcluded(ds, v) && (
+        <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
+      )}
       {v.ex.length > 0 && (
         <div className="exb">
           <span>除外中：<b>{v.ex.slice(0, 3).map((k) => { const [l, id] = k.split(':').map(Number); return ds.levels[l]?.[id]?.[0] ?? '?'; }).join('、')}</b>{v.ex.length > 3 ? ` ほか${v.ex.length - 3}件` : ''}</span>
           <button className={'exhb' + (v.hideEx ? ' on' : '')} aria-pressed={v.hideEx} onClick={() => { set({ hideEx: !v.hideEx }); toast(v.hideEx ? '除外した行を表示しました' : '除外した行を隠しました'); }}>{v.hideEx ? '除外を表示' : '除外を隠す'}</button>
-          <button onClick={() => { set({ ex: [] }); toast('すべて集計に戻しました'); }}>すべて戻す</button>
+          <button onClick={() => changeView('すべて集計に戻しました', () => set({ ex: [] }))}>すべて戻す</button>
         </div>
       )}
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} /></> : <p className="mut pad">集計中…</p>}</main>
@@ -144,12 +154,13 @@ function Main({ onImport }: { onImport: () => void }) {
       </nav>
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
       {top?.k === 'cell' && data && (
-        <CellPanel key={ovs.length + ':' + top.sc.node.join(':')} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
-          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })} />
+        <CellPanel key={ovs.length} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
+          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
+          memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m })} />
       )}
       {top?.k === 'so' && (
         <Stockout key={ovs.length} init={top.st} onClose={pop}
-          onChange={(st) => setOvs((x) => x.map((o, i) => (i === x.length - 1 && o.k === 'so' ? { k: 'so', st } : o)))}
+          onChange={(st) => saveTop({ k: 'so', st })}
           onOpenCell={(sc) => push({ k: 'cell', sc })} />
       )}
       {top?.k === 'mx' && (

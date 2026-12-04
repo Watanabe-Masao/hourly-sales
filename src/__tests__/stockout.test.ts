@@ -29,4 +29,11 @@ describe('売り切れの疑い', () => {
     const day2 = new Map<number, [number, number][]>([[1, [[10, 100], [10, 100], [0, 0], [0, 0], [0, 0]]]]);
     expect(soCalc(day2, new Map([[1, [10, 10, 0, 0, 0]]]), 4)).toEqual([]);
   });
+  it('2時間の判定は時刻の値で比べる（売上のない時台が抜けていても）', () => {
+    // 位置 0..2 が 9,10,13 時。10時台で止まり、閉店は13時台 → 位置の差は1でも、時刻の差は3時間なので出す
+    const day = new Map<number, [number, number][]>([[1, [[10, 100], [10, 100], [0, 0]]]]);
+    const prof = new Map([[1, [10, 10, 10]]]);
+    expect(soCalc(day, prof, 2)).toEqual([]);
+    expect(soCalc(day, prof, 2, [9, 10, 13]).map((r) => r.i)).toEqual([1]);
+  });
 });
