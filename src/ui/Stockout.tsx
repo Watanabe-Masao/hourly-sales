@@ -49,12 +49,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const C = list.data?.C ?? null;
   const it = s.it != null && (res.some((r) => r.i === s.it) || init.it === s.it) ? s.it : res[0]?.i ?? null;
 
-  const trend = useSql(st != null && it != null && tds.length ? [closeSql(st, tds), itemTrendSql(st, it, tds)] : null, ([c, t]) => {
-    const close = new Map(c.map((r) => [Number(r.d), hi.get(Number(r.c)) ?? null]));
-    const last = new Map<number, number>(), qty = new Map<number, number>();
-    for (const r of t) { const dd = Number(r.d), x = hi.get(Number(r.x)), q = Number(r.q); if (x == null || q <= 0) continue; qty.set(dd, (qty.get(dd) || 0) + q); if (x > (last.get(dd) ?? -1)) last.set(dd, x); }
-    return tds.map((dd) => { const l = last.get(dd) ?? null, cc = close.get(dd) ?? null; return { d: dd, l, c: cc, q: qty.get(dd) || 0, gap: l != null && cc != null ? cc - l : null }; });
-  });
+  const trend = useItemTrend(st, it, tds);
 
   const dayRef = useRef<HTMLDivElement>(null);
   useEffect(() => { dayRef.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [d]);
@@ -113,8 +108,8 @@ function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [st
   );
 }
 
-type TP = { d: number; l: number | null; c: number | null; q: number; gap: number | null };
-function SoTrend({ ds, name, store, pts }: { ds: { hours: number[]; dates: { label: string }[] }; name: string; store: string; pts: TP[] }) {
+export type TP = { d: number; l: number | null; c: number | null; q: number; gap: number | null };
+export function SoTrend({ ds, name, store, pts }: { ds: { hours: number[]; dates: { label: string }[] }; name: string; store: string; pts: TP[] }) {
   const [pick, setPick] = useState<TP | null>(null);
   const NH = ds.hours.length, W = 340, L = 34, R = 6, T = 8, B = 38, Ht = 196, bw = (W - L - R) / Math.max(1, pts.length);
   const x = (i: number) => L + bw * (i + 0.5), y = (k: number) => T + (Ht - T - B) * (1 - k / Math.max(1, NH - 1));
@@ -143,4 +138,16 @@ function SoTrend({ ds, name, store, pts }: { ds: { hours: number[]; dates: { lab
       <p className="soread">売れた{act}日のうち、閉店の2時間以上前に止まった日は<b>{n}日</b>。{n >= 3 ? 'たびたび早く止まっている → 発注量そのものが少ない可能性。' : n ? '特定の日だけ → その日の需要の読み違い。' : 'ふだんは閉店まで売れている。'}</p>
     </div>
   );
+}
+
+/** 1商品の「最後に売れた時刻」と閉店の日別（日別推移の元） */
+export function useItemTrend(st: number | null, it: number | null, tds: number[]) {
+  const ds = useApp((s) => s.ds)!;
+  const hi = useMemo(() => hourIndex(ds), [ds]);
+  return useSql(st != null && it != null && tds.length ? [closeSql(st, tds), itemTrendSql(st, it, tds)] : null, ([c, t]) => {
+    const close = new Map(c.map((r) => [Number(r.d), hi.get(Number(r.c)) ?? null]));
+    const last = new Map<number, number>(), qty = new Map<number, number>();
+    for (const r of t) { const dd = Number(r.d), x = hi.get(Number(r.x)), q = Number(r.q); if (x == null || q <= 0) continue; qty.set(dd, (qty.get(dd) || 0) + q); if (x > (last.get(dd) ?? -1)) last.set(dd, x); }
+    return tds.map((dd): TP => { const l = last.get(dd) ?? null, cc = close.get(dd) ?? null; return { d: dd, l, c: cc, q: qty.get(dd) || 0, gap: l != null && cc != null ? cc - l : null }; });
+  });
 }

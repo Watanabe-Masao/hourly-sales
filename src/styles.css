@@ -276,3 +276,73 @@ button { font: inherit; color: inherit; }
 .soread { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 12px; }
 .sobtn { display: flex; gap: 6px; margin-top: 10px; }
 .sobtn button { flex: 1; min-height: 44px; border: 1px solid var(--line); background: var(--bg); color: var(--co); border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+
+/* 長押しのプレビュー */
+.lp { outline: 2px solid var(--co); outline-offset: -2px; transition: transform .3s; }
+.tb tr.lp td.nm { transform: scale(.97); }
+.pk { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px max(4vw, 14px) calc(16px + env(safe-area-inset-bottom)); }
+.pkbd { position: absolute; inset: 0; background: rgba(0,0,0,.35); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); animation: pkf .18s ease; }
+@keyframes pkf { from { opacity: 0; } }
+.pkw { position: relative; width: 100%; max-width: 440px; display: grid; gap: 12px; justify-items: start; animation: pkin .2s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes pkin { from { transform: scale(.94); opacity: 0; } }
+.pkc { position: relative; width: 100%; box-sizing: border-box; background: var(--zone); border: 1px solid var(--line); border-radius: 18px; padding: 14px 14px 12px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-height: 56dvh; overflow: auto; cursor: pointer; touch-action: pan-y; outline: none; }
+.pkc:active { border-color: var(--co); }
+.pkc h3 { margin: 0; padding-right: 48px; font-size: 18px; line-height: 1.3; }
+.pkx2 { position: absolute; top: 8px; right: 8px; min-width: 44px; height: 44px; }
+.pkc .pks { font-size: 12px; color: var(--mut); margin: 2px 0 8px; }
+.pkt { display: flex; gap: 4px; margin: 0 0 10px; overflow-x: auto; scrollbar-width: none; }
+.pkt::-webkit-scrollbar { display: none; }
+.pkt button { flex: none; min-height: 32px; border: 1px solid var(--line); background: none; color: var(--mut); border-radius: 16px; padding: 0 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.pkt button[aria-selected=true] { background: var(--co); border-color: var(--co); color: #fff; }
+.pkv { overflow: hidden; transition: height .22s ease; }
+.pks2 { display: flex; align-items: flex-start; }
+.pkp { flex: 0 0 100%; min-width: 0; box-sizing: border-box; }
+.pkgo { margin-top: 8px; text-align: center; font-size: 12px; font-weight: 700; color: var(--co); }
+.pkd { display: flex; justify-content: center; gap: 5px; margin-top: 8px; }
+.pkd i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .2s, background .2s; }
+.pkd i.on { width: 16px; background: var(--co); }
+.pkl { margin: 0 0 6px; font-size: 11px; color: var(--mut); }
+.pkg { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); gap: 6px; margin-bottom: 10px; }
+.pkg div { min-width: 0; }
+.pkg span { display: block; font-size: 10px; color: var(--mut); }
+.pkg b { display: block; font: 700 15px/1.25 "Inter", "Noto Sans JP", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkh { display: flex; align-items: flex-end; gap: 2px; height: 54px; margin: 2px 0; }
+.pkh i { flex: 1; min-width: 0; border-radius: 2px 2px 0 0; background: var(--co); }
+.pkh i.x { opacity: .25; }
+.pkx { display: flex; justify-content: space-between; font: 500 10px "Inter", sans-serif; color: var(--mut); margin-bottom: 10px; }
+.pkk, .pkr { display: grid; gap: 5px; }
+.pkk div, .pkr div { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; align-items: center; font-size: 12px; border-radius: 8px; padding: 2px 4px; min-height: 32px; }
+.pkk div:active, .pkr div:active { background: color-mix(in srgb, var(--co) 18%, transparent); }
+.pkk span, .pkr span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkr span i { display: inline-block; width: 16px; font: 700 10px "Inter", sans-serif; color: var(--mut); font-style: normal; }
+.pkk b, .pkr b { font: 600 12px "Inter", sans-serif; font-variant-numeric: tabular-nums; }
+.pkk em, .pkr em { grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.pkk em i, .pkr em i { display: block; height: 100%; background: var(--co); border-radius: 2px; }
+.pmx { display: grid; gap: 2px; align-items: center; }
+.pmx i { display: block; height: 12px; border-radius: 2px; background: #4f7bff; }
+.pmx .ph, .pmx .pd { font: 500 10px "Inter", sans-serif; color: var(--mut); white-space: nowrap; overflow: hidden; }
+.pktr .sost { font-size: 12px; }
+.pktr .soinfo { display: none; }
+.pkm { background: var(--zone); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.35); width: min(100%, 300px); }
+.pkm button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none; font-size: 15px; color: var(--ink); text-align: left; cursor: pointer; }
+.pkm button:first-child { border-top: 0; }
+.pkm button.cur { background: color-mix(in srgb, var(--co) 14%, transparent); }
+.pkm svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.pkm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pkme { flex: none; margin-left: auto; font-style: normal; font-size: 10px; font-weight: 700; color: var(--co); border: 1px solid var(--co); border-radius: 8px; padding: 1px 6px; }
+
+/* 日×時間帯の表 */
+.mxu { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--mut); }
+.mxu > span:first-child { flex: 1; }
+.mxu .seg { margin: 0; }
+.mx { overflow: auto; overscroll-behavior: contain; max-height: 70dvh; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.mx table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.mx th, .mx td { padding: 5px 7px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; font-family: "Inter", "Noto Sans JP", sans-serif; font-variant-numeric: tabular-nums; }
+.mx thead th { position: sticky; top: 0; background: var(--zone); z-index: 2; border-bottom: 1px solid var(--ink); }
+.mx thead th:first-child { left: 0; z-index: 3; }
+.mx tbody th { position: sticky; left: 0; background: var(--zone); text-align: left; font-weight: 600; z-index: 1; }
+.mx td[data-c] { cursor: pointer; }
+.mx td small { display: block; font-size: 11px; line-height: 1.2; opacity: .75; }
+.mx td.t { font-weight: 600; border-right: 1px solid var(--line); }
+.mx td.off { text-align: left; color: var(--mut); }
+.mx tr.mt td, .mx tr.mt th { border-bottom: 2px solid var(--line); font-weight: 600; }
