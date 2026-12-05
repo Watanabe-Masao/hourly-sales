@@ -12,7 +12,7 @@ let dbInst: duckdb.AsyncDuckDB | null = null;
 
 let initP: Promise<duckdb.AsyncDuckDBConnection> | null = null;
 /** 同時に呼ばれても一度だけ立ち上げる */
-function init() { return (initP ??= start()); }
+function init() { return (initP ??= start().catch((e) => { initP = null; throw e; })); }
 async function start() {
   const duck = await import('@duckdb/duckdb-wasm');
   const bundle = await duck.selectBundle({

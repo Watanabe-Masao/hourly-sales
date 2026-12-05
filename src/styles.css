@@ -183,7 +183,7 @@ button { font: inherit; color: inherit; }
 .csf span { flex: 1; min-width: 0; }
 .csf b { display: block; color: var(--ink); font-size: 13px; }
 .csf .ok { width: auto; margin: 0; padding: 0 16px; min-height: 40px; }
-.toast { position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 40; transform: translateX(-50%); padding: 8px 14px; border-radius: 18px; background: #e8ecf5; color: #0b0f19; font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: tin .18s ease; white-space: nowrap; }
+.toast { padding: 8px 14px; border-radius: 18px; background: #e8ecf5; color: #0b0f19; font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: tin .18s ease; white-space: nowrap; }
 @keyframes tin { from { opacity: 0; transform: translate(-50%, 6px); } }
 
 /* パネル：読み込み中・失敗・絞るボタン・選択中の名前・押しやすさ */
@@ -369,7 +369,7 @@ button { font: inherit; color: inherit; }
 .caltab { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
 .caltab button { min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--mut); font-weight: 700; font-size: 13px; cursor: pointer; display: flex; flex-direction: column; justify-content: center; }
 .caltab button small { font-weight: 500; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.caltab button[aria-selected=true] { border-color: var(--co); color: var(--ink); box-shadow: inset 0 -3px 0 var(--co); }
+.caltab button[aria-pressed=true] { border-color: var(--co); color: var(--ink); box-shadow: inset 0 -3px 0 var(--co); }
 .cal { margin-top: 8px; }
 .calm { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .calm .ib { min-width: 44px; height: 44px; }
@@ -408,7 +408,7 @@ button { font: inherit; color: inherit; }
 /* 構成比の場所の切り替え（日ごと・店舗比較・ABC・値引） */
 .cmptab { display: flex; gap: 4px; margin-bottom: 6px; }
 .cmptab button { min-height: 36px; border: 1px solid var(--line); background: none; color: var(--mut); border-radius: 18px; padding: 0 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
-.cmptab button[aria-selected=true] { background: var(--co); border-color: var(--co); color: #fff; }
+.cmptab button[aria-pressed=true] { background: var(--co); border-color: var(--co); color: #fff; }
 .cdc { display: flex; gap: 1px; height: 64px; }
 .cdc button { flex: 1; min-width: 0; padding: 0; border: 0; background: var(--line); display: flex; flex-direction: column-reverse; cursor: pointer; border-radius: 2px; overflow: hidden; }
 .cdc button i { display: block; min-height: 0; }
@@ -435,7 +435,7 @@ button { font: inherit; color: inherit; }
 .dpt:focus-visible { stroke: #fff; stroke-width: 2; }
 
 /* 初回のヒント */
-.hint1 { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 45; transform: translateX(-50%); width: min(92vw, 420px); box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 10px 14px; border-radius: 14px; background: #1e293b; border: 1px solid var(--co); color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: tin .2s ease; }
+.hint1 { width: 100%; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 10px 14px; border-radius: 14px; background: #1e293b; border: 1px solid var(--co); color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: tin .2s ease; }
 .hint1 span { flex: 1; }
 .hint1 b { color: #9db4ff; }
 
@@ -443,3 +443,21 @@ button { font: inherit; color: inherit; }
 .impcur { margin: 8px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--zone); text-align: left; }
 .impcur p { margin: 0 0 8px; font-size: 13px; }
 .impcur .note { margin: 8px 0 0; }
+
+/* 下に出るもの（ヒント・お知らせ）は1つの置き場に縦に並べる。重ねない */
+.dock { position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 45; transform: translateX(-50%); width: min(92vw, 420px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.dock > * { pointer-events: auto; }
+@keyframes tin { from { opacity: 0; transform: translateY(6px); } }
+/* 日ごとの柱：選んだ日 */
+.cdc { touch-action: pan-y; cursor: pointer; }
+.cdc span { flex: 1; min-width: 0; background: var(--line); display: flex; flex-direction: column-reverse; border-radius: 2px; overflow: hidden; }
+.cdc span i { display: block; min-height: 0; }
+.cdc span.dim { opacity: .4; }
+.cdc span.on { outline: 2px solid #fff; outline-offset: 1px; }
+.cdc:focus-visible { outline: 2px solid var(--co); outline-offset: 2px; }
+.cdsel { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
+.cdsel b { flex: 1; }
+.cdsel button:not(.ib) { min-height: 40px; padding: 0 14px; border: 1px solid var(--co); border-radius: 20px; background: var(--co); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
+/* 時間帯のつまみが画面の外へ出ないように */
+.hsl { padding: 0 22px; }
+.abcb { background: color-mix(in srgb, var(--co) 16%, var(--bg)); }

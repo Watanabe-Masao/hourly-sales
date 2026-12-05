@@ -8,6 +8,8 @@ import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { toast, changeView } from './toast';
 import { abcOf } from '../lib/abc';
+import type { Dataset } from '../data/importer';
+import { abcActive } from '../lib/abc';
 
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
@@ -46,7 +48,7 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
 
   const sorted = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
-  const abcCls = useMemo(() => (lvl === 3 && v.abc ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
+  const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
   const rows = abcCls ? rows0.filter((r) => abcCls.get(r.id) === v.abc) : rows0;
   const colLabel = (k: number) => (v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`);
@@ -125,9 +127,25 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
  * 構成比の色（金額の大きい順に上位7件）。表・帯・パネルで同じ色を使う。
  * 順位は外す前の値で決める（1件外しても、ほかの行の色は変わらない）。外した行は色を表示しないだけ。
  */
-export function rankColors(rows: { id: number; t: Cell; ex?: unknown }[]): Map<number, string> {
+export function rankColors(rows: { id: number; t: Cell; ex?: unknown }[], level?: number, ds?: Dataset): Map<number, string> {
+  // 部門は、データ全体の売上の順位で固定（期間・店・除外を変えても、どの画面でも同じ色）
+  if (level === 0 && ds) return deptColors(ds);
   const m = new Map<number, string>();
   rows.filter((r) => r.t[1] > 0).sort((a, b) => b.t[1] - a.t[1]).slice(0, 7).forEach((r, i) => m.set(r.id, CMPC[i]));
+  return m;
+}
+
+/** 部門の色の対応表：データ全体の金額の大きい順に上位7部門へ色（データごとに一度だけ計算） */
+const deptCache = new WeakMap<Dataset, Map<number, string>>();
+export function deptColors(ds: Dataset): Map<number, string> {
+  let m = deptCache.get(ds);
+  if (m) return m;
+  const t = new Float64Array(ds.levels[0].length);
+  const f = ds.facts;
+  for (let k = 0; k < f.a.length; k++) t[f.dept[k]] += f.a[k];
+  m = new Map();
+  [...t.keys()].sort((a, b) => t[b] - t[a]).slice(0, 7).forEach((d, i) => m!.set(d, CMPC[i]));
+  deptCache.set(ds, m);
   return m;
 }
 

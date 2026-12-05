@@ -21,9 +21,10 @@ export function useHintOnce(k: keyof typeof HINTS, when = true) {
     if (!when) return;
     const seen = load();
     if (seen[k]) return;
-    seen[k] = 1;
-    try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* 保存できなくても出すだけ出す */ }
     const t = setTimeout(() => {
+      // 実際に出したときに「出した」と記録する（出す前に閉じた画面ではまた出す）
+      const s2 = load(); s2[k] = 1;
+      try { localStorage.setItem(KEY, JSON.stringify(s2)); } catch { /* 保存できなくても出すだけ出す */ }
       useHint.setState((s) => ({ node: HINTS[k], n: s.n + 1 }));
       clearTimeout(timer);
       timer = setTimeout(() => useHint.setState({ node: null }), 7000);

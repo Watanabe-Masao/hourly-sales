@@ -9,10 +9,12 @@ import { exWhere, nodeWhere, openDaysSql, type Node } from '../lib/scope';
 import { fmtInt } from '../lib/fmt';
 import { Shell } from './Shell';
 import { changeView } from './toast';
+import { SqlNote } from './SqlNote';
 
 export type CalTab = 'd' | 'h';
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
-const HPRE: [string, string][] = [['all', '終日'], ['am', '〜11時台'], ['pm', '12〜16時台'], ['ev', '17時〜']];
+// 書き方は表示（hourLabel）と同じ「終わりの時刻」でそろえる：12〜17時＝12時台〜16時台
+const HPRE: [string, string][] = [['all', '終日'], ['am', '〜12時'], ['pm', '12〜17時'], ['ev', '17時〜']];
 
 export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
@@ -74,21 +76,25 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const hTxt = allDay ? '終日' : hourLabel(x, y);
   const decide = () => {
     const per = p !== 'custom' ? { period: p } : a === b ? { period: `d:${a}` } : { period: 'custom', from: a, to: b };
+    const nh1 = allDay ? null : x, nh2 = allDay ? null : y;
+    const samePer = per.period === v.period && (per.period !== 'custom' || (per.from === v.from && per.to === v.to));
     onClose();
-    changeView(`${dTxt}・${hTxt}にしました`, () => set({ ...per, h1: allDay ? null : x, h2: allDay ? null : y }));
+    if (samePer && nh1 === v.h1 && nh2 === v.h2) return; // 変えていなければ何もしない
+    changeView(`${dTxt}・${hTxt}にしました`, () => set({ ...per, h1: nh1, h2: nh2 }));
   };
 
   const g = months[mi];
   return (
     <Shell titleId={titleId} title={<b id={titleId}>期間と時間帯</b>} sub="決定を押すまで表は変わりません" onClose={onClose}
       foot={<div className="csf"><span><b>{dTxt}・{hTxt}</b>{b - a + 1}日間</span><button className="ok" onClick={decide}>決定</button></div>}>
-      <div className="caltab" role="tablist">
-        <button role="tab" aria-selected={tab === 'd'} onClick={() => setTab('d')}>期間<small>{dTxt}</small></button>
-        <button role="tab" aria-selected={tab === 'h'} onClick={() => setTab('h')}>時間帯<small>{hTxt}</small></button>
+      <div className="caltab">
+        <button aria-pressed={tab === 'd'} onClick={() => setTab('d')}>期間<small>{dTxt}</small></button>
+        <button aria-pressed={tab === 'h'} onClick={() => setTab('h')}>時間帯<small>{hTxt}</small></button>
       </div>
       {tab === 'd' ? (
         <>
           <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
+          <SqlNote q={dq} what="日ごとの売上の集計" />
           {g && (
             <div className="cal">
               <div className="calm">
@@ -119,6 +125,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
       ) : (
         <>
           <div className="opts">{HPRE.map(([k, l]) => <button key={k} aria-pressed={hpre === k} onClick={() => pickH(k)}>{l}</button>)}</div>
+          <SqlNote q={hq} what="時間ごとの売上の集計" />
           <HourSlider hs={hs} vals={hs.map((h) => hq.data?.get(h) || 0)} x={x} y={y} onChange={(p1, p2) => { setH1(p1); setH2(p2); }} />
         </>
       )}
@@ -140,17 +147,18 @@ function HourSlider({ hs, vals, x, y, onChange }: { hs: number[]; vals: number[]
     return Math.max(0, Math.min(N - 1, end ? Math.ceil(u) - 1 : Math.floor(u)));
   };
   const cur = useRef({ ia, ib }); cur.current = { ia, ib };
+  const chRef = useRef(onChange); chRef.current = onChange;
   useEffect(() => {
     const mv = (e: PointerEvent) => {
       if (drag.current == null) return;
       const { ia: A, ib: B } = cur.current;
-      if (drag.current === 0) { const k = Math.min(idxAt(e.clientX, false), B); if (k !== A) onChange(hs[k], hs[B]); }
-      else { const k = Math.max(idxAt(e.clientX, true), A); if (k !== B) onChange(hs[A], hs[k]); }
+      if (drag.current === 0) { const k = Math.min(idxAt(e.clientX, false), B); if (k !== A) chRef.current(hs[k], hs[B]); }
+      else { const k = Math.max(idxAt(e.clientX, true), A); if (k !== B) chRef.current(hs[A], hs[k]); }
     };
     const up = () => { drag.current = null; };
-    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
-    return () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); };
-  });
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    return () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const key = (w: 0 | 1) => (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : 0;
     if (!d) return; e.preventDefault();
