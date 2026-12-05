@@ -7,8 +7,8 @@ import { selWhere } from './cond';
 import { periodDates } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
-/** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台、e＝店全体より2時間以上早い */
-export type Cell = [number, number, number, number] & { l?: number; e?: boolean };
+/** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
+export type Cell = [number, number, number, number] & { l?: number };
 export const zero = (): Cell => [0, 0, 0, 0];
 export const addTo = (a: Cell, b: Cell) => { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; a[3] += b[3]; return a; };
 

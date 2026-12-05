@@ -8,7 +8,7 @@ import { panelSql } from '../lib/scope';
 import { closeSql } from '../lib/stockout';
 import { exKey } from '../lib/sql';
 import { NOSEL } from '../lib/cond';
-import { lastRowsSql, lastStoreSql } from '../lib/lastsale';
+import { lastRowsSql } from '../lib/lastsale';
 import { initialView, type View } from '../state/store';
 
 const rec = (store: string, ymd: string, dept: string, item: string, hs: [number, number, number][]): Rec => ({
@@ -76,8 +76,6 @@ describe('SQL を DuckDB で動かす', () => {
     const by = (id: number, d: number, st = 0) => r.find((x) => x.id === id && x.sd === st * 100000 + d);
     expect(by(dept('61'), 0)).toMatchObject({ hx: 10, ha: 10 });
     expect(by(dept('62'), 0)).toMatchObject({ hx: null, ha: 18 });
-    const s = await q(lastStoreSql(ds, v0));
-    expect(s.find((x) => x.sd === 0)?.h).toBe(18);
   });
   it('売り切れ：閉店は、その日に売れた最後の時台', async () => {
     const r = await q(closeSql(ds.stores.indexOf('01'), [0, 1]));

@@ -35,7 +35,7 @@ export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void
       <Sheet title="表示" onClose={onClose}>
         <h4>指標</h4><Opts items={[['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引'], ['l', '最終販売']] as [View['metric'], string][]} value={v.metric} onPick={(x) => pick({ metric: x }, false)} />
         <p className="note">{v.metric === 'l'
-          ? `最終販売＝その日に売れた最後の時台（部門・ライン・クラスは、中の商品のうち最後）。日別の列はその日（全店なら遅い店）、合計と店の列は日の中央値。店全体の最終販売より2時間以上早いマスは赤。営業時間や在庫は取り込んでいないので、閉店・欠品とは限りません。${v.axis === 'hour' ? '列が時間帯のときは出せません（列を日別か店舗に）。' : ''}`
+          ? `最終販売＝その日に売れた最後の時台（部門・ライン・クラスは、中の商品のうち最後）。日別の列はその日（全店なら遅い店）、合計と店の列は日の中央値。営業時間や在庫は取り込んでいないので、閉店・欠品とは限りません。${v.axis === 'hour' ? '列が時間帯のときは出せません（列を日別か店舗に）。' : ''}`
           : DISC_DEF}</p>
         <h4>比べる期間</h4><Opts items={(['off', 'prev', 'wk'] as const).map((k) => [k, CMP_LABEL[k]] as [View['cmp'], string])} value={v.cmp} onPick={(x) => pick({ cmp: x }, false)} />
         <p className="note">合計の列と上の数字に、比べる期間との増減（＋／−）を出します。</p>

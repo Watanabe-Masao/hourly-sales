@@ -3,17 +3,17 @@ import { useSql, type SqlState } from '../data/useSql';
 import { shapeTable, tableSql, type TableData, type Cell } from '../lib/agg';
 import { useApp } from '../state/store';
 import { comparePairs, viewDates } from '../lib/compare';
-import { fillLast, lastRowsSql, lastStoreSql } from '../lib/lastsale';
+import { fillLast, lastRowsSql } from '../lib/lastsale';
 
 /** 今の表示条件で表の集計を取る（問い合わせは共通の useSql で） */
 export function useTable(): SqlState<TableData> {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
   const last = v.metric === 'l' && v.axis !== 'hour';
-  const sqls = useMemo(() => (ds ? [tableSql(ds, v), ...(last ? [lastRowsSql(ds, v), lastStoreSql(ds, v)] : [])] : null), [ds, v, last]);
-  return useSql(sqls, ([r, lr, ls]) => {
+  const sqls = useMemo(() => (ds ? [tableSql(ds, v), ...(last ? [lastRowsSql(ds, v)] : [])] : null), [ds, v, last]);
+  return useSql(sqls, ([r, lr]) => {
     const t = shapeTable(ds!, v, r as unknown as Parameters<typeof shapeTable>[2]);
-    return last && lr && ls ? fillLast(v, t, lr.map((x) => ({ id: Number(x.id), sd: Number(x.sd), hx: x.hx == null ? null : Number(x.hx), ha: x.ha == null ? null : Number(x.ha) })), ls.map((x) => ({ sd: Number(x.sd), h: Number(x.h) }))) : t;
+    return last && lr ? fillLast(v, t, lr.map((x) => ({ id: Number(x.id), sd: Number(x.sd), hx: x.hx == null ? null : Number(x.hx), ha: x.ha == null ? null : Number(x.ha) }))) : t;
   }, [ds, v]);
 }
 

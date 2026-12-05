@@ -106,10 +106,10 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
     const x = metricVal(c, v.metric) || 0;
     const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
     return (
-      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '') + (v.metric === 'l' && c.e ? ' early' : '')} style={{ background: bg }} tabIndex={-1}
+      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1}
         onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}>
         {cellMain(c, v)}
-        {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' ? <small>{fmtInt(c[0])}点</small> : v.metric === 'l' && c.e ? <small>店より早い</small> : null}
+        {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' ? <small>{fmtInt(c[0])}点</small> : null}
       </td>
     );
   };
