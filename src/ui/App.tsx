@@ -118,7 +118,7 @@ function Main({ onImport }: { onImport: () => void }) {
     <div className="app">
       <header className="top">
         <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : '前週'}比` : ''}</p></div>
-        {tot && <div className="kpi">
+        {tot && <div className="kpi" tabIndex={0} role="group" aria-label="今の表の合計">
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={tot[1]} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={tot[0]} base={base?.tot[0]} />}</span>
           <span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b>{!bq.off && <Delta cur={tot[0] ? tot[1] / tot[0] : null} base={base && base.tot[0] ? base.tot[1] / base.tot[0] : null} />}</span>
