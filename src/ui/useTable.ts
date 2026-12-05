@@ -9,7 +9,7 @@ export function useTable(): SqlState<TableData> {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
   const sqls = useMemo(() => (ds ? [tableSql(ds, v)] : null), [ds, v]);
-  return useSql(sqls, ([r]) => shapeTable(ds!, v, r as unknown as Parameters<typeof shapeTable>[2]));
+  return useSql(sqls, ([r]) => shapeTable(ds!, v, r as unknown as Parameters<typeof shapeTable>[2]), [ds, v]);
 }
 
 export type Base = { rows: Map<number, Cell>; tot: Cell; n: number; want: number; from: string; to: string } | null;
@@ -23,6 +23,6 @@ export function useCompare(): SqlState<Base> & { off: boolean } {
   const q = useSql(sqls, ([r]) => {
     const t = shapeTable(ds!, v, r as unknown as Parameters<typeof shapeTable>[2]);
     return { rows: new Map(t.rows.filter((x) => !x.ex).map((x) => [x.id, x.t])), tot: t.tot, n: cd.dates.length, want: cd.want, from: ds!.dates[cd.dates[0]].label, to: ds!.dates[cd.dates[cd.dates.length - 1]].label } as Base;
-  });
+  }, [ds, v, cd]);
   return { ...q, data: sqls ? q.data : null, off: v.cmp === 'off' };
 }

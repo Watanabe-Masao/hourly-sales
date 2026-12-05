@@ -70,7 +70,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   // 結果は、それを問い合わせたときの範囲と組にして持つ。今の範囲と違えば薄く出しておく
   const data: PanelData | null = q.data?.d ?? null;
   const dsc = q.data?.sc ?? sc;
-  const stale = q.loading || (!!q.data && q.data.sc !== sc);
+  const stale = q.loading || !q.fresh;
 
   // 範囲が変わったら、読み出し中の棒は消す
   useEffect(() => { setDrag(null); }, [sc]);

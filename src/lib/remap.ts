@@ -26,3 +26,22 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
   if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
   return out;
 }
+
+/**
+ * 表の条件がデータの範囲に収まっているかを確かめ、外れているものは外す（前のデータがない読み込み・起動のとき）。
+ * 黙って間違った数字を見せないため：店・日・除外・階層が今のデータに無ければ、初めの状態に戻す
+ */
+export function sanitizeView(ds: Dataset, v: View): Partial<View> {
+  const out: Partial<View> = {};
+  const nD = ds.dates.length;
+  if (v.store >= ds.stores.length) out.store = -1;
+  if (v.period.startsWith('d:') && !(Number(v.period.slice(2)) < nD)) out.period = 'all';
+  if (v.period === 'custom' && !(v.from < nD && v.to < nD && v.from >= 0 && v.to >= 0)) out.period = 'all';
+  if (v.period.startsWith('m:') && !ds.dates.some((d) => d.ymd.startsWith(v.period.slice(2)))) out.period = 'all';
+  const ex = v.ex.filter((e) => { const [l, id] = e.split(':').map(Number); return !!ds.levels[l]?.[id]; });
+  if (ex.length !== v.ex.length) out.ex = ex;
+  let ok = true;
+  v.path.forEach((id, l) => { if (!ds.levels[l]?.[id] || (l > 0 && ds.levels[l][id][1] !== v.path[l - 1])) ok = false; });
+  if (!ok) out.path = [];
+  return out;
+}

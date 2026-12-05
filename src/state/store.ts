@@ -1,7 +1,7 @@
 // 画面の状態（何を・どの範囲で・どう並べて見ているか）
 import { create } from 'zustand';
 import type { Dataset } from '../data/importer';
-import { remapView } from '../lib/remap';
+import { remapView, sanitizeView } from '../lib/remap';
 
 export type Axis = 'date' | 'hour' | 'store';
 export type Metric = 'a' | 'q' | 'p' | 'd'; // 金額・数量・単価・値引
@@ -52,7 +52,8 @@ export const useApp = create<St>((set) => ({
   v: restore(),
   // データを入れ替えたら、表の条件を新しい番号に付け直す（日・店・項目の番号が変わるため）
   setDs: (ds) => set((s) => {
-    if (!s.ds || !ds || s.ds === ds) return { ds };
+    if (!ds || s.ds === ds) return { ds };
+    if (!s.ds) { const fix = sanitizeView(ds, s.v); if (!Object.keys(fix).length) return { ds }; const v = { ...s.v, ...fix }; save(v); return { ds, v }; }
     const v = { ...s.v, ...remapView(s.ds, ds, s.v) };
     save(v);
     return { ds, v };
@@ -68,3 +69,9 @@ export const LV = ['部門', 'ライン', 'クラス', '商品'] as const;
 export const LCOL = ['dept', 'line', 'cls', 'item'] as const;
 /** 表の行の階層 */
 export const rowLevel = (v: View) => (v.flat != null && v.flat > v.path.length ? v.flat : Math.min(v.path.length, 3));
+
+/** 表の条件を初めに戻す（保存したデータを消すとき。前のデータの番号を残さない） */
+export function resetView() {
+  try { localStorage.removeItem(LS); } catch { /* 無視 */ }
+  useApp.setState({ v: initialView });
+}
