@@ -3,8 +3,8 @@
 //  ・「あと約○点」＝ふだんの時間の売れ方（参照日）から見て、閉店までに売れたはずの数
 import type { Dataset } from '../data/importer';
 import { exWhere, nodeWhere, type Node } from './scope';
+import { inList } from './sql';
 
-const inList = (xs: number[]) => `(${xs.map((x) => x | 0).join(',') || -1})`;
 
 /** 閉店（日ごと）：その日に店で売れた最後の時台 */
 export const closeSql = (st: number, dates: number[]) =>

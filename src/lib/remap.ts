@@ -1,6 +1,7 @@
 // データを組み立て直すと、日・店・項目の番号が変わる。表の条件（階層・除外・期間・店）を、コードと日付で新しい番号に付け直す
 import type { Dataset } from '../data/importer';
 import type { View } from '../state/store';
+import { exKey, exNode } from './sql';
 
 /** 項目の目印：上の階層からのコードと名前のつながり */
 const keyOf = (ds: Dataset, l: number, id: number) => {
@@ -20,7 +21,7 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
   const path: number[] = [];
   for (let l = 0; l < v.path.length; l++) { const j = node(l, v.path[l]); if (j == null) break; path.push(j); }
   out.path = path;
-  out.ex = v.ex.map((e) => { const [l, id] = e.split(':').map(Number); const j = node(l, id); return j == null ? null : `${l}:${j}`; }).filter((x): x is string => !!x);
+  out.ex = v.ex.map((e) => { const [l, id] = exNode(e); const j = node(l, id); return j == null ? null : exKey(l, j); }).filter((x): x is string => !!x);
   if (v.store >= 0) { const j = to.stores.indexOf(from.stores[v.store]); out.store = j; }
   if (v.period.startsWith('d:')) { const j = day(Number(v.period.slice(2))); out.period = j == null ? 'all' : `d:${j}`; }
   if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
@@ -38,7 +39,7 @@ export function sanitizeView(ds: Dataset, v: View): Partial<View> {
   if (v.period.startsWith('d:') && !(Number(v.period.slice(2)) < nD)) out.period = 'all';
   if (v.period === 'custom' && !(v.from < nD && v.to < nD && v.from >= 0 && v.to >= 0)) out.period = 'all';
   if (v.period.startsWith('m:') && !ds.dates.some((d) => d.ymd.startsWith(v.period.slice(2)))) out.period = 'all';
-  const ex = v.ex.filter((e) => { const [l, id] = e.split(':').map(Number); return !!ds.levels[l]?.[id]; });
+  const ex = v.ex.filter((e) => { const [l, id] = exNode(e); return !!ds.levels[l]?.[id]; });
   if (ex.length !== v.ex.length) out.ex = ex;
   let ok = true;
   v.path.forEach((id, l) => { if (!ds.levels[l]?.[id] || (l > 0 && ds.levels[l][id][1] !== v.path[l - 1])) ok = false; });

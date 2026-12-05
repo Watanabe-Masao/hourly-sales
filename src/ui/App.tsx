@@ -6,6 +6,7 @@ import { periodLabel, hourLabel, periodDates } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money, fmtInt, rateTxt, metricLabel, DISC_DEF } from '../lib/fmt';
+import { exKey, exNode } from '../lib/sql';
 import { ImportScreen } from './ImportScreen';
 import { SalesTable, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
@@ -97,7 +98,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const baseScope = (node: Node): Scope => ({ node, store: v.store, dates: pdates, hours: tableHours });
   const peekRow = (key: string | null) => {
     if (key == null) { const node: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT; setPeek({ sc: baseScope(node), label: (v.path.length ? ds.levels[node[0]][node[1]][0] : '全部門') + ' 計' }); return; }
-    const [l, id] = key.split(':').map(Number);
+    const [l, id] = exNode(key);
     setPeek({ sc: baseScope([l, id]) });
   };
   const peekAct: PeekActions = {
@@ -149,7 +150,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
-      {data && <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(`${data.level}:${id}`)} onCell={openCell} />}
+      {data && <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(exKey(data.level, id))} onCell={openCell} />}
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
@@ -169,7 +170,7 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       {v.ex.length > 0 && (
         <div className="exb">
-          <span>除外中：<b>{v.ex.slice(0, 3).map((k) => { const [l, id] = k.split(':').map(Number); return ds.levels[l]?.[id]?.[0] ?? '?'; }).join('、')}</b>{v.ex.length > 3 ? ` ほか${v.ex.length - 3}件` : ''}</span>
+          <span>除外中：<b>{v.ex.slice(0, 3).map((k) => { const [l, id] = exNode(k); return ds.levels[l]?.[id]?.[0] ?? '?'; }).join('、')}</b>{v.ex.length > 3 ? ` ほか${v.ex.length - 3}件` : ''}</span>
           <button className={'exhb' + (v.hideEx ? ' on' : '')} aria-pressed={v.hideEx} onClick={() => { set({ hideEx: !v.hideEx }); toast(v.hideEx ? '除外した行を表示しました' : '除外した行を隠しました'); }}>{v.hideEx ? '除外を表示' : '除外を隠す'}</button>
           <button onClick={() => changeView('すべて集計に戻しました', () => set({ ex: [] }))}>すべて戻す</button>
         </div>

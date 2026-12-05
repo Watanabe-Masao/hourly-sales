@@ -1,11 +1,10 @@
 // 最初の画面：CSV / ZIP を選んで読み込む（データは端末の中だけに保存）
 import { useRef, useState } from 'react';
-import { readFiles, buildDataset, appendDataset } from '../data/importer';
+import { runImport } from '../data/importRun';
 import { toast } from './toast';
 import { saveDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { useApp } from '../state/store';
-import { CsvError } from '../data/csv';
 
 export function ImportScreen({ onClose }: { onClose?: () => void }) {
   const setDs = useApp((s) => s.setDs);
@@ -21,11 +20,8 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
     if (!files.length) return;
     setBusy(true); setErr(''); setMsg('読み込みを始めます…');
     try {
-      const { recs, names } = await readFiles(files, setMsg);
-      if (!recs.length) throw new CsvError('売上の行が見つかりませんでした');
-      setMsg('表を組み立てています…');
       const add = !!prev && mode === 'add';
-      const ds = add ? appendDataset(prev!, recs, names) : buildDataset(recs, names);
+      const ds = await runImport(files, add ? prev! : null, setMsg);
       // 先に端末へ保存する。保存できなければ、画面も集計も前のままにしておく（食い違いを作らない）
       try { await saveDataset(ds); } catch (e) { throw new Error(`端末に保存できませんでした（空き容量を確かめてください）：${e instanceof Error ? e.message : e}`); }
       await loadIntoDuck(ds);
