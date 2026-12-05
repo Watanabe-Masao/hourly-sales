@@ -37,3 +37,20 @@ describe('売り切れの疑い', () => {
     expect(soCalc(day, prof, 2, [9, 10, 13]).map((r) => r.i)).toEqual([1]);
   });
 });
+
+import { soSummary } from '../lib/stockout';
+describe('売り切れの期間まとめ', () => {
+  it('疑いのあった日を商品ごとに数え、日数の多い順', () => {
+    // 時台 0..4、閉店はいつも 4。商品1は2日とも2で止まる、商品2は1日だけ
+    const stop = (q: number): [number, number][] => [[q, q * 10], [q, q * 10], [q, q * 10], [0, 0], [0, 0]];
+    const full = (q: number): [number, number][] => Array.from({ length: 5 }, () => [q, q * 10] as [number, number]);
+    const days = new Map([
+      [0, new Map([[1, stop(10)], [2, stop(10)]])],
+      [1, new Map([[1, stop(10)], [2, full(10)]])],
+      [2, new Map([[1, full(10)], [2, full(10)]])],
+    ]);
+    const close = new Map([[0, 4], [1, 4], [2, 4]]);
+    const r = soSummary(days, close, [9, 10, 11, 12, 13]);
+    expect(r.map((x) => [x.i, x.days])).toEqual([[1, [0, 1]], [2, [0]]]);
+  });
+});

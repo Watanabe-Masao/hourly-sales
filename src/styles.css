@@ -505,3 +505,17 @@ button { font: inherit; color: inherit; }
 .tb td.chg.up { color: var(--up); }
 .tb td.chg.dn { color: var(--dn); }
 .cmph4 { margin: 12px 0 6px; font-size: 13px; }
+
+/* 売り切れ：期間まとめ・上に固定した時刻の目盛り */
+.caltab:has(> button:nth-child(3)) { grid-template-columns: repeat(3, 1fr); }
+.soaxt { position: sticky; top: -10px; z-index: 2; background: var(--zone); padding: 2px 0; }
+.sost2 { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sost2 th, .sost2 td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.sost2 thead th { font-size: 11px; color: var(--mut); font-weight: 600; }
+.sost2 tbody th { text-align: left; font-weight: 600; white-space: normal; }
+.sost2 tbody tr { cursor: pointer; }
+.sost2 tbody tr:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.sost2 td small { display: block; font-size: 11px; color: var(--mut); }
+.sobar { display: inline-block; width: 40px; height: 6px; margin-right: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
+.sobar i { display: block; height: 100%; background: #ef5d6b; }
+.sost2 thead th:first-child { text-align: left; }
