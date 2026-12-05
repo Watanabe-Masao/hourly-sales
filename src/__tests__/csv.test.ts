@@ -50,6 +50,13 @@ describe('データの組み立てと集計', () => {
     expect(() => storeOf('26/26_2601.csv')).toThrow(/フォルダが1段だけ/);
     expect(() => storeOf('data/03_2512.csv')).toThrow(/まとめのフォルダ／店コードのフォルダ／ファイル.csv/);
   });
+  it('店コードが決まらない・数字でない・食い違うものは受け付けない（別の店として二重に数えないように）', () => {
+    expect(() => storeOf('2601.csv')).toThrow(/店コードが分かりません/);
+    expect(() => storeOf('売上_2601.csv')).toThrow(/店コードが分かりません/);
+    expect(() => storeOf('top/本店/26_2601.csv')).toThrow(/数字ではありません/);
+    expect(() => storeOf('top/26/03_2601.csv')).toThrow(/違います/);
+    expect(storeOf('top/26/2601.csv')).toBe('26');
+  });
   it('期間の候補と日の絞り込み', () => {
     expect(presets(ds).map((p) => p.key)).toEqual(['all', 'ny', 'm:2025-12', 'm:2026-01']);
     expect(periodDates(ds, 'm:2026-01')).toEqual([1]);

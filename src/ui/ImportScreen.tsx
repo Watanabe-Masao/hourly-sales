@@ -22,9 +22,11 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
     try {
       const add = !!prev && mode === 'add';
       const ds = await runImport(files, add ? prev! : null, setMsg);
-      // 先に端末へ保存する。保存できなければ、画面も集計も前のままにしておく（食い違いを作らない）
-      try { await saveDataset(ds); } catch (e) { throw new Error(`端末に保存できませんでした（空き容量を確かめてください）：${e instanceof Error ? e.message : e}`); }
-      await loadIntoDuck(ds);
+      // 集計用の表を作って確かめ、端末へ保存できてから、表と画面を切り替える。どこかで失敗したら、前のまま（食い違いを作らない）
+      setMsg('集計の準備をしています…');
+      await loadIntoDuck(ds, async () => {
+        try { await saveDataset(ds); } catch (e) { throw new Error(`端末に保存できませんでした（空き容量を確かめてください）：${e instanceof Error ? e.message : e}`); }
+      });
       setDs(ds);
       // ブラウザに、保存したデータを勝手に消さないよう頼む（Safari などは使わないと消すことがある）
       navigator.storage?.persist?.().catch(() => undefined);
