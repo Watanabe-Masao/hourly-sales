@@ -60,10 +60,11 @@ export function exFlag(ex: string[]): string {
 }
 
 /** 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む）。外した項目も行には出すので、印 x をつけて取る */
-export function tableSql(ds: Dataset, v: View): string {
+/** dates を渡すと、期間の代わりにその日で集計する（比べる期間用） */
+export function tableSql(ds: Dataset, v: View, dates0?: number[]): string {
   const rl = rowLevel(v);
   const w: string[] = [];
-  const dates = periodDates(ds, v.period, v.from, v.to);
+  const dates = dates0 ?? periodDates(ds, v.period, v.from, v.to);
   w.push(`d IN (${dates.join(',') || -1})`);
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);

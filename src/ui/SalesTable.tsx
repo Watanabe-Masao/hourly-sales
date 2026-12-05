@@ -6,6 +6,8 @@ import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
+import { Delta } from './Delta';
+import type { Base } from './useTable';
 import { toast, changeView } from './toast';
 import { abcOf } from '../lib/abc';
 import type { Dataset } from '../data/importer';
@@ -14,8 +16,10 @@ import { abcActive } from '../lib/abc';
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }: {
+export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wrapRef }: {
   data: TableData; color: Map<number, string>;
+  /** 比べる期間の行ごとの合計（比較しないときは undefined、比べる日がないときは null） */
+  base?: Base;
   onCell: (rowId: number | null, colKey: number | null) => void;
   /** 長押し：行のプレビュー（null は「計」の行） */
   onPeek: (key: string | null) => void;
@@ -59,6 +63,11 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
   const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
   const cellTap = (rowId: number | null, k: number | null) => { if (!swallowed()) onCell(rowId, k); };
 
+  const dl = (c: Cell, rowId: number | null) => {
+    if (base === undefined) return null;
+    const b = base == null ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
+    return <Delta cur={metricVal(c, v.metric)} base={b ? metricVal(b, v.metric) : null} />;
+  };
   const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const ox = k != null && outH(k);
     if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} onClick={() => cellTap(rowId, k)} />;
@@ -67,7 +76,7 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
     return (
       <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} onClick={() => cellTap(rowId, k)}>
         {cellMain(c, v)}
-        {v.metric === 'a' && <small>{fmtInt(c[0])}点</small>}
+        {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' && <small>{fmtInt(c[0])}点</small>}
       </td>
     );
   };
