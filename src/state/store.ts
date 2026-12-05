@@ -17,11 +17,13 @@ export type View = {
   sk: string; sd: 'd' | 'a'; sx: boolean; // 並べ替え（キー・向き・明示したか）
   ex: string[]; // 集計から外す "階層:番号"
   hideEx: boolean; // 外した行を表から隠す
+  cv: 'band' | 'abc' | 'disc'; // 商品のとき、構成比の場所に出すもの
+  abc: 'A' | 'B' | 'C' | null; // ABC で表を絞る
 };
 
 export const initialView: View = {
   path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', unit: 'k',
-  sk: 'tot', sd: 'd', sx: false, ex: [], hideEx: false,
+  sk: 'tot', sd: 'd', sx: false, ex: [], hideEx: false, cv: 'band', abc: null,
 };
 
 const LS = 'hourly-sales.view';
