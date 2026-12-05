@@ -5,9 +5,11 @@ import { useApp } from '../state/store';
 import { addTo, zero, type Cell } from '../lib/agg';
 import { fmtInt } from '../lib/fmt';
 import { ancestors, matrixSql, nodeName, openDaysSql, type Node, type Scope } from '../lib/scope';
-import { dText, hLabel, Shell } from './panel/CellPanel';
+import { Shell } from './Shell';
+import { dText, hLabel } from '../lib/period';
 import { useLongPress } from './useLongPress';
 import { tapRow } from './a11y';
+import { useHintOnce } from './hint';
 
 export function Matrix({ sc, onClose, onCell, onPeek }: {
   sc: Scope; onClose: () => void; onCell: (sc: Scope) => void; onPeek: (sc: Scope) => void;
@@ -16,6 +18,7 @@ export function Matrix({ sc, onClose, onCell, onPeek }: {
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   const titleId = useId();
+  useHintOnce('sh');
   const n: Node = sc.node;
   const q = useSql([matrixSql(ds, n, sc, v.ex), ...(sc.store >= 0 ? [openDaysSql(sc.store, sc.dates)] : [])], ([m, o]) => {
     const cells = new Map<string, Cell>(), rowT = new Map<number, Cell>(), colT = new Map<number, Cell>(), all = zero();

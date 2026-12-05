@@ -433,3 +433,8 @@ button { font: inherit; color: inherit; }
 .abcon button { min-width: 32px; min-height: 32px; border: 0; background: none; color: var(--co); font-weight: 700; cursor: pointer; }
 .dpt { cursor: pointer; outline: none; }
 .dpt:focus-visible { stroke: #fff; stroke-width: 2; }
+
+/* 初回のヒント */
+.hint1 { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 45; transform: translateX(-50%); width: min(92vw, 420px); box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 10px 14px; border-radius: 14px; background: #1e293b; border: 1px solid var(--co); color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: tin .2s ease; }
+.hint1 span { flex: 1; }
+.hint1 b { color: #9db4ff; }

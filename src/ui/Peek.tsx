@@ -10,10 +10,11 @@ import {
   type Node, type Row, type Scope,
 } from '../lib/scope';
 import { trendDates } from '../lib/stockout';
-import { dText, hLabel } from './panel/CellPanel';
+import { dText, hLabel } from '../lib/period';
 import { SoTrend, useItemTrend } from './Stockout';
 import { buzz } from './useSwipe';
 import { toast } from './toast';
+import { useHintOnce } from './hint';
 
 export type PeekActions = {
   cell: (sc: Scope) => void;
@@ -47,6 +48,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   const TR = useItemTrend(st ?? null, n[0] === 3 ? n[1] : null, tds);
 
   const [pi, setPi] = useState(0);
+  useHintOnce('pk');
   const strip = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);

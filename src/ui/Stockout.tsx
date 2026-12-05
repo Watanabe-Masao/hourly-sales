@@ -5,8 +5,9 @@ import { useApp, LV } from '../state/store';
 import { periodDates } from '../lib/period';
 import { closeSql, hourIndex, itemHoursSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
-import { Shell } from './panel/CellPanel';
+import { Shell } from './Shell';
 import { tapRow } from './a11y';
+import { useHintOnce } from './hint';
 
 export type SoState = { st: number | null; d: number | null; it: number | null };
 
@@ -21,6 +22,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   // 状態の更新と親への知らせは分けて行う（setState の中で他の状態を変えない）
   const upd = (p: Partial<SoState>) => { const n = { ...s, ...p }; setS(n); onChange(n); };
   const titleId = useId();
+  useHintOnce('so');
 
   // 店と日が決まっていなければ、期間でいちばん売れた店・日にする
   const sd = useSql(s.st == null || s.d == null ? [storeDaySql(pd)] : null, ([r]) => r as { store: number; d: number; a: number }[]);

@@ -7,7 +7,7 @@ import { effectiveEx } from '../lib/agg';
 import { presets, periodDates, hourLabel } from '../lib/period';
 import { exWhere, nodeWhere, openDaysSql, type Node } from '../lib/scope';
 import { fmtInt } from '../lib/fmt';
-import { Shell } from './panel/CellPanel';
+import { Shell } from './Shell';
 import { changeView } from './toast';
 
 export type CalTab = 'd' | 'h';

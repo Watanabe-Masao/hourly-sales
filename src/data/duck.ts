@@ -1,23 +1,26 @@
 // ブラウザの中のデータベース（DuckDB-WASM）。読み込んだデータを表にして SQL で集計する
-import * as duckdb from '@duckdb/duckdb-wasm';
+// ライブラリ本体は最初の問い合わせのときに読み込む（最初の表示を軽くする）
+import type * as duckdb from '@duckdb/duckdb-wasm';
 import mvpWasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvpWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
 import ehWasm from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import ehWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
-import { tableFromArrays } from 'apache-arrow';
 import type { Dataset } from './importer';
 
 let conn: duckdb.AsyncDuckDBConnection | null = null;
 let dbInst: duckdb.AsyncDuckDB | null = null;
 
-async function init() {
-  if (conn) return conn;
-  const bundle = await duckdb.selectBundle({
+let initP: Promise<duckdb.AsyncDuckDBConnection> | null = null;
+/** 同時に呼ばれても一度だけ立ち上げる */
+function init() { return (initP ??= start()); }
+async function start() {
+  const duck = await import('@duckdb/duckdb-wasm');
+  const bundle = await duck.selectBundle({
     mvp: { mainModule: mvpWasm, mainWorker: mvpWorker },
     eh: { mainModule: ehWasm, mainWorker: ehWorker },
   });
   const worker = new Worker(bundle.mainWorker!);
-  dbInst = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
+  dbInst = new duck.AsyncDuckDB(new duck.VoidLogger(), worker);
   await dbInst.instantiate(bundle.mainModule, bundle.pthreadWorker);
   conn = await dbInst.connect();
   return conn;
@@ -26,6 +29,7 @@ async function init() {
 /** データセットを DuckDB の表に入れ直す */
 export async function loadIntoDuck(ds: Dataset) {
   const c = await init();
+  const { tableFromArrays } = await import('apache-arrow');
   for (const t of ['facts', 'nodes', 'dates', 'stores']) await c.query(`DROP TABLE IF EXISTS ${t}`);
   const f = ds.facts;
   await c.insertArrowTable(tableFromArrays({
