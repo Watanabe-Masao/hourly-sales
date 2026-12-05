@@ -3,7 +3,7 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
-import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
+import { cellMain, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { Delta } from './Delta';
@@ -50,7 +50,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   const lp = useLongPress(wrapRef, 'tbody tr[data-key], tbody tr.sum', (tr) => { if (!chk) onPeek(tr.dataset.key ?? null); });
   const swallowed = () => swipe.swallowed() || lp.fired();
 
-  const sorted = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
+  const sorted = useMemo(() => sortRows(ds, v, data.rows, base?.rows), [ds, v, data.rows, base]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
   const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
@@ -58,7 +58,9 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   const colLabel = (k: number) => (v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
-  const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: 'd', sx: true } : s.sd === 'd' ? { sd: 'a' } : { sk: 'tot', sd: 'd', sx: false }));
+  // 差は「落ちた順」から（どこが落ちたかを先に見たいので）。ほかは大きい順から
+  const first = (k: string) => (k === 'chg' ? 'a' : 'd') as 'a' | 'd';
+  const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: first(k), sx: true } : s.sd === first(k) ? { sd: first(k) === 'a' ? 'd' : 'a' } : { sk: 'tot', sd: 'd', sx: false }));
   const arrow = (k: string) => (v.sx && v.sk === k ? (v.sd === 'a' ? ' ↑' : ' ↓') : '');
   const sortAttr = (k: string) => ({
     'aria-sort': (v.sx && v.sk === k ? (v.sd === 'a' ? 'ascending' : 'descending') : 'none') as 'ascending' | 'descending' | 'none',
@@ -85,6 +87,16 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
     const b = base == null ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
     return <Delta cur={metricVal(c, v.metric)} base={b ? metricVal(b, v.metric) : null} />;
   };
+  /** 比べる期間との差（今の指標の単位）。rowId=-1 は外した行（比べない） */
+  const diffTd = (c: Cell, rowId: number | null) => {
+    if (base === undefined) return null;
+    const b = base == null || rowId === -1 ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
+    const x = metricVal(c, v.metric), y = b ? metricVal(b, v.metric) : null;
+    if (x == null || y == null) return <td className="n chg" tabIndex={-1}>—</td>;
+    const d = x - y;
+    const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtInt(Math.abs(d));
+    return <td className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{txt}</td>;
+  };
   const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const ox = k != null && outH(k);
     if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
@@ -110,6 +122,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
             <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
+            {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{arrow('chg')}</th>}
             {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>
         </thead>
@@ -117,6 +130,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
           <tr className="sum">
             <td className="nm" tabIndex={-1}><span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
             {td(data.tot, null, null, false)}
+            {diffTd(data.tot, null)}
             {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
           </tr>
           {rows.map((r) => {
@@ -141,6 +155,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
                   </span>
                 </td>
                 {td(r.t, null, r.id, false)}
+                {diffTd(r.t, r.ex ? -1 : r.id)}
                 {data.colKeys.map((k) => td(r.c.get(k), k, r.id, !r.ex))}
               </tr>
             );

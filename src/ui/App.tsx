@@ -151,7 +151,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {v.cmp !== 'off' && (
         <div className="exb cmpbar">
           <span>{bq.loading && !base ? '比べる期間を集計中…' : bq.error ? `比べる期間を集計できませんでした：${bq.error}` : base
-            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{base.n < base.want ? `・${base.want}日のうち${base.n}日だけ` : ''}）</>
+            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{base.n < base.want ? `・${base.want}日のうち${base.n}日だけ` : ''}）{tot && <>　金額の差 <b>{tot[1] - base.tot[1] >= 0 ? '＋' : '−'}{money(Math.abs(tot[1] - base.tot[1]), v.unit)}</b></>}。「差」の見出しで落ちた順・伸びた順</>
             : <>比べる日がデータにありません（{CMP_LABEL[v.cmp]}）</>}</span>
           <button onClick={() => changeView('比較をやめました', () => set({ cmp: 'off' }))}>比較をやめる</button>
         </div>
