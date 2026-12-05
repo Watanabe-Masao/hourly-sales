@@ -9,6 +9,7 @@ import { money, fmtInt, rateTxt, metricLabel } from '../lib/fmt';
 import { ImportScreen } from './ImportScreen';
 import { SalesTable, OTHER, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
+import { Calendar, type CalTab } from './Calendar';
 import { CellPanel, type PanelMemo } from './panel/CellPanel';
 import { Toast, toast, changeView } from './toast';
 import { Stockout, type SoState } from './Stockout';
@@ -48,6 +49,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const tq = useTable();
   const data = tq.data;
   const [sheet, setSheet] = useState<SheetKind>(null);
+  const [cal, setCal] = useState<CalTab | null>(null);
   // 重なり画面の積み重ね：閉じると、開いた元の画面へ戻る
   const [ovs, setOvs] = useState<Ov[]>([]);
   const push = (o: Ov) => setOvs((x) => [...x, o]);
@@ -147,12 +149,13 @@ function Main({ onImport }: { onImport: () => void }) {
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} /></> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
-        <button onClick={() => setSheet('period')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
-        <button onClick={() => setSheet('hour')}><span>時間帯</span><b>{hourLabel(v.h1, v.h2)}</b></button>
+        <button onClick={() => setCal('d')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
+        <button onClick={() => setCal('h')}><span>時間帯</span><b>{hourLabel(v.h1, v.h2)}</b></button>
         <button onClick={() => setSheet('axis')}><span>列</span><b>{{ date: '日別', hour: '時間帯', store: '店舗' }[v.axis]}</b></button>
         <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
       </nav>
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
+      {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       {top?.k === 'cell' && data && (
         <CellPanel key={ovs.length} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
           onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}

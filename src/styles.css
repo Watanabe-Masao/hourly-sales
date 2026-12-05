@@ -364,3 +364,43 @@ button { font: inherit; color: inherit; }
 .sonav .soinfo { flex: 1; text-align: center; }
 .sonav .ib { min-width: 44px; height: 44px; }
 .pktr .sonav { display: none; }
+
+/* 期間と時間帯（カレンダー・スライダー） */
+.caltab { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.caltab button { min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--mut); font-weight: 700; font-size: 13px; cursor: pointer; display: flex; flex-direction: column; justify-content: center; }
+.caltab button small { font-weight: 500; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.caltab button[aria-selected=true] { border-color: var(--co); color: var(--ink); box-shadow: inset 0 -3px 0 var(--co); }
+.cal { margin-top: 8px; }
+.calm { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.calm .ib { min-width: 44px; height: 44px; }
+.calg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.calg .wd { text-align: center; font-size: 11px; color: var(--mut); padding: 4px 0; }
+.calg .su, .calg .d.su b { color: #f87171; }
+.calg .sa, .calg .d.sa b { color: #60a5fa; }
+.calg .d { min-height: 46px; border: 0; border-radius: 8px; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; color: var(--ink); }
+.calg .d b { font: 600 14px "Inter", sans-serif; }
+.calg .d i { height: 4px; border-radius: 2px; background: var(--co); opacity: .7; }
+.calg .d small { font-size: 10px; color: var(--mut); }
+.calg .d:disabled { opacity: .35; cursor: default; }
+.calg .d.in { background: color-mix(in srgb, var(--co) 20%, transparent); border-radius: 0; }
+.calg .d.st { border-radius: 10px 0 0 10px; }
+.calg .d.en { border-radius: 0 10px 10px 0; }
+.calg .d.st.en { border-radius: 10px; }
+.calg .d.st, .calg .d.en { background: var(--co); }
+.calg .d.st b, .calg .d.en b { color: #fff; }
+.calg .d.st i, .calg .d.en i { background: #fff; }
+.hsl { margin-top: 10px; }
+.hrd { font: 700 18px "Inter", "Noto Sans JP", sans-serif; margin: 0 0 6px; }
+.hrd small { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--mut); }
+.hhist { display: flex; align-items: flex-end; gap: 2px; height: 80px; }
+.hhist span { flex: 1; border-radius: 2px 2px 0 0; background: var(--line); cursor: pointer; }
+.hhist span.on { background: var(--co); }
+.htr { position: relative; height: 44px; margin: 0 0 2px; touch-action: none; }
+.htr::before { content: ""; position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background: var(--line); }
+.hfill { position: absolute; top: 20px; height: 4px; border-radius: 2px; background: var(--co); }
+.hth { position: absolute; top: 0; width: 44px; height: 44px; margin-left: -22px; border: 0; background: none; cursor: grab; touch-action: none; }
+.hth::before { content: ""; position: absolute; left: 11px; top: 11px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid var(--co); box-sizing: border-box; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.hth:focus-visible::before { outline: 2px solid #fff; outline-offset: 2px; }
+.htk { display: flex; }
+.htk span { flex: 1; text-align: left; font: 500 10px "Inter", sans-serif; color: var(--mut); }
+.htk span.on { color: var(--ink); }
