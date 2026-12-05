@@ -51,7 +51,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   const lp = useLongPress(wrapRef, 'tbody tr[data-key], tbody tr.sum', (tr) => { if (!chk) onPeek(tr.dataset.key ?? null); });
   const swallowed = () => swipe.swallowed() || lp.fired();
 
-  const sorted = useMemo(() => sortRows(ds, v, data.rows, base?.rows), [ds, v, data.rows, base]);
+  const sorted = useMemo(() => sortRows(ds, v, data.rows, base?.rows, base?.cur), [ds, v, data.rows, base]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
   const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
@@ -86,13 +86,15 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   const dl = (c: Cell, rowId: number | null) => {
     if (base === undefined) return null;
     const b = base == null ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
-    return <Delta cur={metricVal(c, v.metric)} base={b ? metricVal(b, v.metric) : null} />;
+    const cc = base == null ? c : rowId == null ? base.ctot : base.cur.get(rowId);
+    return <Delta cur={cc ? metricVal(cc, v.metric) : null} base={b ? metricVal(b, v.metric) : null} />;
   };
   /** 比べる期間との差（今の指標の単位）。rowId=-1 は外した行（比べない） */
   const diffTd = (c: Cell, rowId: number | null) => {
     if (base === undefined) return null;
     const b = base == null || rowId === -1 ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
-    const x = metricVal(c, v.metric), y = b ? metricVal(b, v.metric) : null;
+    const cc = base == null ? c : rowId == null ? base.ctot : base.cur.get(rowId);
+    const x = cc ? metricVal(cc, v.metric) : null, y = b ? metricVal(b, v.metric) : null;
     if (x == null || y == null) return <td className="n chg" tabIndex={-1}>—</td>;
     const d = x - y;
     const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtInt(Math.abs(d));
