@@ -26,7 +26,7 @@ export function KidsTime({ ds, data, ids, color, hl, setHl, mi, ox, line, setLin
   const curves = useMemo(() => cumCurvesOption(ids, ser, color, nm, hl, labels, ox), [ids, data, hl, mi]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <section className="ch">
+    <section className="ch" data-toc="売れ方">
       <h4>時間の売れ方（{LV[data.CL]}の比較）<small>{mode === 'cum' ? '何時までに何%売れたか' : '点＝一番売れた時間、帯＝ピークの7割以上'}</small></h4>
       <div className="seg">
         <button aria-pressed={mode === 'cum'} onClick={() => setMode('cum')}>累積カーブ</button>
