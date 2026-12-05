@@ -9,6 +9,7 @@ import { exWhere, nodeWhere, openDaysSql, type Node } from '../lib/scope';
 import { fmtInt } from '../lib/fmt';
 import { Shell } from './Shell';
 import { changeView } from './toast';
+import { CMP_LABEL, type CmpMode } from '../lib/compare';
 import { SqlNote } from './SqlNote';
 
 export type CalTab = 'd' | 'h';
@@ -31,6 +32,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const [pend, setPend] = useState(false);
   const [h1, setH1] = useState(v.h1 ?? hs[0]);
   const [h2, setH2] = useState(v.h2 ?? hs[hs.length - 1]);
+  const [cmp, setCmp] = useState<CmpMode>(v.cmp);
   const a = Math.min(f, t), b = Math.max(f, t);
   const x = Math.min(h1, h2), y = Math.max(h1, h2);
   const allDay = x === hs[0] && y === hs[hs.length - 1];
@@ -79,14 +81,14 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     const nh1 = allDay ? null : x, nh2 = allDay ? null : y;
     const samePer = per.period === v.period && (per.period !== 'custom' || (per.from === v.from && per.to === v.to));
     onClose();
-    if (samePer && nh1 === v.h1 && nh2 === v.h2) return; // 変えていなければ何もしない
-    changeView(`${dTxt}・${hTxt}にしました`, () => set({ ...per, h1: nh1, h2: nh2 }));
+    if (samePer && nh1 === v.h1 && nh2 === v.h2 && cmp === v.cmp) return; // 変えていなければ何もしない
+    changeView(`${dTxt}・${hTxt}${cmp !== 'off' ? `・${CMP_LABEL[cmp]}と比べる` : ''}にしました`, () => set({ ...per, h1: nh1, h2: nh2, cmp }));
   };
 
   const g = months[mi];
   return (
     <Shell titleId={titleId} title={<b id={titleId}>期間と時間帯</b>} sub="決定を押すまで表は変わりません" onClose={onClose}
-      foot={<div className="csf"><span><b>{dTxt}・{hTxt}</b>{b - a + 1}日間</span><button className="ok" onClick={decide}>決定</button></div>}>
+      foot={<div className="csf"><span><b>{dTxt}・{hTxt}</b>{b - a + 1}日間{cmp !== 'off' ? `・${cmp === 'prev' ? '前の期間' : '前週'}と比べる` : ''}</span><button className="ok" onClick={decide}>決定</button></div>}>
       <div className="caltab">
         <button aria-pressed={tab === 'd'} onClick={() => setTab('d')}>期間<small>{dTxt}</small></button>
         <button aria-pressed={tab === 'h'} onClick={() => setTab('h')}>時間帯<small>{hTxt}</small></button>
@@ -118,6 +120,8 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
                   );
                 })}
               </div>
+              <h4 className="cmph4">比べる期間</h4>
+              <div className="opts">{(['off', 'prev', 'wk'] as const).map((k) => <button key={k} aria-pressed={cmp === k} onClick={() => setCmp(k)}>{CMP_LABEL[k]}</button>)}</div>
               <p className="hint">{pend ? 'おわりの日をタップしてください' : '日付をタップ → もう一度タップで範囲。棒の長さはその日の売上'}</p>
             </div>
           )}

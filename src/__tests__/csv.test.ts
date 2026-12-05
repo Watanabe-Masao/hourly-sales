@@ -95,4 +95,11 @@ describe('データの組み立てと集計', () => {
     expect(after.get(2)).toBe(before.get(2));
     expect(after.get(3)).toBe(before.get(3));
   });
+  it('差（比べる期間との差）で並べ替える。外した行と比べられない行は後ろ', () => {
+    const v = { ...initialView, flat: 3, sk: 'chg', sd: 'd' as const, sx: true };
+    const row = (id: number, a: number, ex: 'own' | null = null) => ({ id, t: [1, a, 0, 0] as [number, number, number, number], c: new Map(), ex });
+    const base = new Map([[0, [1, 100, 0, 0] as [number, number, number, number]], [1, [1, 50, 0, 0] as [number, number, number, number]], [2, [1, 10, 0, 0] as [number, number, number, number]]]);
+    const r = sortRows(ds, v, [row(0, 120), row(1, 150), row(2, 500, 'own')], base);
+    expect(r.map((x) => x.id)).toEqual([1, 0, 2]);
+  });
 });
