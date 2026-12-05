@@ -67,3 +67,35 @@ export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, n
 
 /** 時台の値（ds.hours）を位置に直す */
 export const hourIndex = (ds: Dataset) => new Map(ds.hours.map((h, i) => [h, i]));
+
+/** 期間まとめ用：店の、期間の日×商品×時台の販売数と金額 */
+export function periodItemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, ex: string[]) {
+  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...exWhere(ds, ex, scope ?? undefined)];
+  return `SELECT d, item AS k, h AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
+}
+
+export type SoSum = { i: number; days: number[]; ex: number; yen: number };
+
+/**
+ * 期間まとめ：日ごとに soCalc を回し、商品ごとに「疑いのあった日」を数える。
+ * 参照日はその日を除く期間のほかの日（期間が5日以上のとき。refDates と同じ考え方）。
+ * day: 日 → 商品 → 時台ごとの [数量, 金額]、close: 日 → 閉店の時台（位置）
+ */
+export function soSummary(days: Map<number, Map<number, [number, number][]>>, close: Map<number, number>, hours: number[]): SoSum[] {
+  const NH = hours.length;
+  const tot = new Map<number, number[]>();
+  for (const m of days.values()) for (const [i, hs] of m) { let a = tot.get(i); if (!a) tot.set(i, (a = Array(NH).fill(0))); hs.forEach(([q], k) => { a![k] += q; }); }
+  const out = new Map<number, SoSum>();
+  for (const [d, m] of days) {
+    const C = close.get(d);
+    if (C == null) continue;
+    const prof = new Map<number, number[]>();
+    for (const [i, hs] of m) prof.set(i, tot.get(i)!.map((x, k) => x - hs[k][0]));
+    for (const r of soCalc(m, prof, C, hours)) {
+      let s = out.get(r.i);
+      if (!s) out.set(r.i, (s = { i: r.i, days: [], ex: 0, yen: 0 }));
+      s.days.push(d); s.ex += r.ex; s.yen += r.yen;
+    }
+  }
+  return [...out.values()].sort((a, b) => b.days.length - a.days.length || b.yen - a.yen);
+}

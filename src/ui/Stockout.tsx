@@ -3,14 +3,15 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
 import { periodDates, hn, endTime } from '../lib/period';
-import { closeSql, hourIndex, itemHoursSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
+import { periodItemHoursSql, soSummary, closeSql, hourIndex, itemHoursSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { Shell } from './Shell';
 import { tapRow } from './a11y';
 import { useHintOnce } from './hint';
 import { SqlNote } from './SqlNote';
+import { money } from '../lib/fmt';
 
-export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'close' };
+export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close' };
 
 export function Stockout({ init, onChange, onClose, onOpenCell }: {
   init: SoState; onChange: (s: SoState) => void; onClose: () => void; onOpenCell: (sc: Scope) => void;
@@ -63,12 +64,17 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const scn = scope ? nodeName(ds, scope) : '全部門';
   const sub = st != null && d != null ? `${scn}・${ds.stores[st]}店・${ds.dates[d].label}${C != null ? `（閉店 ${closeLabel(ds.hours[C])}）` : ''}` : '';
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '閉店時刻' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? '店ごと・その日の全商品で見た閉店（絞り込みに関係なく）' : sub} onClose={onClose} busy={list.loading || trend.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '閉店時刻' : s.tab === 'sum' ? '売り切れの疑い（期間まとめ）' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? '店ごと・その日の全商品で見た閉店（絞り込みに関係なく）' : s.tab === 'sum' && st != null ? `${scn}・${ds.stores[st]}店・期間の${pd.length}日` : sub} onClose={onClose} busy={list.loading || trend.loading}>
       <div className="caltab">
-        <button aria-pressed={s.tab !== 'close'} onClick={() => upd({ tab: 'list' })}>売り切れの疑い<small>閉店より早く止まった売れ筋</small></button>
-        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>閉店時刻<small>店×日の一覧</small></button>
+        <button aria-pressed={!s.tab || s.tab === 'list'} onClick={() => upd({ tab: 'list' })}>日ごと<small>その日に止まった売れ筋</small></button>
+        <button aria-pressed={s.tab === 'sum'} onClick={() => upd({ tab: 'sum' })}>期間まとめ<small>何日あったか</small></button>
+        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>閉店時刻<small>店×日</small></button>
       </div>
-      {s.tab === 'close' ? <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2, tab: 'list' })} /> : <>
+      {s.tab === 'close' ? <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2, tab: 'list' })} />
+      : s.tab === 'sum' ? <>
+        {v.store < 0 && <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>}
+        {st != null && <SoSumView pd={pd} st={st} scope={scope} onPick={(i, dd) => upd({ it: i, d: dd, tab: 'list' })} />}
+      </> : <>
       {v.store < 0 && (
         <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>
       )}
@@ -105,6 +111,11 @@ function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [st
   const NH = ds.hours.length, W = 340, L0 = 118, R = 6, rowH = 44, T = 14;
   const x = (k: number) => L0 + ((W - L0 - R) * k) / Math.max(1, NH - 1), cw = (W - L0 - R) / Math.max(1, NH - 1) - 2, Ht = T + rowH * res.length + 16;
   return (
+    <>
+    <svg className="sosv soaxt" viewBox={`0 0 ${W} 16`} aria-hidden="true">
+      {ds.hours.map((h, k) => (k % 2 ? null : <text key={h} x={x(k)} y={12} textAnchor="middle" className="soax">{h}</text>))}
+      <text x={L0 - 6} y={12} textAnchor="end" className="soax">時台 →</text>
+    </svg>
     <svg className="sosv" viewBox={`0 0 ${W} ${Ht}`} aria-label="売り切れの疑いの商品">
       {ds.hours.map((h, k) => (k % 2 ? null : <g key={h}><line x1={x(k)} x2={x(k)} y1={T - 6} y2={Ht - 16} stroke="var(--line)" opacity={0.6} /><text x={x(k)} y={Ht - 3} textAnchor="middle" className="soax">{h}</text></g>))}
       <rect x={x(C) + cw / 2 + 1} y={T - 6} width={Math.max(0, W - R - x(C) - cw / 2 - 1)} height={Ht - 16 - T + 6} fill="var(--ink)" fillOpacity={0.1} />
@@ -122,6 +133,7 @@ function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [st
         );
       })}
     </svg>
+    </>
   );
 }
 
@@ -223,6 +235,47 @@ function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d:
             </tbody>
           </table>
         </div>
+      )}
+    </>
+  );
+}
+
+/** 期間まとめ：期間の中で疑いのあった日数（多い順）。たびたび早く止まる商品＝発注量そのものを見直す候補 */
+function SoSumView({ pd, st, scope, onPick }: { pd: number[]; st: number; scope: Node | null; onPick: (it: number, d: number) => void }) {
+  const ds = useApp((s) => s.ds)!;
+  const v = useApp((s) => s.v);
+  const hi = useMemo(() => hourIndex(ds), [ds]);
+  const ok = pd.length >= 5;
+  const q = useSql(ok ? [closeSql(st, pd), periodItemHoursSql(ds, st, pd, scope, v.ex)] : null, ([c, r]) => {
+    const close = new Map<number, number>();
+    c.forEach((z) => { const k = hi.get(Number(z.c)); if (k != null) close.set(Number(z.d), k); });
+    const days = new Map<number, Map<number, [number, number][]>>();
+    for (const z of r) {
+      const d = Number(z.d), k = Number(z.k), x = hi.get(Number(z.x)); if (x == null) continue;
+      let m = days.get(d); if (!m) days.set(d, (m = new Map()));
+      let a = m.get(k); if (!a) m.set(k, (a = Array.from({ length: ds.hours.length }, () => [0, 0] as [number, number])));
+      a[x][0] += Number(z.q); a[x][1] += Number(z.a);
+    }
+    return soSummary(days, close, ds.hours);
+  });
+  if (!ok) return <p className="son">期間を5日以上にすると、期間のまとめが出ます（ふだんの売れ方と比べるため）</p>;
+  const top = (q.data ?? []).slice(0, 30), mx = Math.max(1, ...top.map((x) => x.days.length));
+  return (
+    <>
+      <p className="sohelp">{ds.stores[st]}店で、期間（{pd.length}日）のうち閉店より2時間以上早く売れなくなった日の数。<b>日数が多い商品は、発注量そのものを見直す候補</b>。行をタップで、いちばん最近のその日の詳しい形へ。</p>
+      <SqlNote q={q} what="期間のまとめの集計" />
+      {q.data && !top.length && <p className="son">期間の中で、閉店より早く売れなくなった売れ筋はありませんでした</p>}
+      {top.length > 0 && (
+        <table className="sost2">
+          <thead><tr><th>商品</th><th>疑いの日</th><th>あと約（合計）</th></tr></thead>
+          <tbody>{top.map((r) => (
+            <tr key={r.i} {...tapRow(() => onPick(r.i, r.days[r.days.length - 1]))} aria-label={`${ds.levels[3][r.i][0]}：${r.days.length}日`}>
+              <th>{ds.levels[3][r.i][0]}</th>
+              <td><span className="sobar"><i style={{ width: `${(r.days.length / mx) * 100}%` }} /></span>{r.days.length}日</td>
+              <td>{Math.round(r.ex).toLocaleString()}点<small>{money(r.yen, v.unit)}</small></td>
+            </tr>))}
+          </tbody>
+        </table>
       )}
     </>
   );
