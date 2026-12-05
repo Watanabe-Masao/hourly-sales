@@ -27,19 +27,46 @@ async function start() {
 }
 
 /** データセットを DuckDB の表に入れ直す */
-export async function loadIntoDuck(ds: Dataset) {
+const TABLES = ['facts', 'nodes', 'dates', 'stores'] as const;
+
+/**
+ * データを集計用の表に入れる。新しい表を別の名前で作り、行数を確かめ、
+ * beforeSwap（端末への保存など）が通ってから入れ替える。途中で失敗したら、前の表のまま（画面と保存とで食い違わない）
+ */
+export async function loadIntoDuck(ds: Dataset, beforeSwap?: () => Promise<void>) {
   const c = await init();
+  const drop = async (sfx: string) => { for (const t of TABLES) await c.query(`DROP TABLE IF EXISTS ${t}${sfx}`); };
+  await drop('_n');
+  try {
+    await stage(c, ds);
+    const [r] = (await c.query('SELECT count(*)::INTEGER AS n FROM facts_n')).toArray();
+    if (Number(r.n) !== ds.facts.a.length) throw new Error(`集計用の表の行数が合いません（${r.n} / ${ds.facts.a.length}）`);
+    await beforeSwap?.();
+  } catch (e) {
+    await drop('_n').catch(() => undefined);
+    throw e;
+  }
+  await c.query('BEGIN TRANSACTION');
+  try {
+    for (const t of TABLES) { await c.query(`DROP TABLE IF EXISTS ${t}`); await c.query(`ALTER TABLE ${t}_n RENAME TO ${t}`); }
+    await c.query('COMMIT');
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => undefined);
+    throw e;
+  }
+}
+
+async function stage(c: Awaited<ReturnType<typeof init>>, ds: Dataset) {
   const { tableFromArrays } = await import('apache-arrow');
-  for (const t of ['facts', 'nodes', 'dates', 'stores']) await c.query(`DROP TABLE IF EXISTS ${t}`);
   const f = ds.facts;
   await c.insertArrowTable(tableFromArrays({
     store: f.store, d: f.d, dept: f.dept, line: f.line, cls: f.cls, item: f.item, h: f.h, q: f.q, a: f.a, disc: f.disc, disc_ex: f.discEx,
-  }), { name: 'facts', create: true });
+  }), { name: 'facts_n', create: true });
   const lv: number[] = [], id: number[] = [], parent: number[] = [], name: string[] = [], code: string[] = [];
   ds.levels.forEach((arr, l) => arr.forEach(([n, p, cd], i) => { lv.push(l); id.push(i); parent.push(p); name.push(n); code.push(cd); }));
-  await c.insertArrowTable(tableFromArrays({ level: Int8Array.from(lv), id: Int32Array.from(id), parent: Int32Array.from(parent), name, code }), { name: 'nodes', create: true });
-  await c.insertArrowTable(tableFromArrays({ id: Int32Array.from(ds.dates.map((_, i) => i)), ymd: ds.dates.map((x) => x.ymd), label: ds.dates.map((x) => x.label) }), { name: 'dates', create: true });
-  await c.insertArrowTable(tableFromArrays({ id: Int32Array.from(ds.stores.map((_, i) => i)), code: ds.stores }), { name: 'stores', create: true });
+  await c.insertArrowTable(tableFromArrays({ level: Int8Array.from(lv), id: Int32Array.from(id), parent: Int32Array.from(parent), name, code }), { name: 'nodes_n', create: true });
+  await c.insertArrowTable(tableFromArrays({ id: Int32Array.from(ds.dates.map((_, i) => i)), ymd: ds.dates.map((x) => x.ymd), label: ds.dates.map((x) => x.label) }), { name: 'dates_n', create: true });
+  await c.insertArrowTable(tableFromArrays({ id: Int32Array.from(ds.stores.map((_, i) => i)), code: ds.stores }), { name: 'stores_n', create: true });
 }
 
 export type Row = Record<string, number | string | null>;

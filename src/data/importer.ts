@@ -33,13 +33,22 @@ export class FolderShapeError extends Error {}
  *  ・まとめのフォルダ/店コード/ファイル.csv（2段以上）→ ファイルのすぐ上のフォルダ名
  *  ・ファイル.csv（フォルダなし）→ ファイル名の「_」の前
  *  ・フォルダが1段だけ → 受け付けない（取り違えて別の店として読むのを防ぐ）
+ *  ・店コードは数字だけ。フォルダ名とファイル名の頭（「_」の前）が両方あって食い違えば受け付けない
+ *  ・店コードが決まらないファイルは受け付けない（ファイル名を店として読むと、同じ明細を別の店として二重に数えてしまう）
  */
 export function storeOf(path: string): string {
   const parts = path.split('/').filter(Boolean);
   if (parts.length === 2) throw new FolderShapeError(`フォルダが1段だけのファイルは読み込めません：${path}\n「まとめのフォルダ／店コードのフォルダ／ファイル.csv」の形の ZIP にしてください（例：data/26/26_2601.csv）`);
-  if (parts.length >= 3) return parts[parts.length - 2];
-  const m = parts[0].match(/^([^_]+)_/);
-  return m ? m[1] : parts[0].replace(/\.csv$/i, '');
+  const file = parts[parts.length - 1];
+  const pre = file.match(/^(\d+)_/)?.[1];
+  if (parts.length >= 3) {
+    const dir = parts[parts.length - 2];
+    if (!/^\d+$/.test(dir)) throw new FolderShapeError(`店コードのフォルダ名が数字ではありません：${path}\nファイルのすぐ上のフォルダは、店コード（例：26）にしてください`);
+    if (pre && pre !== dir) throw new FolderShapeError(`フォルダの店コード（${dir}）とファイル名の店コード（${pre}）が違います：${path}`);
+    return dir;
+  }
+  if (!pre) throw new FolderShapeError(`店コードが分かりません：${path}\nファイル名を「店コード_….csv」（例：26_2601.csv）にするか、店コードのフォルダに入れてください`);
+  return pre;
 }
 
 export async function readFiles(files: File[], onProgress?: (msg: string) => void): Promise<{ recs: Rec[]; names: string[] }> {
