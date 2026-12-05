@@ -1,7 +1,7 @@
 // 最終販売を調べる：店・日・商品を選ぶと、「商品の最終販売」と「店全体の最終販売」を並べ、時台ごとの販売数を根拠として見せる
 //  ・最終販売＝その日に売れた最後の時台。営業時間や在庫を取り込んでいないので、欠品・閉店とは呼ばない
 //  ・「販売記録なし」（店の販売はあったが、この商品は売れていない）と「不明」（この店・日のデータが無い）を分ける
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { hn } from '../lib/period';
@@ -10,6 +10,8 @@ import { LV } from '../state/store';
 import { searchNodes, levelAmounts } from '../lib/search';
 import { money } from '../lib/fmt';
 import { Shell } from './Shell';
+import { tapRow } from './a11y';
+import { closeSql } from '../lib/stockout';
 import { SoTrend, useItemTrend } from './SoTrend';
 import { trendDates } from '../lib/stockout';
 import { SqlNote } from './SqlNote';
@@ -27,7 +29,10 @@ export function lastSale(item: Map<number, number>, store: Map<number, number>):
 
 export const lsText = (x: LsVal) => (x.kind === 'h' ? `最終販売 ${hn(x.h)}` : x.kind === 'none' ? '販売記録なし' : 'データが無く不明');
 
-export function LastSale({ st, d, pd, it, onItem, onDay, onStockout }: { st: number; d: number; pd: number[]; it: number | null; onItem: (i: number) => void; onDay: (d: number) => void; onStockout: () => void }) {
+export function LastSale({ st, d, pd, it, mode, onMode, onPick, onItem, onDay, onStockout }: {
+  st: number; d: number; pd: number[]; it: number | null; mode: 'g' | 't'; onMode: (m: 'g' | 't') => void; onPick: (it: number, d: number) => void;
+  onItem: (i: number) => void; onDay: (d: number) => void; onStockout: () => void;
+}) {
   const ds = useApp((s) => s.ds)!;
   const [srch, setSrch] = useState(false);
   const tds = useMemo(() => trendDates(pd, d, ds.dates.length), [pd, d, ds]);
@@ -60,8 +65,13 @@ export function LastSale({ st, d, pd, it, onItem, onDay, onStockout }: { st: num
         </button>
         <button className="ib" aria-label="同じクラスの次の商品" disabled={sib.i < 0 || sib.i >= sib.ids.length - 1} onClick={() => onItem(sib.ids[sib.i + 1])}>›</button>
       </div>
+      <div className="seg lsmode" role="radiogroup" aria-label="見せ方">
+        <button role="radio" aria-checked={mode === 'g'} aria-pressed={mode === 'g'} onClick={() => onMode('g')}>1商品（グラフと根拠）</button>
+        <button role="radio" aria-checked={mode === 't'} aria-pressed={mode === 't'} onClick={() => onMode('t')}>クラスの一覧（商品×日）</button>
+      </div>
+      {mode === 't' && it != null && <LsMatrix st={st} d={d} pd={pd} ids={sib.ids} it={it} onPick={onPick} />}
       {srch && <ItemPicker st={st} d={d} it={it} onClose={() => setSrch(false)} onPick={(id) => { setSrch(false); onItem(id); }} />}
-      {it != null && <>
+      {it != null && mode === 'g' && <>
         {/* 上：日ごとの最終販売（商品と店全体）。日をタップすると、下にその日の時台ごとの根拠 */}
         <SqlNote q={trend} what="日別推移の集計" />
         {trend.data && <SoTrend key={it + ':' + st} ds={ds} name={ds.levels[3][it][0]} store={ds.stores[st]} pts={trend.data} sel={d} onPick={onDay} />}
@@ -158,5 +168,61 @@ function ItemPicker({ st, d, it, onClose, onPick }: { st: number; d: number; it:
         })}</ul>
       </>}
     </Shell>
+  );
+}
+
+/**
+ * クラスの一覧：縦に商品（同じクラス・よく売れている順）、横に期間の日、マスに商品の最終販売の時台。
+ * 店全体の最終販売より2時間以上早い日は赤。売れていない日は「·」、店の記録が無い日は「－」。マスをタップでその商品・日のグラフと根拠へ
+ */
+function LsMatrix({ st, d, pd, ids, it, onPick }: { st: number; d: number; pd: number[]; ids: number[]; it: number; onPick: (it: number, d: number) => void }) {
+  const ds = useApp((s) => s.ds)!;
+  const cls = ds.levels[3][it][1];
+  const q = useSql([
+    closeSql(st, pd),
+    `SELECT item AS k, d, max(h) AS h FROM facts WHERE store = ${st | 0} AND d IN ${inList(pd)} AND cls = ${cls | 0} AND q > 0 GROUP BY 1, 2`,
+  ], ([c, r]) => {
+    const close = new Map(c.map((z) => [Number(z.d), Number(z.c)]));
+    const last = new Map<number, Map<number, number>>();
+    for (const z of r) { const k = Number(z.k); let m = last.get(k); if (!m) last.set(k, (m = new Map())); m.set(Number(z.d), Number(z.h)); }
+    return { close, last };
+  }, [st, pd, cls]);
+  const box = useRef<HTMLDivElement>(null);
+  // 開いたとき、選んでいる日の列が見えるように横へ送る
+  useEffect(() => {
+    const el = box.current, th = el?.querySelector<HTMLElement>('thead th.on'), first = el?.querySelector<HTMLElement>('thead th');
+    if (el && th && first) el.scrollLeft = Math.max(0, th.offsetLeft - first.offsetWidth - 40);
+  }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const early = (k: number) => { let n = 0; for (const x of pd) { const h = q.data?.last.get(k)?.get(x), c = q.data?.close.get(x); if (h != null && c != null && c - h >= 2) n++; } return n; };
+  return (
+    <>
+      <p className="sohelp">クラス「{ds.levels[2][cls][0]}」の{ids.length}商品 × 期間の{pd.length}日。マスは商品の最終販売の時台（数字＝○時台）。<b>赤＝店全体の最終販売より2時間以上早い</b>、·＝販売記録なし、－＝店の記録なし。名前の右の「早」は赤の日数。マスをタップで、その商品・日のグラフと根拠へ。</p>
+      <SqlNote q={q} what="最終販売の一覧の集計" />
+      {q.data && (
+        <div className="mx lsmx" ref={box}>
+          <table>
+            <thead><tr><th>商品</th><th className="lsn">早</th>{pd.map((x) => <th key={x} className={x === d ? 'on' : ''}>{ds.dates[x].label.replace(/\(.\)$/, '')}<small>{ds.dates[x].label.match(/\((.)\)$/)?.[1]}</small></th>)}</tr></thead>
+            <tbody>
+              <tr className="mt"><th>店全体</th><td className="lsn" />{pd.map((x) => { const c = q.data!.close.get(x); return <td key={x}>{c != null ? c : '－'}</td>; })}</tr>
+              {ids.map((k) => (
+                <tr key={k} className={k === it ? 'cur' : ''}>
+                  <th title={ds.levels[3][k][0]}>{ds.levels[3][k][0]}</th>
+                  <td className="lsn">{early(k) || ''}</td>
+                  {pd.map((x) => {
+                    const h = q.data!.last.get(k)?.get(x), c = q.data!.close.get(x);
+                    const e = h != null && c != null && c - h >= 2;
+                    const txt = c == null ? '－' : h == null ? '·' : String(h);
+                    return (
+                      <td key={x} data-c className={(e ? 'early' : '') + (k === it && x === d ? ' on' : '') + (h == null ? ' nil' : '')} {...tapRow(() => onPick(k, x))}
+                        aria-label={`${ds.levels[3][k][0]} ${ds.dates[x].label}：${c == null ? '店の記録なし' : h == null ? '販売記録なし' : `最終販売 ${hn(h)}（店全体 ${hn(c)}）`}`}>{txt}</td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
