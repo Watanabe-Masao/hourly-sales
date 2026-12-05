@@ -597,3 +597,15 @@ button { font: inherit; color: inherit; }
 .lsday h4 { flex: 1; min-width: 0; margin: 0; text-align: center; font-size: 14px; }
 .lsday h4 small { display: block; font-weight: 400; font-size: 11px; color: var(--mut); }
 .lsdh small { display: block; font-weight: 400; font-size: 11px; color: var(--mut); }
+.lsmode { margin: 8px 0 4px; }
+.lsmx td { text-align: center; min-width: 30px; }
+.lsmx td.early { background: color-mix(in srgb, #ef5d6b 28%, transparent); font-weight: 700; }
+.lsmx td.nil { color: var(--mut); }
+.lsmx td.on { outline: 2px solid var(--co); outline-offset: -2px; }
+.lsmx thead th { text-align: center; font-size: 11px; }
+.lsmx thead th small { display: block; font-size: 10px; color: var(--mut); }
+.lsmx thead th.on { color: var(--co); }
+.lsmx tbody th { max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.lsmx tr.cur th { color: var(--co); }
+.lsmx .lsn { color: #ef5d6b; font-weight: 700; border-right: 1px solid var(--line); }
+.lsmx tbody th { white-space: normal; overflow-wrap: anywhere; min-width: 7.5em; max-width: 8.5em; line-height: 1.25; font-size: 11px; text-overflow: clip; }

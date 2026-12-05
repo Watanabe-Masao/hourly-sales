@@ -13,7 +13,7 @@ import { money } from '../lib/fmt';
 import { LastSale } from './LastSale';
 import { SoTrend, useItemTrend } from './SoTrend';
 
-export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close' };
+export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't' };
 
 export function Stockout({ init, onChange, onClose, onOpenCell }: {
   init: SoState; onChange: (s: SoState) => void; onClose: () => void; onOpenCell: (sc: Scope) => void;
@@ -77,7 +77,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
       {s.tab === 'close' ? <>
         {v.store < 0 && <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>}
         <div className="sodays">{pd.map((x) => <button key={x} aria-pressed={x === d} onClick={() => upd({ d: x })}>{ds.dates[x].label}</button>)}</div>
-        {st != null && d != null && <LastSale st={st} d={d} pd={pd} it={s.it ?? res[0]?.i ?? null} onItem={(i) => upd({ it: i })} onDay={(x) => upd({ d: x })} onStockout={() => upd({ tab: 'list' })} />}
+        {st != null && d != null && <LastSale st={st} d={d} pd={pd} it={s.it ?? res[0]?.i ?? null} mode={s.lsm ?? 'g'} onMode={(m) => upd({ lsm: m })} onPick={(i, x) => upd({ it: i, d: x, lsm: 'g' })} onItem={(i) => upd({ it: i })} onDay={(x) => upd({ d: x })} onStockout={() => upd({ tab: 'list' })} />}
         <h4 className="soh4">店全体の最終販売（店×日）</h4>
         <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2 })} />
       </>
