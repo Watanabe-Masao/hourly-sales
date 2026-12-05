@@ -26,8 +26,9 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
       setMsg('表を組み立てています…');
       const add = !!prev && mode === 'add';
       const ds = add ? appendDataset(prev!, recs, names) : buildDataset(recs, names);
+      // 先に端末へ保存する。保存できなければ、画面も集計も前のままにしておく（食い違いを作らない）
+      try { await saveDataset(ds); } catch (e) { throw new Error(`端末に保存できませんでした（空き容量を確かめてください）：${e instanceof Error ? e.message : e}`); }
       await loadIntoDuck(ds);
-      await saveDataset(ds);
       setDs(ds);
       onClose?.();
       if (add) {

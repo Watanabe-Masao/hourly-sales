@@ -18,8 +18,10 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T
   return open().then((db) => new Promise<T>((res, rej) => {
     const t = db.transaction(STORE, mode);
     const req = fn(t.objectStore(STORE));
-    req.onsuccess = () => res(req.result);
-    req.onerror = () => rej(req.error);
+    // 書き込みは「トランザクションが終わった」ときに成功とする（容量不足などは abort で届くため）
+    t.oncomplete = () => res(req.result);
+    t.onabort = () => rej(t.error ?? req.error ?? new Error('保存できませんでした'));
+    t.onerror = () => rej(t.error ?? req.error);
   }));
 }
 

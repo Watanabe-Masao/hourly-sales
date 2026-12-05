@@ -1,5 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../state/store';
+import { resetView, useApp } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, periodDates } from '../lib/period';
@@ -36,15 +36,26 @@ export function App() {
   const setDs = useApp((s) => s.setDs);
   const [boot, setBoot] = useState(true);
   const [imp, setImp] = useState(false);
+  const [bootErr, setBootErr] = useState<string | null>(null);
 
   useEffect(() => {
     loadDataset()
       .then(async (d) => { if (d) { await loadIntoDuck(d); setDs(d); } })
-      .catch(() => undefined)
+      // 起動時の失敗は「データなし」と見分けて伝える（読み込み直して上書きしてしまわないように）
+      .catch((e: unknown) => setBootErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setBoot(false));
   }, [setDs]);
 
   if (boot) return <div className="imp"><p className="prog">準備しています…</p></div>;
+  if (bootErr && !ds) return (
+    <div className="imp" role="alert">
+      <h1>保存したデータを開けませんでした</h1>
+      <p className="err">{bootErr}</p>
+      <p className="note">データは消えていないかもしれません。まず開き直してください。それでも開けないときだけ、もう一度ファイルを読み込んでください。</p>
+      <button className="big" onClick={() => location.reload()}>開き直す</button>
+      <button className="link" onClick={() => setBootErr(null)}>ファイルを読み込む</button>
+    </div>
+  );
   if (!ds || imp) return <ImportScreen onClose={ds ? () => setImp(false) : undefined} />;
   return <Main onImport={() => setImp(true)} />;
 }
@@ -130,7 +141,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <p className="mut">データ：{ds.dates[0]?.label}〜{ds.dates[ds.dates.length - 1]?.label}・{ds.stores.length}店・{ds.files.length}ファイル（{new Date(ds.importedAt).toLocaleString('ja-JP')} 読み込み）</p>
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
           <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
-          <button className="danger" onClick={async () => { if (confirm('この端末に保存したデータを消しますか？')) { await clearDataset(); location.reload(); } }}>保存したデータを消す</button>
+          <button className="danger" onClick={async () => { if (confirm('この端末に保存したデータを消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
       {data && <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(`${data.level}:${id}`)} onCell={openCell} />}
