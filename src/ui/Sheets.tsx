@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Shell } from './Shell';
+import { useTheme, type Theme } from './theme';
 // 下のナビから開く選択シート（店舗・期間・時間帯・列・表示）
 import { CMP_LABEL } from '../lib/compare';
 import type { ReactNode } from 'react';
@@ -19,6 +20,7 @@ function Opts<T extends string | number>({ items, value, onPick }: { items: [T, 
 
 export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
+  const theme = useTheme();
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   if (!kind) return null;
@@ -33,6 +35,7 @@ export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void
         <h4>指標</h4><Opts items={[['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引']] as [View['metric'], string][]} value={v.metric} onPick={(x) => pick({ metric: x }, false)} />
         <h4>比べる期間</h4><Opts items={(['off', 'prev', 'wk'] as const).map((k) => [k, CMP_LABEL[k]] as [View['cmp'], string])} value={v.cmp} onPick={(x) => pick({ cmp: x }, false)} />
         <p className="note">合計の列と上の数字に、比べる期間との増減（▲▼）を出します。</p>
+        <h4>画面の明るさ</h4><Opts items={[['auto', '自動（端末に合わせる）'], ['dark', '暗い'], ['light', '明るい']] as [Theme, string][]} value={theme.t} onPick={(x) => theme.set(x)} />
         <h4>金額の単位</h4><Opts items={[['k', '千円'], ['y', '円']] as ['k' | 'y', string][]} value={v.unit} onPick={(x) => pick({ unit: x }, false)} />
       </Sheet>
     );

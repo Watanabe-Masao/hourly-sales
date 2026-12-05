@@ -18,7 +18,7 @@ import { useLongPress } from './useLongPress';
 import { tapRow } from './a11y';
 
 // 店の色（構成の色・累積のオレンジ・値引の黄色とは別にする）
-const STC = ['#e8ecf5', '#9db4ff', '#f0abfc', '#86efac'];
+const STC = ['#64748b', '#6f8cff', '#d946ef', '#ca8a04']; // 明るい画面でも暗い画面でも見える中間の明るさ
 
 export function Band({ data, colors, onTap, onPeek, onCell }: {
   data: TableData; colors: Map<number, string>;

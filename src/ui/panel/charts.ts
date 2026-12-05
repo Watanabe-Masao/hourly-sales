@@ -1,7 +1,13 @@
 // パネルのグラフ（ECharts の設定を作る）
 import { discRate, type Cell } from '../../lib/agg';
 
-export const C = { cum: '#ff7a45', disc: '#f5a524', axis: '#8b95ad', line: '#263049', grid: '#1d2438', other: '#64748b', bar: '#338ced' };
+// 明暗で変わる色は CSS の変数から読む（グラフを作るときの画面の明暗に合わせる）
+const cv = (n: string, d: string) => (typeof document === 'undefined' ? d : getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d);
+export const C = {
+  cum: '#ff7a45', disc: '#f5a524', other: '#64748b', bar: '#338ced',
+  get axis() { return cv('--mut', '#8b95ad'); }, get line() { return cv('--line', '#263049'); }, get grid() { return cv('--grid', '#1d2438'); },
+  get halo() { return cv('--halo', '#0b0f19'); }, get cumtx() { return cv('--cumtx', '#ffb08f'); }, get ink() { return cv('--ink', '#e8ecf5'); },
+};
 
 export type Seg = { id: number | null; name: string; color: string; values: number[]; dim: boolean };
 
@@ -45,7 +51,7 @@ export function barLineOption(o: {
     line = {
       id: 'ln', name: '累積', type: 'line', yAxisIndex: 1, z: 5, symbolSize: 5, showSymbol: n <= 31, lineStyle: { color: C.cum, width: 2.5 }, itemStyle: { color: C.cum },
       data: cum.map((v, i) => (i === markAt && i < n - 1
-        ? { value: v, symbolSize: 9, label: { show: true, position: i > n * 0.7 ? 'left' : 'right', formatter: `累積 ${v < 10 ? v.toFixed(1) : v.toFixed(0)}%`, color: '#ffb08f', fontSize: 11, fontWeight: 700, textBorderColor: '#0b0f19', textBorderWidth: 3 } }
+        ? { value: v, symbolSize: 9, label: { show: true, position: i > n * 0.7 ? 'left' : 'right', formatter: `累積 ${v < 10 ? v.toFixed(1) : v.toFixed(0)}%`, color: C.cumtx, fontSize: 11, fontWeight: 700, textBorderColor: C.halo, textBorderWidth: 3 } }
         : v)),
       markLine: { silent: true, symbol: 'none', lineStyle: { color: C.axis, type: 'dashed', opacity: 0.6 }, label: { show: false }, data: [{ yAxis: 50 }, { yAxis: 80 }] },
     };
@@ -57,7 +63,7 @@ export function barLineOption(o: {
     const mk = ok.length ? r.indexOf(Math.max(...ok)) : -1;
     line = {
       id: 'ln', name: '値引率', type: 'line', yAxisIndex: 1, z: 5, symbolSize: 6, showSymbol: n <= 31, connectNulls: false, lineStyle: { color: C.disc, width: 2.5 }, itemStyle: { color: C.disc },
-      data: r.map((v, i) => (i === mk && v != null ? { value: v, symbolSize: 9, label: { show: true, position: 'top', formatter: v.toFixed(1) + '%', color: C.disc, fontSize: 11, fontWeight: 700, textBorderColor: '#0b0f19', textBorderWidth: 3 } } : v)),
+      data: r.map((v, i) => (i === mk && v != null ? { value: v, symbolSize: 9, label: { show: true, position: 'top', formatter: v.toFixed(1) + '%', color: C.disc, fontSize: 11, fontWeight: 700, textBorderColor: C.halo, textBorderWidth: 3 } } : v)),
     };
     y2 = { type: 'value', min: 0, max: mx, interval: mx / 2, axisLabel: { color: C.disc, formatter: '{value}%', fontSize: 10 }, splitLine: { show: false } };
   }
@@ -91,7 +97,7 @@ export function singleOption(cells: Cell[], labels: string[], mi: number, color:
   const opt = barLineOption({ labels, segs: [{ id: null, name: '', color, values: vals, dim: false }], sel: new Set(), ox, line, lineVals: vals, rateCells: cells, fmt });
   // ピークに印
   const s0 = opt.series[0] as { data: { value: number; label?: unknown }[] };
-  if (pk >= 0 && vals[pk] > 0) s0.data[pk] = { ...s0.data[pk], label: { show: true, position: 'top', formatter: 'ピーク', color: '#e8ecf5', fontSize: 10, fontWeight: 700 } };
+  if (pk >= 0 && vals[pk] > 0) s0.data[pk] = { ...s0.data[pk], label: { show: true, position: 'top', formatter: 'ピーク', color: C.ink, fontSize: 10, fontWeight: 700 } };
   if (line === 'cum') {
     // 半分・8割に届いた時刻
     let run = 0; const T = vals.reduce((a, b) => a + b, 0) || 1;
@@ -101,7 +107,7 @@ export function singleOption(cells: Cell[], labels: string[], mi: number, color:
     [[r5, '半分'], [r8, '8割']].forEach(([k, lb]) => {
       const i = k as number;
       if (i < 0) return;
-      ln.data[i] = { value: +(cum[i] * 100).toFixed(1), symbolSize: 9, label: { show: true, position: 'right', formatter: `${lb} ${labels[i]}時台`, color: '#ffb08f', fontSize: 10, textBorderColor: '#0b0f19', textBorderWidth: 3 } };
+      ln.data[i] = { value: +(cum[i] * 100).toFixed(1), symbolSize: 9, label: { show: true, position: 'right', formatter: `${lb} ${labels[i]}時台`, color: C.cumtx, fontSize: 10, textBorderColor: C.halo, textBorderWidth: 3 } };
     });
   }
   return opt;

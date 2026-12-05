@@ -73,7 +73,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
         <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>
       )}
       <div className="sodays" ref={dayRef}>{pd.map((x) => <button key={x} aria-pressed={x === d} onClick={() => upd({ d: x })}>{ds.dates[x].label}</button>)}</div>
-      <div className="soleg"><span><i style={{ background: 'var(--co)' }} />時間ごとの販売数</span><span><i style={{ background: '#ef5d6b' }} />売れていない時間（閉店まで）</span><span><i style={{ background: '#000', opacity: 0.5 }} />閉店後</span></div>
+      <div className="soleg"><span><i style={{ background: 'var(--co)' }} />時間ごとの販売数</span><span><i style={{ background: '#ef5d6b' }} />売れていない時間（閉店まで）</span><span><i style={{ background: 'var(--ink)', opacity: 0.2 }} />閉店後</span></div>
       <p className="sohelp">その日の閉店（店ごとに、全商品のうち最後に売れた時刻）より2時間以上早く売れなくなった売れ筋{scope ? `（${LV[scope[0]]}「${scn}」の中）` : ''}。「あと約○点」は、ふだんの時間の売れ方から見て閉店までに売れたはずの数。行をタップで下に日別の推移。</p>
       {list.error && <p className="err">集計できませんでした：{list.error}</p>}
       {list.data && (C == null ? <p className="son">この日はこの店の販売がありません</p>
@@ -107,7 +107,7 @@ function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [st
   return (
     <svg className="sosv" viewBox={`0 0 ${W} ${Ht}`} aria-label="売り切れの疑いの商品">
       {ds.hours.map((h, k) => (k % 2 ? null : <g key={h}><line x1={x(k)} x2={x(k)} y1={T - 6} y2={Ht - 16} stroke="var(--line)" opacity={0.6} /><text x={x(k)} y={Ht - 3} textAnchor="middle" className="soax">{h}</text></g>))}
-      <rect x={x(C) + cw / 2 + 1} y={T - 6} width={Math.max(0, W - R - x(C) - cw / 2 - 1)} height={Ht - 16 - T + 6} fill="#000" fillOpacity={0.28} />
+      <rect x={x(C) + cw / 2 + 1} y={T - 6} width={Math.max(0, W - R - x(C) - cw / 2 - 1)} height={Ht - 16 - T + 6} fill="var(--ink)" fillOpacity={0.1} />
       <text x={(x(C) + W) / 2} y={T + 4} textAnchor="middle" className="soax">閉店後</text>
       {res.map((r, j) => {
         const yy = T + rowH * j + rowH / 2, mx = Math.max(...r.hq) || 1;
