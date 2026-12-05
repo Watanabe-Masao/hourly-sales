@@ -20,6 +20,9 @@ export type Dataset = {
   files: string[];
 };
 
+/** ファイルの間でひと息つく（進み具合を画面に出せるように） */
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
 const decoder = () => new TextDecoder('shift_jis');
 
 /** ZIP の中のパスから店コードを決める：親フォルダ名 → ファイル名の「_」の前 */
@@ -48,13 +51,16 @@ export async function readFiles(files: File[], onProgress?: (msg: string) => voi
       const keys = Object.keys(ent).sort();
       for (const k of keys) {
         onProgress?.(`${k} を読み込み中…`);
-        recs.push(...parseSalesCsv(dec.decode(ent[k]), storeOf(k), k));
+        await tick();
+        for (const r of parseSalesCsv(dec.decode(ent[k]), storeOf(k), k)) recs.push(r);
+        delete ent[k];
         names.push(k);
       }
     } else if (/\.csv$/i.test(f.name)) {
       onProgress?.(`${f.name} を読み込み中…`);
+      await tick();
       const path = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
-      recs.push(...parseSalesCsv(dec.decode(buf), storeOf(path), f.name));
+      for (const r of parseSalesCsv(dec.decode(buf), storeOf(path), f.name)) recs.push(r);
       names.push(path);
     }
   }

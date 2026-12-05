@@ -12,6 +12,7 @@ import { toast, changeView } from './toast';
 import { abcOf } from '../lib/abc';
 import type { Dataset } from '../data/importer';
 import { abcActive } from '../lib/abc';
+import { exKey, exNode } from '../lib/sql';
 
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
@@ -31,7 +32,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   const set = useApp((s) => s.set);
   const tbRef = useRef<HTMLTableElement>(null);
   const lvl = data.level;
-  const nameOf = (key: string) => { const [l, id] = key.split(':').map(Number); return ds.levels[l][id][0]; };
+  const nameOf = (key: string) => { const [l, id] = exNode(key); return ds.levels[l][id][0]; };
   const toggle = (key: string) => {
     buzz();
     set((s) => ({ ex: s.ex.includes(key) ? s.ex.filter((x) => x !== key) : [...s.ex, key] }));
@@ -135,7 +136,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
           </tr>
           {rows.map((r) => {
             const [name, , code] = ds.levels[lvl][r.id];
-            const key = `${lvl}:${r.id}`;
+            const key = exKey(lvl, r.id);
             const rc = !r.ex ? color.get(r.id) : undefined;
             return (
               <tr key={r.id} data-key={key} className={(lvl < 3 ? 'dr' : 'leaf') + (r.ex ? ' exr' : '')}>

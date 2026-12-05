@@ -66,7 +66,7 @@ export const useApp = create<St>((set) => ({
 }));
 
 export const LV = ['部門', 'ライン', 'クラス', '商品'] as const;
-export const LCOL = ['dept', 'line', 'cls', 'item'] as const;
+export { LCOL } from '../lib/sql';
 /** 表の行の階層 */
 export const rowLevel = (v: View) => (v.flat != null && v.flat > v.path.length ? v.flat : Math.min(v.path.length, 3));
 

@@ -1,6 +1,6 @@
 // グラフと内訳パネルの範囲（どの項目を・どの店・日・時間で見るか）と、その集計
 import type { Dataset } from '../data/importer';
-import { LCOL } from '../state/store';
+import { LCOL, SUMS, inList, storeW, exNode } from './sql';
 import { zero, addTo, type Cell } from './agg';
 
 /** 項目：[階層, 番号]。[-1, 0] は全部門 */
@@ -47,7 +47,7 @@ export const nodeWhere = (n: Node): string[] => (n[0] < 0 ? [] : [`${LCOL[n[0]]}
 export function exWhere(ds: Dataset, ex: string[], keep?: Node): string[] {
   const out: string[] = [];
   for (const e of ex) {
-    const [l, id] = e.split(':').map(Number);
+    const [l, id] = exNode(e);
     if (!LCOL[l]) continue;
     if (keep && coversNode(ds, [l, id], keep)) continue;
     out.push(`${LCOL[l]} <> ${id | 0}`);
@@ -55,9 +55,6 @@ export function exWhere(ds: Dataset, ex: string[], keep?: Node): string[] {
   return out;
 }
 
-const SUMS = 'sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx';
-const inList = (xs: number[]) => `(${xs.map((x) => x | 0).join(',') || -1})`;
-const storeW = (s: number) => (s >= 0 ? [`store = ${s | 0}`] : []);
 
 /** 内訳の階層（商品なら商品そのもの） */
 export const kidLevel = (n: Node) => Math.min(n[0] + 1, 3);

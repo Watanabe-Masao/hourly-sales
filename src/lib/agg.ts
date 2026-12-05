@@ -1,6 +1,7 @@
 // 表の集計：SQL を組み立て、結果を表の形にする
 import type { Dataset } from '../data/importer';
-import { LCOL, rowLevel, type View } from '../state/store';
+import { rowLevel, type View } from '../state/store';
+import { LCOL, datesW, exNode, SUMS } from './sql';
 import { periodDates } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
@@ -24,7 +25,7 @@ export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour
 export function exState(ds: Dataset, ex: string[], l: number, id: number): 'own' | 'anc' | null {
   let st: 'own' | 'anc' | null = null;
   for (const e of ex) {
-    const [el, eid] = e.split(':').map(Number);
+    const [el, eid] = exNode(e);
     if (el > l) continue;
     let x = id;
     for (let k = l; k > el; k--) x = ds.levels[k][x][1];
@@ -43,7 +44,7 @@ export function effectiveEx(ds: Dataset, v: View): string[] {
   if (!v.path.length) return v.ex;
   const l = v.path.length - 1, id = v.path[l];
   return v.ex.filter((e) => {
-    const [el, eid] = e.split(':').map(Number);
+    const [el, eid] = exNode(e);
     if (el > l) return true;
     let x = id;
     for (let k = l; k > el; k--) x = ds.levels[k][x][1];
@@ -55,7 +56,7 @@ export const pathExcluded = (ds: Dataset, v: View) => effectiveEx(ds, v).length 
 
 /** 外した項目に当たる行の印（1＝外した中身） */
 export function exFlag(ex: string[]): string {
-  const c = ex.map((e) => { const [l, id] = e.split(':').map(Number); return LCOL[l] ? `${LCOL[l]} = ${id | 0}` : ''; }).filter(Boolean);
+  const c = ex.map((e) => { const [l, id] = exNode(e); return LCOL[l] ? `${LCOL[l]} = ${id | 0}` : ''; }).filter(Boolean);
   return c.length ? `(${c.join(' OR ')})` : 'FALSE';
 }
 
@@ -65,12 +66,12 @@ export function tableSql(ds: Dataset, v: View, dates0?: number[]): string {
   const rl = rowLevel(v);
   const w: string[] = [];
   const dates = dates0 ?? periodDates(ds, v.period, v.from, v.to);
-  w.push(`d IN (${dates.join(',') || -1})`);
+  w.push(datesW(dates));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   // 時間帯の絞り込み。列が時間帯のときは全時間を出して、範囲の外は薄く表示する
   if (v.axis !== 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
-  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a, sum(disc)::DOUBLE AS disc, sum(disc_ex)::DOUBLE AS dx
+  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, ${SUMS}
     FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 
