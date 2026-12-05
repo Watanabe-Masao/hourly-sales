@@ -104,12 +104,12 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
     const ox = k != null && outH(k);
     if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
-    const bg = heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
+    const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
     return (
-      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1}
+      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '') + (v.metric === 'l' && c.e ? ' early' : '')} style={{ background: bg }} tabIndex={-1}
         onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}>
         {cellMain(c, v)}
-        {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' && <small>{fmtInt(c[0])}点</small>}
+        {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' ? <small>{fmtInt(c[0])}点</small> : v.metric === 'l' && c.e ? <small>店より早い</small> : null}
       </td>
     );
   };
@@ -124,7 +124,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
               {chk && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setChk(false); }}>完了</button>}
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
-            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
+            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間の中央値' : `合計(${unitLabel(v)})`}{arrow('tot')}</th>
             {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{arrow('chg')}</th>}
             {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>

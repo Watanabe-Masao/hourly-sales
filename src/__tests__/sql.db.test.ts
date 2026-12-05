@@ -8,6 +8,7 @@ import { panelSql } from '../lib/scope';
 import { closeSql } from '../lib/stockout';
 import { exKey } from '../lib/sql';
 import { NOSEL } from '../lib/cond';
+import { lastRowsSql, lastStoreSql } from '../lib/lastsale';
 import { initialView, type View } from '../state/store';
 
 const rec = (store: string, ymd: string, dept: string, item: string, hs: [number, number, number][]): Rec => ({
@@ -68,6 +69,15 @@ describe('SQL を DuckDB で動かす', () => {
     const all = ds.dates.map((_, i) => i);
     const [t] = await q(panelSql(ds, { node: [-1, 0], store: -1, dates: all, hours: ds.hours }, all, { ex: [], sel }).tot);
     expect(t.a).toBe(350);
+  });
+  it('最終販売：行ごと・店日ごとの最後の時台。外した部門は hx に入れない', async () => {
+    const v0 = view({ axis: 'date', ex: [exKey(0, dept('62'))] });
+    const r = await q(lastRowsSql(ds, v0));
+    const by = (id: number, d: number, st = 0) => r.find((x) => x.id === id && x.sd === st * 100000 + d);
+    expect(by(dept('61'), 0)).toMatchObject({ hx: 10, ha: 10 });
+    expect(by(dept('62'), 0)).toMatchObject({ hx: null, ha: 18 });
+    const s = await q(lastStoreSql(ds, v0));
+    expect(s.find((x) => x.sd === 0)?.h).toBe(18);
   });
   it('売り切れ：閉店は、その日に売れた最後の時台', async () => {
     const r = await q(closeSql(ds.stores.indexOf('01'), [0, 1]));
