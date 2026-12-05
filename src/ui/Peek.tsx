@@ -2,7 +2,7 @@
 // カードのページと下のメニューは同じ並び（いま見ているページの項目に「プレビュー中」）。
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
-import { useApp, LV } from '../state/store';
+import { useApp, useCond, LV } from '../state/store';
 import { discRate } from '../lib/agg';
 import { money, fmtInt } from '../lib/fmt';
 import {
@@ -36,12 +36,13 @@ export function Peek({ sc, label, pdates, onClose, act }: {
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
+  const cond = useCond();
   const n = sc.node, mi = v.metric === 'q' ? 0 : 1;
-  const ps = useMemo(() => panelSql(ds, sc, sc.dates, v.ex), [ds, sc, v.ex]);
+  const ps = useMemo(() => panelSql(ds, sc, sc.dates, cond), [ds, sc, cond]);
   const A = useSql([ps.kidsH, ps.kidsD, ps.tot], ([a, b, t]) => shapePanel(ds, sc, a as unknown as Row[], b as unknown as Row[], (t[0] || {}) as Record<string, number>));
-  const P = useSql(n[0] >= 0 ? [nodeHoursSql(ds, parentOf(ds, n), sc, v.ex)] : null, ([r]) => sumArrays(byKid(ds, r as unknown as Row[], 'h'), ds.hours.length));
-  const M = useSql(sc.dates.length > 1 || sc.hours.length > 1 ? [matrixSql(ds, n, sc, v.ex)] : null, ([r]) => r.map((x) => ({ d: Number(x.d), h: Number(x.x), a: Number(x.a) })));
-  const R = useSql(n[0] < 2 ? [itemRankSql(ds, n, sc, v.ex)] : null, ([r]) => r.map((x) => ({ k: Number(x.k), v: Number(x.v), n: Number(x.n) })));
+  const P = useSql(n[0] >= 0 ? [nodeHoursSql(ds, parentOf(ds, n), sc, cond)] : null, ([r]) => sumArrays(byKid(ds, r as unknown as Row[], 'h'), ds.hours.length));
+  const M = useSql(sc.dates.length > 1 || sc.hours.length > 1 ? [matrixSql(ds, n, sc, cond)] : null, ([r]) => r.map((x) => ({ d: Number(x.d), h: Number(x.x), a: Number(x.a) })));
+  const R = useSql(n[0] < 2 ? [itemRankSql(ds, n, sc, cond)] : null, ([r]) => r.map((x) => ({ k: Number(x.k), v: Number(x.v), n: Number(x.n) })));
   const T = useSql(n[0] === 3 && sc.store < 0 ? [itemTopStoreSql(n[1], pdates)] : null, ([r]) => (r[0] ? Number(r[0].store) : 0));
   const st = n[0] === 3 ? (sc.store >= 0 ? sc.store : T.data) : null;
   const tds = useMemo(() => (n[0] === 3 && pdates.length ? trendDates(pdates, pdates[pdates.length - 1], ds.dates.length) : []), [n, pdates, ds]);

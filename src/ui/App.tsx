@@ -1,5 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { resetView, useApp } from '../state/store';
+import { resetView, useApp, LV } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, periodDates } from '../lib/period';
@@ -21,6 +21,8 @@ import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
 import { Band } from './Band';
 import { Search } from './Search';
+import { CondSheet } from './CondSheet';
+import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
@@ -110,6 +112,7 @@ function Main({ onImport }: { onImport: () => void }) {
   };
   const [menu, setMenu] = useState(false);
   const [srch, setSrch] = useState(false);
+  const [cond, setCond] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
@@ -120,7 +123,7 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : '前週'}比` : ''}</p></div>
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : '前週'}比` : ''}</p></div>
         {tot && <div className="kpi" tabIndex={0} role="group" aria-label="今の表の合計">
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={tot[1]} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={tot[0]} base={base?.tot[0]} />}</span>
@@ -133,7 +136,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <div className="crumb">{crumb.map((c, j) => (
           <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
         ))}</div>
-        <button className="lvb" onClick={() => set({ flat: v.flat == null && v.path.length < 3 ? 3 : null })}>{v.flat != null ? '階層表示' : '商品一覧'}</button>
+        <button className={'lvb' + (selCount(v.sel) ? ' on' : '')} onClick={() => setCond(true)} aria-label={`条件（行：${LV[data?.level ?? 0]}${selCount(v.sel) ? '・絞り込み中' : ''}）`}>条件<small>行：{LV[data?.level ?? 0]}</small></button>
         <button className="ib srb" aria-label="商品などを探す" onClick={() => setSrch(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
         </button>
@@ -162,6 +165,13 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => changeView('比較をやめました', () => set({ cmp: 'off' }))}>比較をやめる</button>
         </div>
       )}
+      {selCount(v.sel) > 0 && (
+        <div className="exb selb">
+          <span>絞り込み中：{v.sel.map((ids, l) => ids.length ? <b key={l}>{LV[l]} {ids.length === 1 ? ds.levels[l][ids[0]][0] : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`}　</b> : null)}</span>
+          <button onClick={() => setCond(true)}>変える</button>
+          <button onClick={() => changeView('絞り込みを外しました', () => set({ sel: NOSEL }))}>外す</button>
+        </div>
+      )}
       {data && abcActive(v, data.level) && (
         <div className="exb abcb">
           <span>絞り込み中：<b>ABCの{v.abc}だけ</b>（表の行。合計・帯はすべての商品）</span>
@@ -184,6 +194,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
       </nav>
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
+      {cond && <CondSheet onClose={() => setCond(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
       {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       {top?.k === 'cell' && data && (

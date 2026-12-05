@@ -22,6 +22,7 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
   for (let l = 0; l < v.path.length; l++) { const j = node(l, v.path[l]); if (j == null) break; path.push(j); }
   out.path = path;
   out.ex = v.ex.map((e) => { const [l, id] = exNode(e); const j = node(l, id); return j == null ? null : exKey(l, j); }).filter((x): x is string => !!x);
+  out.sel = [0, 1, 2, 3].map((l) => (v.sel?.[l] ?? []).map((id) => node(l, id)).filter((x): x is number => x != null));
   if (v.store >= 0) { const j = to.stores.indexOf(from.stores[v.store]); out.store = j; }
   if (v.period.startsWith('d:')) { const j = day(Number(v.period.slice(2))); out.period = j == null ? 'all' : `d:${j}`; }
   if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
@@ -44,5 +45,6 @@ export function sanitizeView(ds: Dataset, v: View): Partial<View> {
   let ok = true;
   v.path.forEach((id, l) => { if (!ds.levels[l]?.[id] || (l > 0 && ds.levels[l][id][1] !== v.path[l - 1])) ok = false; });
   if (!ok) out.path = [];
+  if ((v.sel ?? []).some((ids, l) => ids.some((id) => !ds.levels[l]?.[id]))) out.sel = [0, 1, 2, 3].map((l) => (v.sel?.[l] ?? []).filter((id) => !!ds.levels[l]?.[id]));
   return out;
 }
