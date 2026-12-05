@@ -7,7 +7,7 @@ import { useApp } from '../state/store';
 import { hn } from '../lib/period';
 import { inList, LCOL } from '../lib/sql';
 import { LV } from '../state/store';
-import { searchNodes, levelAmounts } from '../lib/search';
+import { levelAmounts, norm } from '../lib/search';
 import { money } from '../lib/fmt';
 import { Shell } from './Shell';
 import { tapRow } from './a11y';
@@ -111,62 +111,81 @@ export function LastSale({ st, d, pd, it, mode, onMode, onPick, onItem, onDay, o
 }
 
 /**
- * 商品を選ぶ：部門 → ライン → クラス → 商品とたどる（ドリルダウン）。並びは、その店・日の金額の多い順（売上の無いものは後ろに「—」）。
- * 言葉を入れると、全部の商品から名前・コードで探す。はじめは、今の商品のクラスを開く
+ * 商品を選ぶ：条件シートと同じ形。部門・ライン・クラス・商品の段を、それぞれ1つずつ選ぶ。
+ * 上の段を選ぶと下の段の候補はその中だけ。下の段だけ選べば、上の段は自動で決まる。
+ * 候補の並びは、その店・日の金額の多い順（売上の無いものは後ろに「—」）
  */
 function ItemPicker({ st, d, it, onClose, onPick }: { st: number; d: number; it: number | null; onClose: () => void; onPick: (id: number) => void }) {
   const ds = useApp((s) => s.ds)!;
-  const unit = useApp((s) => s.v.unit);
-  const [path, setPath] = useState<number[]>(() => {
-    if (it == null) return [];
-    const c = ds.levels[3][it][1], l = ds.levels[2][c][1], p = ds.levels[1][l][1];
-    return [p, l, c];
-  });
-  const [q, setQ] = useState('');
-  const lv = path.length; // 0=部門の一覧 … 3=商品の一覧
-  const par = lv ? `AND ${LCOL[lv - 1]} = ${path[lv - 1] | 0}` : '';
-  const amt = useSql([`SELECT ${LCOL[lv]} AS k, sum(a)::DOUBLE AS a, sum(q)::DOUBLE AS q FROM facts WHERE store = ${st | 0} AND d = ${d | 0} ${par} GROUP BY 1`],
-    ([r]) => new Map(r.map((x) => [Number(x.k), [Number(x.a), Number(x.q)] as [number, number]])), [lv, path]);
-  const kids = useMemo(() => {
-    const out: number[] = [];
-    ds.levels[lv].forEach(([, p], i) => { if (!lv || p === path[lv - 1]) out.push(i); });
-    const m = amt.data;
-    return out.sort((a, b) => (m?.get(b)?.[0] ?? -1) - (m?.get(a)?.[0] ?? -1) || ds.levels[lv][a][0].localeCompare(ds.levels[lv][b][0], 'ja'));
-  }, [ds, lv, path, amt.data]);
-  const amts = useMemo(() => levelAmounts(ds), [ds]);
-  const hits = useMemo(() => (q.trim() ? searchNodes(ds.levels, q, 60, amts, 3) : null), [ds, q, amts]);
-  const crumb = [{ n: '全部門', k: 0 }, ...path.map((id, l) => ({ n: ds.levels[l][id][0], k: l + 1 }))];
+  const chainOf = (l: number, id: number) => { const c: (number | null)[] = [null, null, null, null]; let x = id; for (let k = l; k >= 0; k--) { c[k] = x; x = ds.levels[k][x][1]; } return c; };
+  const [ch, setCh] = useState<(number | null)[]>(() => (it != null ? chainOf(3, it) : [null, null, null, null]));
+  const [pick, setPick] = useState<number | null>(null);
+  const choose = (l: number, id: number) => {
+    const up = chainOf(l, id);
+    // 下の段は、選んだものの中にあるときだけ残す
+    const next = [...up];
+    for (let k = l + 1; k < 4; k++) { const v = ch[k]; next[k] = v != null && chainOf(k, v)[l] === id ? v : null; }
+    setCh(next); setPick(null);
+  };
+  if (pick != null) return <LevelPick st={st} d={d} l={pick} ch={ch} onBack={() => setPick(null)} onClose={onClose} onChoose={(id) => choose(pick, id)} />;
+  const item = ch[3];
   return (
-    <Shell titleId="ipk" title={<h2 id="ipk">商品を選ぶ</h2>} sub={`${ds.stores[st]}店・${ds.dates[d].label}の金額の多い順。商品まで下りて選ぶ`} onClose={onClose}
-      onBack={lv && !hits ? () => setPath(path.slice(0, -1)) : undefined}>
-      <div className="srq">
-        <input type="text" placeholder="名前かコードで探す（全部の商品から）" aria-label="商品を名前かコードで探す" value={q} onChange={(e) => setQ(e.target.value)} />
-        {q && <button className="ib" aria-label="言葉を消す" onClick={() => setQ('')}>×</button>}
-      </div>
-      {hits ? <>
-        <p className="mut srn" aria-live="polite">{hits.hits.length ? `${hits.hits.length + hits.more}件` : '見つかりませんでした'}</p>
-        <ul className="srl">{hits.hits.map((h) => (
-          <li key={h.id}><button onClick={() => onPick(h.id)} aria-current={h.id === it || undefined}>
-            <span className="srlv">商品</span><b>{h.name}</b><em>{money(h.amt, unit)}</em>{h.up && <small>{h.up}</small>}
-          </button></li>))}
-        </ul>
-      </> : <>
-        <nav className="crumb ipcr" aria-label="たどった階層">{crumb.map((c, i) => <span key={c.k}>{i > 0 && <i aria-hidden="true">›</i>}
-          <button aria-current={c.k === lv || undefined} onClick={() => setPath(path.slice(0, c.k))}>{c.n}</button></span>)}</nav>
-        <p className="mut srn">{LV[lv]}（{kids.length}）{lv < 3 ? '　タップで中へ' : '　タップで選ぶ'}</p>
-        <SqlNote q={amt} what="金額の集計" />
-        <ul className="srl ipl">{kids.map((id) => {
-          const a = amt.data?.get(id);
-          return (
-            <li key={id}><button aria-current={lv === 3 && id === it || undefined} onClick={() => (lv < 3 ? setPath([...path, id]) : onPick(id))}
-              aria-label={`${ds.levels[lv][id][0]}${a ? `、この日 ${money(a[0], unit)}` : '、この日の販売なし'}${lv < 3 ? '、中へ' : '、選ぶ'}`}>
-              <b>{ds.levels[lv][id][0]}</b><em>{a ? money(a[0], unit) : '—'}</em>
-              <small>{a ? `${a[1].toLocaleString()}点` : 'この日の販売なし'}{lv < 3 ? '' : `・${ds.levels[3][id][2]}`}</small>
-              {lv < 3 && <i className="ipgo" aria-hidden="true">›</i>}
-            </button></li>
-          );
-        })}</ul>
-      </>}
+    <Shell titleId="ipk" title={<h2 id="ipk">商品を選ぶ</h2>} sub="段ごとに1つずつ選ぶ。下の段だけ選んでもよい" onClose={onClose}
+      foot={<div className="csf"><span><b>{item != null ? ds.levels[3][item][0] : '商品を選んでください'}</b>{ds.stores[st]}店・{ds.dates[d].label}</span>
+        <button className="link" onClick={() => setCh([null, null, null, null])}>すべてに戻す</button>
+        <button className="ok" disabled={item == null} onClick={() => item != null && onPick(item)}>この商品で見る</button></div>}>
+      <ul className="cndl" role="list">
+        {[0, 1, 2, 3].map((l) => (
+          <li key={l} className={l === 3 ? 'on' : ''}>
+            <span className="cndn">{LV[l]}</span>
+            <button className="cndv" onClick={() => setPick(l)} aria-label={`${LV[l]}を選ぶ（いま：${ch[l] != null ? ds.levels[l][ch[l]!][0] : 'すべて'}）`}>
+              <span>{ch[l] != null ? ds.levels[l][ch[l]!][0] : l === 3 ? '選んでください' : 'すべて'}</span><i aria-hidden="true">›</i>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="mut cndh">上の段を選ぶと、下の段の候補はその中だけになります。商品の段だけ開いて、名前やコードで探すこともできます。</p>
+    </Shell>
+  );
+}
+
+/** 1つの段の候補から1つ選ぶ（その店・日の金額の多い順。名前・コードで絞れる） */
+function LevelPick({ st, d, l, ch, onBack, onClose, onChoose }: { st: number; d: number; l: number; ch: (number | null)[]; onBack: () => void; onClose: () => void; onChoose: (id: number) => void }) {
+  const ds = useApp((s) => s.ds)!;
+  const unit = useApp((s) => s.v.unit);
+  // いちばん近い、選んである上の段で絞る
+  let up = -1; for (let k = l - 1; k >= 0; k--) if (ch[k] != null) { up = k; break; }
+  const par = up >= 0 ? `AND ${LCOL[up]} = ${ch[up]! | 0}` : '';
+  const amt = useSql([`SELECT ${LCOL[l]} AS k, sum(a)::DOUBLE AS a, sum(q)::DOUBLE AS q FROM facts WHERE store = ${st | 0} AND d = ${d | 0} ${par} GROUP BY 1`],
+    ([r]) => new Map(r.map((x) => [Number(x.k), [Number(x.a), Number(x.q)] as [number, number]])), [l, up, ch[up]]);
+  const [q, setQ] = useState('');
+  const all = useMemo(() => {
+    const anc = (id: number) => { let x = id; for (let k = l; k > up; k--) x = ds.levels[k][x][1]; return x; };
+    const out = ds.levels[l].map((_, i) => i).filter((i) => up < 0 || anc(i) === ch[up]);
+    const m = amt.data;
+    return out.sort((a, b) => (m?.get(b)?.[0] ?? -1) - (m?.get(a)?.[0] ?? -1) || ds.levels[l][a][0].localeCompare(ds.levels[l][b][0], 'ja'));
+  }, [ds, l, up, ch, amt.data]);
+  const ws = q.split(/[\s　]+/).map(norm).filter(Boolean);
+  const shown = ws.length ? all.filter((i) => { const n = norm(ds.levels[l][i][0]), c = ds.levels[l][i][2]; return ws.every((w) => n.includes(w) || c.startsWith(w)); }) : all;
+  const MAXN = 200;
+  return (
+    <Shell titleId="lvp" title={<h2 id="lvp">{LV[l]}を選ぶ</h2>} sub={`${up >= 0 ? `${ds.levels[up][ch[up]!][0]}の中の` : ''}${all.length}件・${ds.stores[st]}店・${ds.dates[d].label}の金額の多い順`} onClose={onClose} onBack={onBack}>
+      {all.length > 12 && <div className="srq"><input type="text" placeholder="名前かコードで絞る" aria-label={`${LV[l]}を名前かコードで絞る`} value={q} onChange={(e) => setQ(e.target.value)} />
+        {q && <button className="ib" aria-label="言葉を消す" onClick={() => setQ('')}>×</button>}</div>}
+      <SqlNote q={amt} what="金額の集計" />
+      <ul className="srl ipl">{shown.slice(0, MAXN).map((id) => {
+        const a = amt.data?.get(id);
+        const p = l > 0 && up < l - 1 ? ds.levels[l - 1][ds.levels[l][id][1]][0] : '';
+        return (
+          <li key={id}><button aria-current={ch[l] === id || undefined} onClick={() => onChoose(id)}
+            aria-label={`${ds.levels[l][id][0]}${a ? `、この日 ${money(a[0], unit)}` : '、この日の販売なし'}`}>
+            <b>{ds.levels[l][id][0]}</b><em>{a ? money(a[0], unit) : '—'}</em>
+            <small>{a ? `${a[1].toLocaleString()}点` : 'この日の販売なし'}{p ? `・${p}` : ''}{l === 3 ? `・${ds.levels[3][id][2]}` : ''}</small>
+          </button></li>
+        );
+      })}</ul>
+      {shown.length > MAXN && <p className="mut srn">ほか{shown.length - MAXN}件。言葉で絞ってください</p>}
+      {!shown.length && <p className="mut srn">当てはまるものがありません</p>}
     </Shell>
   );
 }
