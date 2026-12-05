@@ -29,7 +29,7 @@ import { Delta } from './Delta';
 import { CMP_LABEL } from '../lib/compare';
 
 /** 重なり画面（積み重ねて、閉じると元へ戻る）。離れたときの状態も持つ */
-type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope };
+type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope; mode?: 'day' | 'wd' };
 
 export function App() {
   const ds = useApp((s) => s.ds);
@@ -169,7 +169,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => changeView('すべて集計に戻しました', () => set({ ex: [] }))}>すべて戻す</button>
         </div>
       )}
-      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} base={bq.off ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} base={bq.off ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
         <button onClick={() => setCal('d')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
@@ -192,7 +192,7 @@ function Main({ onImport }: { onImport: () => void }) {
           onOpenCell={(sc) => push({ k: 'cell', sc })} />
       )}
       {top?.k === 'mx' && (
-        <Matrix key={ovs.length} sc={top.sc} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
+        <Matrix key={ovs.length} sc={top.sc} mode0={top.mode} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
       )}
       {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
       <div className="dock" aria-live="polite"><Hint /><Toast /></div>

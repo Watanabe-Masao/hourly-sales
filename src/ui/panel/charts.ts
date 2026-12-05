@@ -27,6 +27,8 @@ export function barLineOption(o: {
   rateCells: Cell[];
   fmt: (x: number) => string;
   height?: number;
+  /** 左の目盛り（縦軸の値）。単位は unit に書く */
+  axis?: { fmt: (x: number) => string; unit: string };
 }) {
   const n = o.labels.length;
   const allSel = o.sel.size === 0 || o.sel.size >= n;
@@ -70,7 +72,7 @@ export function barLineOption(o: {
   }
   return {
     animation: false,
-    grid: { left: 6, right: 36, top: 22, bottom: 22 },
+    grid: { left: o.axis ? 44 : 6, right: 36, top: 22, bottom: 22 },
     tooltip: {
       trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true,
       formatter: (ps: { dataIndex: number }[]) => {
@@ -86,7 +88,9 @@ export function barLineOption(o: {
       axisTick: { show: false }, axisLine: { lineStyle: { color: C.line } },
       axisLabel: { color: C.axis, fontSize: 10, interval: 0, formatter: (_: string, i: number) => (o.tickLabel ? o.tickLabel(i) : i % 2 ? '' : o.labels[i]) },
     },
-    yAxis: [{ type: 'value', axisLabel: { show: false }, splitLine: { lineStyle: { color: C.grid } } }, y2],
+    yAxis: [o.axis
+      ? { type: 'value', name: o.axis.unit, nameTextStyle: { color: C.axis, fontSize: 10, align: 'left', padding: [0, 0, 0, -30] }, axisLabel: { color: C.axis, fontSize: 10, formatter: o.axis.fmt }, splitLine: { lineStyle: { color: C.grid } } }
+      : { type: 'value', axisLabel: { show: false }, splitLine: { lineStyle: { color: C.grid } } }, y2],
     series: [...bars, line],
   };
 }

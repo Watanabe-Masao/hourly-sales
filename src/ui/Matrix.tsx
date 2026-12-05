@@ -1,5 +1,5 @@
 // 日×時間帯の表（縦：日付、横：時間帯、マス：上段 金額／下段 数量）。マスをタップでグラフと内訳、長押しでプレビュー
-import { useId, useMemo, useRef } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { addTo, zero, type Cell } from '../lib/agg';
@@ -11,8 +11,8 @@ import { useLongPress } from './useLongPress';
 import { tapRow } from './a11y';
 import { useHintOnce } from './hint';
 
-export function Matrix({ sc, onClose, onCell, onPeek }: {
-  sc: Scope; onClose: () => void; onCell: (sc: Scope) => void; onPeek: (sc: Scope) => void;
+export function Matrix({ sc, mode0, onClose, onCell, onPeek }: {
+  sc: Scope; mode0?: 'day' | 'wd'; onClose: () => void; onCell: (sc: Scope) => void; onPeek: (sc: Scope) => void;
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
@@ -33,19 +33,24 @@ export function Matrix({ sc, onClose, onCell, onPeek }: {
   const max = useMemo(() => { let m = 0; q.data?.cells.forEach((c) => { if (c[1] > m) m = c[1]; }); return m; }, [q.data]);
   const money = (x: number) => (v.unit === 'k' ? (Math.abs(x) >= 100000 ? fmtInt(x / 1000) : (x / 1000).toFixed(1)) : fmtInt(x));
   const box = useRef<HTMLDivElement>(null);
+  // 行のまとめ方：日付ごと／曜日ごと（その曜日の営業日の1日平均）
+  const [mode, setMode] = useState<'day' | 'wd'>(mode0 ?? 'day');
   const lp = useLongPress(box, 'td[data-c]', (td) => {
-    const d = td.dataset.d != null ? Number(td.dataset.d) : null, h = td.dataset.h != null ? Number(td.dataset.h) : null;
-    onPeek({ ...sc, dates: d != null ? [d] : sc.dates, hours: h != null ? [h] : sc.hours });
+    const dl = td.dataset.ds ? td.dataset.ds.split(',').map(Number) : null, h = td.dataset.h != null ? Number(td.dataset.h) : null;
+    onPeek({ ...sc, dates: dl ?? sc.dates, hours: h != null ? [h] : sc.hours });
   });
-  const tap = (d: number | null, h: number | null) => { if (lp.fired()) return; onCell({ ...sc, dates: d != null ? [d] : sc.dates, hours: h != null ? [h] : sc.hours }); };
+  const tap = (dl: number[] | null, h: number | null) => { if (lp.fired()) return; onCell({ ...sc, dates: dl ?? sc.dates, hours: h != null ? [h] : sc.hours }); };
 
-  const td = (c: Cell | undefined, heat: boolean, d: number | null, h: number | null, cls = '') => {
-    if (!c) return <td key={`${d}|${h}`} className={cls} />;
-    const x = heat && max > 0 && c[1] > 0 ? c[1] / max : 0;
+  /** dl：このマスの日（null は期間すべて）。n：1日平均にするときの日数 */
+  const td = (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls = '', n = 1, mx = max) => {
+    const key = `${dl?.join(',') ?? 'all'}|${h}`;
+    if (!c) return <td key={key} className={cls} />;
+    const cc: Cell = [c[0] / n, c[1] / n, c[2] / n, c[3] / n];
+    const x = heat && mx > 0 && cc[1] > 0 ? cc[1] / mx : 0;
     return (
-      <td key={`${d}|${h}`} className={cls} data-c="1" data-d={d ?? undefined} data-h={h ?? undefined} {...tapRow(() => tap(d, h))}
+      <td key={key} className={cls} data-c="1" data-ds={dl?.join(',')} data-h={h ?? undefined} {...tapRow(() => tap(dl, h))}
         style={x ? { background: `color-mix(in srgb, var(--co) ${Math.round(x * 60)}%, transparent)`, color: x > 0.6 ? '#fff' : undefined } : undefined}>
-        {money(c[1])}<small>{fmtInt(c[0])}点</small>
+        {money(cc[1])}<small>{fmtInt(cc[0])}点</small>
       </td>
     );
   };
@@ -53,6 +58,10 @@ export function Matrix({ sc, onClose, onCell, onPeek }: {
   const sub = [trail, `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.dates)}・${hLabel(sc.hours, ds.hours)}`].filter(Boolean).join('｜');
   return (
     <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, n)}</b>} sub={sub} onClose={onClose} busy={q.loading}>
+      <div className="seg mxm" role="group" aria-label="行のまとめ方">
+        <button aria-pressed={mode === 'day'} onClick={() => setMode('day')}>日付ごと</button>
+        <button aria-pressed={mode === 'wd'} onClick={() => setMode('wd')}>曜日ごと（1日平均）</button>
+      </div>
       <div className="mxu">
         <span>上段：金額（{v.unit === 'k' ? '千円' : '円'}）／下段：数量　マスをタップでグラフ、長押しでプレビュー</span>
         <span className="seg">{(['k', 'y'] as const).map((u) => <button key={u} aria-pressed={v.unit === u} onClick={() => set({ unit: u })}>{u === 'k' ? '千円' : '円'}</button>)}</span>
@@ -61,16 +70,44 @@ export function Matrix({ sc, onClose, onCell, onPeek }: {
       <div className="mx" ref={box}>
       {q.data && (!hs.length ? <p className="son">この条件では売上がありません</p> : (
           <table>
-            <thead><tr><th>日付</th><th>合計</th>{hs.map((h) => <th key={h}>{h}時</th>)}</tr></thead>
+            <thead><tr><th>{mode === 'wd' ? '曜日' : '日付'}</th><th>{mode === 'wd' ? '1日平均' : '合計'}</th>{hs.map((h) => <th key={h}>{h >= 24 ? `翌${h - 24}時` : `${h}時`}</th>)}</tr></thead>
+            {mode === 'day' ? (
             <tbody>
               <tr className="mt"><th>計</th>{td(q.data.all, false, null, null, 't')}{hs.map((h) => td(q.data!.colT.get(h), false, null, h))}</tr>
               {sc.dates.map((d) => (q.data!.open && !q.data!.open.has(d)
                 ? <tr key={d}><th>{ds.dates[d].label}</th><td className="off" colSpan={hs.length + 1}>休</td></tr>
-                : <tr key={d}><th>{ds.dates[d].label}</th>{td(q.data!.rowT.get(d), false, d, null, 't')}{hs.map((h) => td(q.data!.cells.get(d + '|' + h), true, d, h))}</tr>))}
+                : <tr key={d}><th>{ds.dates[d].label}</th>{td(q.data!.rowT.get(d), false, [d], null, 't')}{hs.map((h) => td(q.data!.cells.get(d + '|' + h), true, [d], h))}</tr>))}
             </tbody>
+            ) : <WdBody ds={ds} dates={sc.dates} data={q.data} hs={hs} td={td} />}
           </table>
       ))}
       </div>
     </Shell>
+  );
+}
+
+const WDN = ['日', '月', '火', '水', '木', '金', '土'];
+/** 曜日ごと（月〜日）：その曜日の、売上のあった日の1日平均。マスをタップでその曜日の日をまとめたグラフ */
+function WdBody({ ds, dates, data, hs, td }: {
+  ds: { dates: { ymd: string }[] }; dates: number[];
+  data: { cells: Map<string, Cell>; rowT: Map<number, Cell> }; hs: number[];
+  td: (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls?: string, n?: number, mx?: number) => ReactNode;
+}) {
+  const rows = [1, 2, 3, 4, 5, 6, 0].map((w) => {
+    const dl = dates.filter((d) => new Date(ds.dates[d].ymd + 'T00:00:00').getDay() === w && data.rowT.has(d));
+    const sum = (h: number | null) => { const t = zero(); dl.forEach((d) => { const c = h == null ? data.rowT.get(d) : data.cells.get(d + '|' + h); if (c) addTo(t, c); }); return t; };
+    return { w, dl, tot: sum(null), byH: new Map(hs.map((h) => [h, sum(h)])) };
+  }).filter((r) => r.dl.length);
+  const mx = Math.max(1, ...rows.flatMap((r) => hs.map((h) => r.byH.get(h)![1] / r.dl.length)));
+  return (
+    <tbody>
+      {rows.map((r) => (
+        <tr key={r.w}>
+          <th className={r.w === 0 ? 'su' : r.w === 6 ? 'sa' : ''}>{WDN[r.w]}曜<small>{r.dl.length}日</small></th>
+          {td(r.tot, false, r.dl, null, 't', r.dl.length)}
+          {hs.map((h) => td(r.byH.get(h), true, r.dl, h, '', r.dl.length, mx))}
+        </tr>
+      ))}
+    </tbody>
   );
 }

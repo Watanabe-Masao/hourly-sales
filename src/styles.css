@@ -519,3 +519,7 @@ button { font: inherit; color: inherit; }
 .sobar { display: inline-block; width: 40px; height: 6px; margin-right: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
 .sobar i { display: block; height: 100%; background: #ef5d6b; }
 .sost2 thead th:first-child { text-align: left; }
+.mxm { margin: 0 0 8px; }
+.mx tbody th small { display: block; font-size: 10px; font-weight: 500; color: var(--mut); }
+.mx tbody th.su { color: var(--sun); }
+.mx tbody th.sa { color: var(--sat); }

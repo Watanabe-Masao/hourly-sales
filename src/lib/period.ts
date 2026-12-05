@@ -44,10 +44,15 @@ export const endTime = (h: number) => (h >= 24 ? `翌${h - 23}時` : `${h + 1}�
 export const hourLabel = (h1: number | null, h2: number | null) =>
   h1 == null || h2 == null ? '終日' : h1 === h2 ? hn(h1) : `${h1}〜${endTime(h2)}`;
 
-/** 日の範囲の表示 */
-export function dText(ds: { dates: { label: string }[] }, d: number[]) {
+/** 日の範囲の表示。とびとびの日（曜日だけ集めたときなど）は、そうと分かるように書く */
+export function dText(ds: { dates: { label: string; ymd?: string }[] }, d: number[]) {
   if (!d.length) return '—';
-  return d.length === 1 ? ds.dates[d[0]].label : `${ds.dates[d[0]].label}〜${ds.dates[d[d.length - 1]].label}`;
+  if (d.length === 1) return ds.dates[d[0]].label;
+  const a = ds.dates[d[0]].label, b = ds.dates[d[d.length - 1]].label;
+  if (d[d.length - 1] - d[0] + 1 === d.length) return `${a}〜${b}`;
+  const ws = new Set(d.map((i) => { const y = ds.dates[i].ymd; return y ? new Date(y + 'T00:00:00').getDay() : -1; }));
+  const one = ws.size === 1 ? [...ws][0] : -1;
+  return one >= 0 ? `${a.replace(/\(.\)/, '')}〜${b.replace(/\(.\)/, '')}の${'日月火水木金土'[one]}曜${d.length}日` : `${a}〜${b}のうち${d.length}日`;
 }
 /** 時台の並びの表示（全部なら終日） */
 export function hLabel(hs: number[], all: number[]) {
