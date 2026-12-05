@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Dataset } from '../../data/importer';
 import { useSql } from '../../data/useSql';
 import { LV } from '../../state/store';
+import { hn } from '../../lib/period';
 import { type Cell } from '../../lib/agg';
 import { byKid, nodeHoursSql, reach, sumArrays, nodeName, type Node, type PanelData, type Row, type Scope } from '../../lib/scope';
 import { EChart } from '../EChart';
@@ -46,7 +47,7 @@ export function KidsTime({ ds, data, ids, color, hl, setHl, mi, ox, line, setLin
             return (
               <tr key={id} className={hl === id ? 'on' : ''} {...tapRow(() => tap(id))}>
                 <th><i style={{ background: color(id) }} />{nm(id)}</th>
-                <td>{r5 != null ? hs[r5] + '時台' : '—'}</td><td>{r8 != null ? hs[r8] + '時台' : '—'}</td><td>{pk >= 0 ? hs[pk] + '時台' : '—'}</td>
+                <td>{r5 != null ? hn(hs[r5]) : '—'}</td><td>{r8 != null ? hn(hs[r8]) : '—'}</td><td>{pk >= 0 ? hn(hs[pk]) : '—'}</td>
               </tr>
             );
           })}
@@ -132,7 +133,7 @@ function Detail({ ds, dp, setDp, color, mi, ox, line, setLine, sc, ex, fmt, onCl
                 <button key={k} disabled={!deeper} onClick={() => deeper && setDp([...dp, [cur[0] + 1, k]])}>
                   <span className="tkn">{ds.levels[cur[0] + 1][k][0]}</span>
                   <span className="tkb">{vs.map((x, i) => <i key={i} style={{ height: `${Math.max(x ? 8 : 0, (x / m) * 100)}%`, opacity: ox(i) ? 0.3 : 1, background: color }} />)}</span>
-                  <span className="tkv">{((v / KT) * 100).toFixed(v / KT < 0.1 ? 1 : 0)}%<small>{ds.hours[pk]}時台</small></span>
+                  <span className="tkv">{((v / KT) * 100).toFixed(v / KT < 0.1 ? 1 : 0)}%<small>{hn(ds.hours[pk])}</small></span>
                   <em>{deeper ? '›' : ''}</em>
                 </button>
               );

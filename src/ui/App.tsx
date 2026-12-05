@@ -5,7 +5,7 @@ import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, periodDates } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
-import { money, fmtInt, rateTxt, metricLabel } from '../lib/fmt';
+import { money, fmtInt, rateTxt, metricLabel, DISC_DEF } from '../lib/fmt';
 import { ImportScreen } from './ImportScreen';
 import { SalesTable, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
@@ -122,7 +122,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={tot[1]} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={tot[0]} base={base?.tot[0]} />}</span>
           <span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b>{!bq.off && <Delta cur={tot[0] ? tot[1] / tot[0] : null} base={base && base.tot[0] ? base.tot[1] / base.tot[0] : null} />}</span>
-          <span>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b>{!bq.off && <Delta cur={-tot[2]} base={base ? -base.tot[2] : null} />}</span>
+          <span title={DISC_DEF}>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b>{!bq.off && <Delta cur={-tot[2]} base={base ? -base.tot[2] : null} />}</span>
         </div>}
       </header>
       <nav className="nav">
@@ -141,7 +141,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <p className="mut">データ：{ds.dates[0]?.label}〜{ds.dates[ds.dates.length - 1]?.label}・{ds.stores.length}店・{ds.files.length}ファイル（{new Date(ds.importedAt).toLocaleString('ja-JP')} 読み込み）</p>
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
           <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
-          <button className="danger" onClick={async () => { if (confirm('この端末に保存したデータを消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
+          <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
       {data && <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(`${data.level}:${id}`)} onCell={openCell} />}

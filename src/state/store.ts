@@ -72,6 +72,7 @@ export const rowLevel = (v: View) => (v.flat != null && v.flat > v.path.length ?
 
 /** 表の条件を初めに戻す（保存したデータを消すとき。前のデータの番号を残さない） */
 export function resetView() {
-  try { localStorage.removeItem(LS); } catch { /* 無視 */ }
+  // この端末に残る、このアプリの設定（表の条件・ヒント・画面の明るさ）をすべて消す
+  try { Object.keys(localStorage).filter((k) => k.startsWith('hourly-sales.')).forEach((k) => localStorage.removeItem(k)); } catch { /* 無視 */ }
   useApp.setState({ v: initialView });
 }

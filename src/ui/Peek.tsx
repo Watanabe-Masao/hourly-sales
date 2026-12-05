@@ -10,7 +10,7 @@ import {
   type Node, type Row, type Scope,
 } from '../lib/scope';
 import { trendDates } from '../lib/stockout';
-import { dText, hLabel } from '../lib/period';
+import { dText, hLabel, hn } from '../lib/period';
 import { SoTrend, useItemTrend } from './Stockout';
 import { buzz } from './useSwipe';
 import { toast } from './toast';
@@ -101,8 +101,8 @@ export function Peek({ sc, label, pdates, onClose, act }: {
             <polyline points={cum(me).map((q, k) => `${x(k)},${y(q)}`).join(' ')} fill="none" stroke="#ff7a45" strokeWidth={2.5} strokeLinejoin="round" />
           </svg>
           <div className="pkg" style={{ marginTop: 6 }}>
-            <div><span>半分に届く</span><b>{r5 != null ? ds.hours[r5] + '時台' : '—'}</b></div>
-            <div><span>8割に届く</span><b>{r8 != null ? ds.hours[r8] + '時台' : '—'}</b></div>
+            <div><span>半分に届く</span><b>{r5 != null ? hn(ds.hours[r5]) : '—'}</b></div>
+            <div><span>8割に届く</span><b>{r8 != null ? hn(ds.hours[r8]) : '—'}</b></div>
             <div style={{ gridColumn: 'span 2' }}><span>{par ? pn + '全体と比べて' : '　'}</span><b>{dif == null ? '—' : dif === 0 ? '同じ' : dif < 0 ? `${-dif}時間早い` : `${dif}時間遅い`}</b></div>
           </div>
         </>

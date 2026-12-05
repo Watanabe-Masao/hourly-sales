@@ -1,5 +1,8 @@
 // 画面で選んだ ZIP / CSV を読み取り、店・日・階層・時間帯の表に組み立てる
 import { unzipSync } from 'fflate';
+
+/** 展開後の大きさの上限 */
+const MAX_FILE = 200e6, MAX_TOTAL = 600e6;
 import { parseSalesCsv, type Rec } from './csv';
 
 export type Dataset = {
@@ -34,7 +37,14 @@ export async function readFiles(files: File[], onProgress?: (msg: string) => voi
   for (const f of files) {
     const buf = new Uint8Array(await f.arrayBuffer());
     if (/\.zip$/i.test(f.name)) {
-      const ent = unzipSync(buf, { filter: (e) => /\.csv$/i.test(e.name) && !e.name.startsWith('__MACOSX') });
+      // 展開したあとの大きさに上限（極端に大きい ZIP でタブが落ちないように）
+      let total = 0;
+      const ent = unzipSync(buf, { filter: (e) => {
+        if (!/\.csv$/i.test(e.name) || e.name.startsWith('__MACOSX')) return false;
+        total += e.originalSize;
+        if (e.originalSize > MAX_FILE || total > MAX_TOTAL) throw new Error(`ZIP の中身が大きすぎます（1ファイル${MAX_FILE / 1e6}MB・合計${MAX_TOTAL / 1e6}MBまで）：${e.name}`);
+        return true;
+      } });
       const keys = Object.keys(ent).sort();
       for (const k of keys) {
         onProgress?.(`${k} を読み込み中…`);

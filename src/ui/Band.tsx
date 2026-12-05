@@ -6,7 +6,7 @@ import { useMemo, useRef } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
 import { discRate, effectiveEx, type TableData } from '../lib/agg';
-import { periodDates } from '../lib/period';
+import { periodDates, hn } from '../lib/period';
 import { exWhere, nodeWhere } from '../lib/scope';
 import { abcOf } from '../lib/abc';
 import { money } from '../lib/fmt';
@@ -135,7 +135,8 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
   // 目盛り：1・2・5 × 10 のべき
   const ticks: number[] = [];
   for (let p = Math.floor(lo); p <= Math.ceil(hi); p++) for (const m of [1, 2, 5]) { const t = m * 10 ** p; const l = Math.log10(t); if (l >= lo - 1e-9 && l <= hi + 1e-9) ticks.push(t); }
-  const yl = (t: number) => (t >= 1e6 ? t / 1e6 + '百万' : t >= 1e3 ? (t / 1e3).toLocaleString() + '千' : t.toLocaleString());
+  // 目盛りは表と同じ千円で
+  const yl = (t: number) => (t / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 });
   return (
     <>
       <svg className="tsv" viewBox={`0 0 ${W} ${Ht}`} role="group" aria-label="値引率と売上">
@@ -149,7 +150,7 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
         )).reverse()}
       </svg>
       <div className="cxleg">{deps.map((d) => <span key={d}><i style={{ background: dcol(d) }} />{ds.levels[0][d][0]}</span>)}</div>
-      <p className="cxn">右へ行くほど値引に頼って売れている。左上＝値引なしで売れる強い商品。縦は売上（対数の目盛り）。</p>
+      <p className="cxn">右へ行くほど値引に頼って売れている。左上＝値引なしで売れる強い商品。縦は売上（千円・対数の目盛り）。</p>
     </>
   );
 }
@@ -175,7 +176,7 @@ function StoreView({ data, top, val }: { data: TableData; top: { id: number; c: 
   let note: React.ReactNode = null;
   if (q.data && sh.length >= 2) {
     const d = hs.map((_, k) => sh[0][k] - sh[1][k]), a = d.indexOf(Math.max(...d)), b = d.indexOf(Math.min(...d));
-    note = <>{ds.stores[ks[0]]}店は<b>{hs[a]}時台</b>、{ds.stores[ks[1]]}店は<b>{hs[b]}時台</b>の割合が相手より高い</>;
+    note = <>{ds.stores[ks[0]]}店は<b>{hn(hs[a])}</b>、{ds.stores[ks[1]]}店は<b>{hn(hs[b])}</b>の割合が相手より高い</>;
   }
   return (
     <>

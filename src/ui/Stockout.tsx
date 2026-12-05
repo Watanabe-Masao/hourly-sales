@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
-import { periodDates } from '../lib/period';
+import { periodDates, hn, endTime } from '../lib/period';
 import { closeSql, hourIndex, itemHoursSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { Shell } from './Shell';
@@ -98,8 +98,8 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
 /** 長い名前は … で切る */
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-/** 閉店の表示：23時台まで売れていれば「24時」 */
-const closeLabel = (h: number) => `${h + 1}時`;
+/** 閉店の表示：その時台の終わり（23時台まで売れていれば「24時」、24時台＝翌0時台なら「翌1時」） */
+const closeLabel = endTime;
 
 function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [string, number, string][][] }; res: SoRow[]; C: number; it: number | null; onPick: (i: number) => void }) {
   const NH = ds.hours.length, W = 340, L0 = 118, R = 6, rowH = 44, T = 14;
@@ -159,7 +159,7 @@ export function SoTrend({ ds, name, store, pts }: { ds: { hours: number[]; dates
       <div className="sonav">
         <button className="ib" aria-label="前の日" disabled={pi === 0} onClick={() => setPi(pi == null ? pts.length - 1 : Math.max(0, pi - 1))}>‹</button>
       <p className="soinfo" aria-live="polite">{pick
-        ? <><b>{ds.dates[pick.d].label}</b>　{pick.l != null ? `最後に売れた ${ds.hours[pick.l]}時台` : '販売なし'}　／　閉店 {pick.c != null ? closeLabel(ds.hours[pick.c]) : '—'}{(pick.gap ?? 0) >= 2 && <em>　閉店の{pick.gap}時間前に止まった</em>}</>
+        ? <><b>{ds.dates[pick.d].label}</b>　{pick.l != null ? `最後に売れた ${hn(ds.hours[pick.l])}` : '販売なし'}　／　閉店 {pick.c != null ? closeLabel(ds.hours[pick.c]) : '—'}{(pick.gap ?? 0) >= 2 && <em>　閉店の{pick.gap}時間前に止まった</em>}</>
         : 'グラフをタップ（または ‹ ›）でその日の詳細'}</p>
         <button className="ib" aria-label="次の日" disabled={pi === pts.length - 1} onClick={() => setPi(pi == null ? 0 : Math.min(pts.length - 1, pi + 1))}>›</button>
       </div>
@@ -195,7 +195,7 @@ function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d:
   });
   return (
     <>
-      <p className="sohelp">閉店＝その日に店の全商品で最後に売れた時台の終わり（23時台に売れていれば24時）。いつもの閉店より早い日に「早」。マスをタップでその店・日の売り切れの疑いへ。</p>
+      <p className="sohelp">閉店＝その日に店の全商品で最後に売れた時台の終わり（23時台に売れていれば24時、深夜0時台なら翌1時）。いつもの閉店より早い日に「早」。マスをタップでその店・日の売り切れの疑いへ。</p>
       <SqlNote q={q} />
       {q.data && (
         <div className="mx clt">

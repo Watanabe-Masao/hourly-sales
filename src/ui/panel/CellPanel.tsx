@@ -9,14 +9,14 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useSql } from '../../data/useSql';
 import { useApp, LV } from '../../state/store';
 import { discRate, type Cell } from '../../lib/agg';
-import { money, fmtInt } from '../../lib/fmt';
+import { money, fmtInt, DISC_DEF } from '../../lib/fmt';
 import {
   ancestors, nodeName, panelSql, parentOf, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
   type Node, type PanelData, type Row, type Scope,
 } from '../../lib/scope';
 import { EChart, type PickPhase } from '../EChart';
 import { Shell } from '../Shell';
-import { dText, hLabel, hourLabel } from '../../lib/period';
+import { dText, hLabel, hourLabel, hn } from '../../lib/period';
 import { chainOf, CMPC, OTHER } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
@@ -188,7 +188,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   // ---- 読み出し（なぞっている・タップした棒があればその範囲）
   const cumTo = (vals: number[], end: number) => { const T = vals.reduce((a, b) => a + b, 0); let a = 0; vals.forEach((x, i) => { if (i <= end) a += x; }); return T ? ` ・累積${((a / T) * 100).toFixed(a / T < 0.1 ? 1 : 0)}%` : ''; };
   const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-  const hLab = (lo: number, hi: number) => (lo === hi ? `${ds.hours[lo]}時台` : hourLabel(ds.hours[lo], ds.hours[hi]));
+  const hLab = (lo: number, hi: number) => (lo === hi ? hn(ds.hours[lo]) : hourLabel(ds.hours[lo], ds.hours[hi]));
   const rdH = dragH
     ? { c: sumAt(serH, range(dragH[0], dragH[1])), t: hLab(dragH[0], dragH[1]) + cumTo(serH.map((x) => x[mi]), dragH[1]) }
     : { c: sumAt(serH, hIdx), t: hLabel(dsc.hours, ds.hours) + (hk ? '・' + hlName : '') };
@@ -320,7 +320,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
       {sc.node[0] === 3 && onStockout && (
         <div className="sobtn"><button onClick={() => onStockout(sc.node[1], sc.store >= 0 ? sc.store : null, sc.dates.length === 1 ? sc.dates[0] : null)}>最後に売れた時刻の日別推移（売り切れの疑い）</button></div>
       )}
-      <p className="hint">{line === 'disc' ? '黄色の線は値引率（右の目盛り）。' : 'オレンジの線は累積構成比（左から足して右端で100%）。'}棒をタップ → その数字を読む。横になぞる → パネル全体をその範囲に絞る。薄い棒は表の絞り込みの外</p>
+      <p className="hint">{DISC_DEF}<br />{line === 'disc' ? '黄色の線は値引率（右の目盛り）。' : 'オレンジの線は累積構成比（左から足して右端で100%）。'}棒をタップ → その数字を読む。横になぞる → パネル全体をその範囲に絞る。薄い棒は表の絞り込みの外</p>
     </Shell>
   );
 }
