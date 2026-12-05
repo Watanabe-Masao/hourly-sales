@@ -8,7 +8,7 @@ const md = (ymd: string) => ({ y: +ymd.slice(0, 4), m: +ymd.slice(5, 7), d: +ymd
 export function presets(ds: Dataset): Preset[] {
   const out: Preset[] = [{ key: 'all', label: '全期間' }];
   const has = (f: (x: ReturnType<typeof md>) => boolean) => ds.dates.some((d) => f(md(d.ymd)));
-  if (has((x) => x.m === 12 && x.d >= 24) && has((x) => x.m === 1 && x.d <= 7)) out.push({ key: 'ny', label: '年末年始' });
+  if (has((x) => x.m === 12 && x.d >= 24) && has((x) => x.m === 1 && x.d <= 7)) out.push({ key: 'ny', label: '年末年始（12/24〜1/7）' });
   const months = [...new Set(ds.dates.map((d) => d.ymd.slice(0, 7)))];
   months.forEach((m) => out.push({ key: `m:${m}`, label: `${+m.slice(5)}月` }));
   return out;
@@ -34,9 +34,15 @@ export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): stri
   return d.length === 1 ? ds.dates[d[0]].label : `${l(d[0])}〜${l(d[d.length - 1])}`;
 }
 
-/** 時間帯の表示。終わりは「その時台の終わり」（23時台まで→〜24時）。24時台は「24時台まで」とする */
+/**
+ * 時台の名前。CSV の「24:00」の列は深夜0時台（翌0〜1時）なので「翌0時台」とする
+ */
+export const hn = (h: number) => (h >= 24 ? `翌${h - 24}時台` : `${h}時台`);
+/** 時台の終わりの時刻（23時台→24時、24時台＝翌0時台→翌1時） */
+export const endTime = (h: number) => (h >= 24 ? `翌${h - 23}時` : `${h + 1}時`);
+/** 時間帯の表示。終わりは「その時台の終わり」（12時台〜16時台 → 12〜17時） */
 export const hourLabel = (h1: number | null, h2: number | null) =>
-  h1 == null || h2 == null ? '終日' : h1 === h2 ? `${h1}時台` : h2 >= 24 ? `${h1}〜24時台` : `${h1}〜${h2 + 1}時`;
+  h1 == null || h2 == null ? '終日' : h1 === h2 ? hn(h1) : `${h1}〜${endTime(h2)}`;
 
 /** 日の範囲の表示 */
 export function dText(ds: { dates: { label: string }[] }, d: number[]) {

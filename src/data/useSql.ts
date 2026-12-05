@@ -3,7 +3,7 @@
 // 決まり：持つのは問い合わせの生の結果だけ。組み立て（shape）は描くたびに useMemo で行う。
 // SQL が同じでも、組み立てに使う条件（deps）が変われば組み立て直す
 // （例：列が時間帯のとき、時間帯の範囲は SQL ではなく組み立てで効かせている）。
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { query } from './duck';
 
 type Rows = Record<string, unknown>[][];
@@ -28,6 +28,12 @@ export function useSql<T>(sqls: string[] | null, shape: (rows: Rows) => T, deps:
       .catch((e: unknown) => { if (alive) setSt((s) => ({ ...s, loading: false, error: e instanceof Error ? e.message : String(e) })); });
     return () => { alive = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const data = useMemo(() => (st.rows ? shapeRef.current(st.rows) : null), [st.rows, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { data, loading: st.loading, error: st.error, fresh: !!st.rows && st.key === key };
+  // 組み立ては「今の SQL の結果」に対してだけ行う。古い結果を今の条件で組み立て直すと食い違うので、
+  // 読み込み中は前に組み立てたものをそのまま出す。問い合わせないとき（sqls が null）は何も出さない
+  const fresh = !!sqls && !!st.rows && st.key === key;
+  const last = useRef<{ rows: Rows | null; deps: unknown[]; data: T | null }>({ rows: null, deps: [], data: null });
+  if (fresh && (last.current.rows !== st.rows || deps.length !== last.current.deps.length || deps.some((d, i) => !Object.is(d, last.current.deps[i])))) {
+    last.current = { rows: st.rows, deps, data: shapeRef.current(st.rows!) };
+  }
+  return { data: sqls ? last.current.data : null, loading: st.loading, error: st.error, fresh };
 }

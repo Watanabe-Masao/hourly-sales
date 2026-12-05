@@ -18,3 +18,6 @@ export function cellMain(c: Cell, v: View): string {
 export const rateTxt = (c: Cell) => { const r = discRate(c); return r == null ? '' : (r * 100).toFixed(1) + '%'; };
 export const unitLabel = (v: View) => (v.metric === 'q' ? '点' : v.metric === 'p' ? '円' : v.unit === 'k' ? '千円' : '円');
 export const metricLabel: Record<View['metric'], string> = { a: '金額', q: '数量', p: '単価', d: '値引' };
+
+/** 値引率の定義（画面に書き添える） */
+export const DISC_DEF = '値引率＝値引（税抜）÷（売上＋値引）。値引前の売価に対する割合（売変率と同じ考え方）。';

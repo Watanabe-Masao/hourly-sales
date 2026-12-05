@@ -30,6 +30,8 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
       try { await saveDataset(ds); } catch (e) { throw new Error(`端末に保存できませんでした（空き容量を確かめてください）：${e instanceof Error ? e.message : e}`); }
       await loadIntoDuck(ds);
       setDs(ds);
+      // ブラウザに、保存したデータを勝手に消さないよう頼む（Safari などは使わないと消すことがある）
+      navigator.storage?.persist?.().catch(() => undefined);
       onClose?.();
       if (add) {
         const old = new Set(prev!.dates.map((d) => d.ymd)), nd = ds.dates.filter((d) => !old.has(d.ymd));
@@ -58,8 +60,9 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
       )}
       <input ref={inp} type="file" accept=".zip,.csv" multiple hidden onChange={(e) => go([...(e.target.files || [])])} />
       <button className="big" disabled={busy} onClick={() => inp.current?.click()}>{busy ? '読み込み中…' : 'ファイルを選ぶ'}</button>
-      {msg && <p className="prog">{msg}</p>}
-      {err && <p className="err">{err}</p>}
+      <p className="prog" aria-live="polite">{msg}</p>
+      {err && <p className="err" role="alert">{err}</p>}
+      <p className="note">共有の端末で使うときは、使い終わったら「⋯」→「保存したデータを消す」で消してください（URL を開けば誰でも見られるため）。</p>
       {onClose && !busy && <button className="link" onClick={onClose}>閉じる</button>}
     </div>
   );

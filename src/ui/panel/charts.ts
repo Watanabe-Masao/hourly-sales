@@ -1,3 +1,4 @@
+import { hn } from '../../lib/period';
 // パネルのグラフ（ECharts の設定を作る）
 import { discRate, type Cell } from '../../lib/agg';
 
@@ -107,7 +108,7 @@ export function singleOption(cells: Cell[], labels: string[], mi: number, color:
     [[r5, '半分'], [r8, '8割']].forEach(([k, lb]) => {
       const i = k as number;
       if (i < 0) return;
-      ln.data[i] = { value: +(cum[i] * 100).toFixed(1), symbolSize: 9, label: { show: true, position: 'right', formatter: `${lb} ${labels[i]}時台`, color: C.cumtx, fontSize: 10, textBorderColor: C.halo, textBorderWidth: 3 } };
+      ln.data[i] = { value: +(cum[i] * 100).toFixed(1), symbolSize: 9, label: { show: true, position: 'right', formatter: `${lb} ${hn(+labels[i])}`, color: C.cumtx, fontSize: 10, textBorderColor: C.halo, textBorderWidth: 3 } };
     });
   }
   return opt;

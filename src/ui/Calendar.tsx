@@ -169,7 +169,7 @@ function HourSlider({ hs, vals, x, y, onChange }: { hs: number[]; vals: number[]
   const tapBar = (k: number) => { if (Math.abs(k - ia) <= Math.abs(k - ib)) onChange(hs[Math.min(k, ib)], hs[ib]); else onChange(hs[ia], hs[Math.max(k, ia)]); };
   return (
     <div className="hsl">
-      <p className="hrd">{x === y ? `${x}時台` : hourLabel(x, y)}<small>{all ? Math.round((sel / all) * 100) : 0}% の売上</small></p>
+      <p className="hrd">{hourLabel(x, y)}<small>{all ? Math.round((sel / all) * 100) : 0}% の売上</small></p>
       <div className="hhist">{vals.map((vv, k) => <span key={k} className={k >= ia && k <= ib ? 'on' : ''} style={{ height: `${Math.max(3, Math.round((vv / hm) * 100))}%` }} onClick={() => tapBar(k)} />)}</div>
       <div className="htr" ref={track}>
         <div className="hfill" style={{ left: `${(ia / N) * 100}%`, width: `${((ib - ia + 1) / N) * 100}%` }} />
