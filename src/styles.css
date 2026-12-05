@@ -475,3 +475,10 @@ button { font: inherit; color: inherit; }
 .kpi .dl { display: inline; margin-left: 4px; }
 .cmpbar { background: color-mix(in srgb, #4ade80 10%, var(--bg)); }
 .cmpbar button { color: var(--ink); }
+
+/* 閉店時刻の一覧 */
+.clt td { text-align: center; cursor: pointer; }
+.clt td.early { background: color-mix(in srgb, #ef5d6b 22%, transparent); }
+.clt td em { margin-left: 4px; font-style: normal; font-size: 10px; font-weight: 700; color: #fca5a5; border: 1px solid #ef5d6b88; border-radius: 4px; padding: 0 3px; }
+.clt td.on { outline: 2px solid var(--co); outline-offset: -2px; }
+.clt tr.mt td { color: var(--mut); font-weight: 600; }
