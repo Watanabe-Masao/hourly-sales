@@ -10,6 +10,7 @@ import { tapRow } from './a11y';
 import { useHintOnce } from './hint';
 import { SqlNote } from './SqlNote';
 import { money } from '../lib/fmt';
+import { LastSale } from './LastSale';
 
 export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close' };
 
@@ -66,13 +67,19 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const scn = scope ? nodeName(ds, scope) : '全部門';
   const sub = st != null && d != null ? `${scn}・${ds.stores[st]}店・${ds.dates[d].label}${C != null ? `（店全体の最終販売 ${hn(ds.hours[C])}）` : ''}` : '';
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '店全体の最終販売' : s.tab === 'sum' ? '売り切れの疑い（期間まとめ）' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? '店ごと・その日に全商品で最後に売れた時台（絞り込みに関係なく）' : s.tab === 'sum' && st != null ? `${scn}・${ds.stores[st]}店・期間の${pd.length}日` : sub} onClose={onClose} busy={list.loading || trend.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '最終販売を調べる' : s.tab === 'sum' ? '売り切れの疑い（期間まとめ）' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? (st != null && d != null ? `${ds.stores[st]}店・${ds.dates[d].label}` : '')  : s.tab === 'sum' && st != null ? `${scn}・${ds.stores[st]}店・期間の${pd.length}日` : sub} onClose={onClose} busy={list.loading || trend.loading}>
       <div className="caltab">
         <button aria-pressed={!s.tab || s.tab === 'list'} onClick={() => upd({ tab: 'list' })}>日ごと<small>その日に止まった売れ筋</small></button>
         <button aria-pressed={s.tab === 'sum'} onClick={() => upd({ tab: 'sum' })}>期間まとめ<small>何日あったか</small></button>
-        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>店の最終販売<small>店×日</small></button>
+        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>最終販売<small>商品と店全体</small></button>
       </div>
-      {s.tab === 'close' ? <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2, tab: 'list' })} />
+      {s.tab === 'close' ? <>
+        {v.store < 0 && <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>}
+        <div className="sodays">{pd.map((x) => <button key={x} aria-pressed={x === d} onClick={() => upd({ d: x })}>{ds.dates[x].label}</button>)}</div>
+        {st != null && d != null && <LastSale st={st} d={d} it={s.it ?? res[0]?.i ?? null} onItem={(i) => upd({ it: i })} onStockout={() => upd({ tab: 'list' })} />}
+        <h4 className="soh4">店全体の最終販売（店×日）</h4>
+        <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2 })} />
+      </>
       : s.tab === 'sum' ? <>
         {v.store < 0 && <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>}
         {st != null && <SoSumView pd={pd} st={st} scope={scope} onPick={(i, dd) => upd({ it: i, d: dd, tab: 'list' })} />}
@@ -207,7 +214,7 @@ function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d:
   });
   return (
     <>
-      <p className="sohelp">その日に店の全商品で最後に売れた時台です。営業時間を取り込んでいるわけではないので、閉店時刻とは限りません。いつもより早い日に「早」、売上の記録が無い日は「記録なし」。マスをタップでその店・日の売り切れの疑いへ。</p>
+      <p className="sohelp">その日に店の全商品で最後に売れた時台です。営業時間を取り込んでいるわけではないので、閉店時刻とは限りません。いつもより早い日に「早」、売上の記録が無い日は「記録なし」。マスをタップで、上の店・日をその日に。</p>
       <SqlNote q={q} />
       {q.data && (
         <div className="mx clt">

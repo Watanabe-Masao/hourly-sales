@@ -17,16 +17,16 @@ export function levelAmounts(ds: { levels: unknown[][]; facts: { dept: Int32Arra
 }
 
 /** 空白で区切った語をすべて含むもの。名前の頭で合うもの → 商品 → よく売れているもの の順 */
-export function searchNodes(levels: [string, number, string][][], q: string, limit = 60, amts?: Float64Array[]): { hits: Hit[]; more: number } {
+export function searchNodes(levels: [string, number, string][][], q: string, limit = 60, amts?: Float64Array[], only?: number): { hits: Hit[]; more: number } {
   const ws = q.split(/[\s　]+/).map(norm).filter(Boolean);
   if (!ws.length) return { hits: [], more: 0 };
   const found: (Hit & { s: number })[] = [];
-  levels.forEach((arr, l) => arr.forEach(([name, , code], id) => {
+  levels.forEach((arr, l) => (only != null && l !== only ? undefined : arr.forEach(([name, , code], id) => {
     const n = norm(name);
     if (!ws.every((w) => n.includes(w) || code === w || norm(code).startsWith(w))) return;
     const s = (n.startsWith(ws[0]) ? 0 : 10) + (3 - l);
     found.push({ l, id, name, up: '', s, amt: amts?.[l][id] ?? 0 });
-  }));
+  })));
   found.sort((a, b) => a.s - b.s || b.amt - a.amt || a.name.length - b.name.length || a.name.localeCompare(b.name, 'ja'));
   const hits = found.slice(0, limit).map(({ s: _s, ...h }) => {
     const ups: string[] = [];

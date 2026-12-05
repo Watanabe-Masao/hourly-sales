@@ -85,6 +85,26 @@ export async function readFiles(files: File[], onProgress?: (msg: string) => voi
   return { recs, names };
 }
 
+/**
+ * 日付の表示。年をまたいで同じ月日が2回出るデータ（2025年と2026年の12/1 など）は、年の下2桁を付ける（「25/12/1(月)」）。
+ * そうでなければ「12/1(月)」。曜日は日付から出し直す
+ */
+export function dateLabels(ymds: string[]): string[] {
+  const md = new Set<string>();
+  let dup = false;
+  for (const y of ymds) { const k = y.slice(5); if (md.has(k)) dup = true; md.add(k); }
+  return ymds.map((y) => {
+    const w = '日月火水木金土'[new Date(y + 'T00:00:00Z').getUTCDay()];
+    return `${dup ? y.slice(2, 4) + '/' : ''}${+y.slice(5, 7)}/${+y.slice(8, 10)}(${w})`;
+  });
+}
+
+/** 保存してあったデータの日付の表示を、今の決まり（年をまたぐときは年を付ける）にそろえる。変わらなければ同じものを返す */
+export function relabel(ds: Dataset): Dataset {
+  const ls = dateLabels(ds.dates.map((d) => d.ymd));
+  return ls.every((l, i) => l === ds.dates[i].label) ? ds : { ...ds, dates: ds.dates.map((d, i) => ({ ...d, label: ls[i] })) };
+}
+
 /** 明細を番号付きの表にする。同じ店・日・商品が複数ファイルにあれば後のもので上書き */
 export function buildDataset(recs: Rec[], names: string[]): Dataset {
   const stores = [...new Set(recs.map((r) => r.store))].sort();
@@ -128,7 +148,7 @@ export function buildDataset(recs: Rec[], names: string[]): Dataset {
   const hours: number[] = [];
   if (hs.length) for (let h = hs[0]; h <= hs[hs.length - 1]; h++) hours.push(h);
   return {
-    stores, dates: ymds.map((y) => ({ ymd: y, label: dmap.get(y)! })), levels, facts: f, hours,
+    stores, dates: (() => { const ls = dateLabels(ymds); return ymds.map((y, i) => ({ ymd: y, label: ls[i] })); })(), levels, facts: f, hours,
     importedAt: new Date().toISOString(), files: names,
   };
 }

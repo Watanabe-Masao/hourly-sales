@@ -1,3 +1,4 @@
+import { relabel } from '../data/importer';
 import { useMemo } from 'react';
 import { NOSEL, fixSel, type Cond, type Sel } from '../lib/cond';
 // 画面の状態（何を・どの範囲で・どう並べて見ているか）
@@ -54,8 +55,9 @@ export const useApp = create<St>((set) => ({
   ds: null,
   v: restore(),
   // データを入れ替えたら、表の条件を新しい番号に付け直す（日・店・項目の番号が変わるため）
-  setDs: (ds) => set((s) => {
-    if (!ds || s.ds === ds) return { ds };
+  setDs: (ds0) => set((s) => {
+    const ds = ds0 && relabel(ds0);
+    if (!ds || s.ds === ds0) return { ds };
     if (!s.ds) { const fix = sanitizeView(ds, s.v); if (!Object.keys(fix).length) return { ds }; const v = { ...s.v, ...fix }; save(v); return { ds, v }; }
     const v = { ...s.v, ...remapView(s.ds, ds, s.v) };
     save(v);
