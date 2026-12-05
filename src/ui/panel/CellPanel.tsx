@@ -8,7 +8,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp, LV } from '../../state/store';
-import { hourLabel } from '../../lib/period';
 import { discRate, type Cell } from '../../lib/agg';
 import { money, fmtInt } from '../../lib/fmt';
 import {
@@ -16,9 +15,12 @@ import {
   type Node, type PanelData, type Row, type Scope,
 } from '../../lib/scope';
 import { EChart, type PickPhase } from '../EChart';
+import { Shell } from '../Shell';
+import { dText, hLabel, hourLabel } from '../../lib/period';
 import { chainOf, CMPC, OTHER } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
+import { useHintOnce } from '../hint';
 import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
 import { KidsTime } from './KidsTime';
@@ -142,6 +144,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   }) : null), [data, dSelN, dragD?.[0], dragD?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const titleId = useId();
+  useHintOnce('cs');
   if (!data) {
     return (
       <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, sc.node)}</b>} sub="" onClose={onClose}>
@@ -330,53 +333,6 @@ function Readout({ c, t, unit, extra }: { c: Cell; t: string; unit: 'k' | 'y'; e
   );
 }
 
-export function dText(ds: { dates: { label: string }[] }, d: number[]) {
-  if (!d.length) return '—';
-  return d.length === 1 ? ds.dates[d[0]].label : `${ds.dates[d[0]].label}〜${ds.dates[d[d.length - 1]].label}`;
-}
-export function hLabel(hs: number[], all: number[]) {
-  if (sameArr(hs, all)) return '終日';
-  return hourLabel(hs[0], hs[hs.length - 1]);
-}
-
-/** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
-export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
-  titleId: string; title: ReactNode; sub: ReactNode; onClose: () => void; onBack?: () => void; foot?: ReactNode; busy?: boolean; children: ReactNode;
-}) {
-  const pn = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    pn.current?.focus();
-    const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
-      if (e.key !== 'Tab' || !pn.current) return;
-      const f = [...pn.current.querySelectorAll<HTMLElement>('button:not([disabled]),[tabindex="0"],summary')];
-      if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', k);
-    document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', k); document.body.style.overflow = ''; prev?.focus?.(); };
-  }, []);
-  return (
-    <div className="sh on">
-      <div className="bd" onClick={onClose} />
-      <div className="pn cpn" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
-        <div className="shh">
-          {onBack && <button className="ib" aria-label="ひとつ戻る" onClick={onBack}>‹</button>}
-          <div className="tt">{title}<small>{sub}</small></div>
-          <button className="ib" onClick={onClose} aria-label="閉じる">×</button>
-        </div>
-        <div className={'shb' + (busy ? ' busy' : '')}>{children}</div>
-        {foot}
-      </div>
-    </div>
-  );
-}
 
 /** グラフの下の表：金額・点数・構成比・累積構成比 */
 function ShareTable({ keys, label, src, sel, ox, mi, unit, onPick }: {

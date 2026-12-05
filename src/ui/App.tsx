@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
@@ -10,13 +10,16 @@ import { ImportScreen } from './ImportScreen';
 import { SalesTable, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
 import { Calendar, type CalTab } from './Calendar';
-import { CellPanel, type PanelMemo } from './panel/CellPanel';
+import type { PanelMemo } from './panel/CellPanel';
+// グラフ（ECharts）は開いたときに読み込む（最初の表示を軽くする）
+const CellPanel = lazy(() => import('./panel/CellPanel').then((m) => ({ default: m.CellPanel })));
 import { Toast, toast, changeView } from './toast';
 import { Stockout, type SoState } from './Stockout';
 import { NextSteps } from './NextSteps';
 import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
 import { Band } from './Band';
+import { Hint, useHintOnce, resetHints } from './hint';
 
 
 import { useTable } from './useTable';
@@ -57,6 +60,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const saveTop = (o: Ov) => setOvs((x) => x.map((p, i) => (i === x.length - 1 && p.k === o.k ? o : p)));
   const exitAll = () => setOvs([]);
   const top = ovs[ovs.length - 1];
+  useHintOnce('tb', !!data);
   const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
   const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
   const colors = useMemo(() => (data ? rankColors(data.rows) : new Map<number, string>()), [data]);
@@ -114,6 +118,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <div className="menu">
           <p className="mut">データ：{ds.dates[0]?.label}〜{ds.dates[ds.dates.length - 1]?.label}・{ds.stores.length}店・{ds.files.length}ファイル（{new Date(ds.importedAt).toLocaleString('ja-JP')} 読み込み）</p>
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
+          <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
           <button className="danger" onClick={async () => { if (confirm('この端末に保存したデータを消しますか？')) { await clearDataset(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
@@ -139,9 +144,11 @@ function Main({ onImport }: { onImport: () => void }) {
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
       {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       {top?.k === 'cell' && data && (
+        <Suspense fallback={<div className="sh on"><div className="bd" /><div className="pn"><p className="mut pad">グラフを読み込み中…</p></div></div>}>
         <CellPanel key={ovs.length} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
           onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m })} />
+        </Suspense>
       )}
       {top?.k === 'so' && (
         <Stockout key={ovs.length} init={top.st} onClose={pop}
@@ -153,6 +160,7 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
       <Toast />
+      <Hint />
     </div>
   );
 }

@@ -37,3 +37,14 @@ export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): stri
 /** 時間帯の表示。終わりは「その時台の終わり」（23時台まで→〜24時）。24時台は「24時台まで」とする */
 export const hourLabel = (h1: number | null, h2: number | null) =>
   h1 == null || h2 == null ? '終日' : h1 === h2 ? `${h1}時台` : h2 >= 24 ? `${h1}〜24時台` : `${h1}〜${h2 + 1}時`;
+
+/** 日の範囲の表示 */
+export function dText(ds: { dates: { label: string }[] }, d: number[]) {
+  if (!d.length) return '—';
+  return d.length === 1 ? ds.dates[d[0]].label : `${ds.dates[d[0]].label}〜${ds.dates[d[d.length - 1]].label}`;
+}
+/** 時台の並びの表示（全部なら終日） */
+export function hLabel(hs: number[], all: number[]) {
+  if (hs.length === all.length && hs.every((x, i) => x === all[i])) return '終日';
+  return hourLabel(hs[0], hs[hs.length - 1]);
+}
