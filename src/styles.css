@@ -24,7 +24,7 @@ button { font: inherit; color: inherit; }
 .imp .note { color: var(--mut); font-size: 12px; }
 .imp .big { width: 100%; min-height: 52px; margin-top: 16px; border: 0; border-radius: 12px; background: var(--co); color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; }
 .imp .prog { color: var(--mut); }
-.imp .err { color: #ef5d6b; }
+.imp .err { color: #ef5d6b; white-space: pre-line; }
 .imp .link { margin-top: 12px; border: 0; background: none; color: var(--link); cursor: pointer; }
 
 /* 上部 */

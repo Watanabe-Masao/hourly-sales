@@ -43,9 +43,12 @@ describe('データの組み立てと集計', () => {
     expect(ds.levels[3].map((x) => x[0])).toEqual(['みかん', 'ぽんかん']);
     expect(ds.hours).toEqual([9, 10]);
   });
-  it('店コードはフォルダ名か、ファイル名の _ の前', () => {
+  it('店コードはフォルダ名か、ファイル名の _ の前。フォルダが1段だけは受け付けない', () => {
     expect(storeOf('top/26/26_2601.csv')).toBe('26');
+    expect(storeOf('a/top/26/26_2601.csv')).toBe('26');
     expect(storeOf('03_2512.csv')).toBe('03');
+    expect(() => storeOf('26/26_2601.csv')).toThrow(/フォルダが1段だけ/);
+    expect(() => storeOf('data/03_2512.csv')).toThrow(/まとめのフォルダ／店コードのフォルダ／ファイル.csv/);
   });
   it('期間の候補と日の絞り込み', () => {
     expect(presets(ds).map((p) => p.key)).toEqual(['all', 'ny', 'm:2025-12', 'm:2026-01']);
