@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useApp, LV } from '../state/store';
+import { useApp } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, periodDates } from '../lib/period';
@@ -7,7 +7,7 @@ import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money, fmtInt, rateTxt, metricLabel } from '../lib/fmt';
 import { ImportScreen } from './ImportScreen';
-import { SalesTable, OTHER, chainOf, rankColors } from './SalesTable';
+import { SalesTable, chainOf, rankColors } from './SalesTable';
 import { Sheets, type SheetKind } from './Sheets';
 import { Calendar, type CalTab } from './Calendar';
 import { CellPanel, type PanelMemo } from './panel/CellPanel';
@@ -16,7 +16,7 @@ import { Stockout, type SoState } from './Stockout';
 import { NextSteps } from './NextSteps';
 import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
-import { useLongPress } from './useLongPress';
+import { Band } from './Band';
 
 
 import { useTable } from './useTable';
@@ -88,21 +88,10 @@ function Main({ onImport }: { onImport: () => void }) {
   const [menu, setMenu] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
-  const cmpRef = useRef<HTMLElement>(null);
-  // 構成比の帯・チップも長押しでプレビュー
-  const cmpLp = useLongPress(cmpRef, 'button[data-id]', (b) => { if (data) peekRow(`${data.level}:${b.dataset.id}`); });
-  const bandTap = (id: number) => { if (cmpLp.fired() || !data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
+  const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
 
   const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
   const tot = data?.tot;
-  const band = useMemo(() => {
-    if (!data) return [];
-    const rows = data.rows.filter((r) => !r.ex).map((r) => [r.id, Math.max(0, r.t[1])] as [number, number]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
-    const T = rows.reduce((a, b) => a + b[1], 0) || 1;
-    const top = rows.slice(0, 7).map(([id, x]) => ({ id, x, p: x / T, c: colors.get(id) || OTHER, n: ds.levels[data.level][id][0] }));
-    const rest = rows.slice(7).reduce((a, b) => a + b[1], 0);
-    return rest > 0 ? [...top, { id: -1, x: rest, p: rest / T, c: OTHER, n: `他 ${rows.length - 7}件` }] : top;
-  }, [data, ds, colors]);
 
   return (
     <div className="app">
@@ -128,14 +117,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button className="danger" onClick={async () => { if (confirm('この端末に保存したデータを消しますか？')) { await clearDataset(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
-      <section className="cmp" ref={cmpRef} hidden={!data || band.length < 2}>
-        {data && band.length > 1 && (<>
-          <div className="cmph">{LV[data.level]}の構成比（金額）</div>
-          <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${(g.p * 100).toFixed(0)}%`}
-            onClick={() => bandTap(g.id)} />)}</div>
-          <div className="cmpl">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} disabled={g.id < 0} onClick={() => bandTap(g.id)}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
-        </>)}
-      </section>
+      {data && <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(`${data.level}:${id}`)} onCell={openCell} />}
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}

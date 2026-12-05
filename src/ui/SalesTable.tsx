@@ -7,6 +7,7 @@ import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { toast, changeView } from './toast';
+import { abcOf } from '../lib/abc';
 
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
@@ -45,7 +46,9 @@ export function SalesTable({ data, color, onCell, onPeek, chk, setChk, wrapRef }
 
   const sorted = useMemo(() => sortRows(ds, v, data.rows), [ds, v, data.rows]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
-  const rows = hidden ? sorted.filter((r) => !r.ex) : sorted;
+  const abcCls = useMemo(() => (lvl === 3 && v.abc ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
+  const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
+  const rows = abcCls ? rows0.filter((r) => abcCls.get(r.id) === v.abc) : rows0;
   const colLabel = (k: number) => (v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
