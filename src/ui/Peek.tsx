@@ -11,7 +11,7 @@ import {
 } from '../lib/scope';
 import { trendDates } from '../lib/stockout';
 import { dText, hLabel, hn } from '../lib/period';
-import { SoTrend, useItemTrend } from './Stockout';
+import { SoTrend, useItemTrend } from './SoTrend';
 import { buzz } from './useSwipe';
 import { toast } from './toast';
 import { useHintOnce } from './hint';

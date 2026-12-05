@@ -10,6 +10,8 @@ import { LV } from '../state/store';
 import { searchNodes, levelAmounts } from '../lib/search';
 import { money } from '../lib/fmt';
 import { Shell } from './Shell';
+import { SoTrend, useItemTrend } from './SoTrend';
+import { trendDates } from '../lib/stockout';
 import { SqlNote } from './SqlNote';
 
 export type LsVal = { kind: 'h'; h: number } | { kind: 'none' } | { kind: 'unknown' };
@@ -25,9 +27,19 @@ export function lastSale(item: Map<number, number>, store: Map<number, number>):
 
 export const lsText = (x: LsVal) => (x.kind === 'h' ? `最終販売 ${hn(x.h)}` : x.kind === 'none' ? '販売記録なし' : 'データが無く不明');
 
-export function LastSale({ st, d, it, onItem, onStockout }: { st: number; d: number; it: number | null; onItem: (i: number) => void; onStockout: () => void }) {
+export function LastSale({ st, d, pd, it, onItem, onDay, onStockout }: { st: number; d: number; pd: number[]; it: number | null; onItem: (i: number) => void; onDay: (d: number) => void; onStockout: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const [srch, setSrch] = useState(false);
+  const tds = useMemo(() => trendDates(pd, d, ds.dates.length), [pd, d, ds]);
+  // 同じクラスの商品（よく売れている順）。‹ › で商品だけ替える
+  const amts = useMemo(() => levelAmounts(ds), [ds]);
+  const sib = useMemo(() => {
+    if (it == null) return { ids: [] as number[], i: -1 };
+    const c = ds.levels[3][it][1];
+    const ids = ds.levels[3].map((_, i) => i).filter((i) => ds.levels[3][i][1] === c).sort((a, b) => amts[3][b] - amts[3][a]);
+    return { ids, i: ids.indexOf(it) };
+  }, [ds, it, amts]);
+  const trend = useItemTrend(st, it, tds);
   const q = useSql(it != null ? [
     `SELECT h AS x, sum(q)::DOUBLE AS q FROM facts WHERE store = ${st | 0} AND d = ${d | 0} AND item = ${it | 0} GROUP BY 1`,
     `SELECT h AS x, sum(q)::DOUBLE AS q FROM facts WHERE store = ${st | 0} AND d IN ${inList([d])} GROUP BY 1`,
@@ -40,11 +52,20 @@ export function LastSale({ st, d, it, onItem, onStockout }: { st: number; d: num
   const gap = res && res.item.kind === 'h' && res.store.kind === 'h' ? res.store.h - res.item.h : null;
   return (
     <div className="ls">
-      <button className="lsit" onClick={() => setSrch(true)} aria-label={`商品を選ぶ（いま：${it != null ? ds.levels[3][it][0] : 'なし'}）`}>
-        <small>商品</small><b>{it != null ? ds.levels[3][it][0] : '商品を選んでください'}</b><i aria-hidden="true">›</i>
-      </button>
+      {/* 商品だけ変える：同じクラスの前後の商品へ ‹ ›。名前をタップでたどって選ぶ。グラフと日はそのまま */}
+      <div className="lsrow">
+        <button className="ib" aria-label="同じクラスの前の商品" disabled={sib.i <= 0} onClick={() => onItem(sib.ids[sib.i - 1])}>‹</button>
+        <button className="lsit" onClick={() => setSrch(true)} aria-label={`商品を選ぶ（いま：${it != null ? ds.levels[3][it][0] : 'なし'}）`}>
+          <small>商品{sib.i >= 0 ? ` ${sib.i + 1}/${sib.ids.length}` : ''}</small><b>{it != null ? ds.levels[3][it][0] : '商品を選んでください'}</b><i aria-hidden="true">▾</i>
+        </button>
+        <button className="ib" aria-label="同じクラスの次の商品" disabled={sib.i < 0 || sib.i >= sib.ids.length - 1} onClick={() => onItem(sib.ids[sib.i + 1])}>›</button>
+      </div>
       {srch && <ItemPicker st={st} d={d} it={it} onClose={() => setSrch(false)} onPick={(id) => { setSrch(false); onItem(id); }} />}
       {it != null && <>
+        {/* 上：日ごとの最終販売（商品と店全体）。日をタップすると、下にその日の時台ごとの根拠 */}
+        <SqlNote q={trend} what="日別推移の集計" />
+        {trend.data && <SoTrend key={it + ':' + st} ds={ds} name={ds.levels[3][it][0]} store={ds.stores[st]} pts={trend.data} sel={d} onPick={onDay} />}
+        <h4 className="soh4 lsdh">{ds.dates[d].label} の最終販売と根拠<small>日だけ変えるときは、グラフの下の ‹ › かグラフをタップ</small></h4>
         <SqlNote q={q} what="最終販売の集計" />
         {res && (
           <div className="lscard" aria-live="polite">
