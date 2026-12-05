@@ -1,6 +1,7 @@
 // 画面の状態（何を・どの範囲で・どう並べて見ているか）
 import { create } from 'zustand';
 import type { Dataset } from '../data/importer';
+import { remapView } from '../lib/remap';
 
 export type Axis = 'date' | 'hour' | 'store';
 export type Metric = 'a' | 'q' | 'p' | 'd'; // 金額・数量・単価・値引
@@ -41,13 +42,23 @@ type St = {
   set: (p: Partial<View> | ((v: View) => Partial<View>)) => void;
 };
 
+function save(v: View) {
+  try { const { path: _p, flat: _f, ...keep } = v; localStorage.setItem(LS, JSON.stringify(keep)); } catch { /* 保存できない環境では無視 */ }
+}
+
 export const useApp = create<St>((set) => ({
   ds: null,
   v: restore(),
-  setDs: (ds) => set({ ds }),
+  // データを入れ替えたら、表の条件を新しい番号に付け直す（日・店・項目の番号が変わるため）
+  setDs: (ds) => set((s) => {
+    if (!s.ds || !ds || s.ds === ds) return { ds };
+    const v = { ...s.v, ...remapView(s.ds, ds, s.v) };
+    save(v);
+    return { ds, v };
+  }),
   set: (p) => set((s) => {
     const v = { ...s.v, ...(typeof p === 'function' ? p(s.v) : p) };
-    try { const { path: _p, flat: _f, ...keep } = v; localStorage.setItem(LS, JSON.stringify(keep)); } catch { /* 保存できない環境では無視 */ }
+    save(v);
     return { v };
   }),
 }));

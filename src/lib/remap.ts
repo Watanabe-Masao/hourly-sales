@@ -1,0 +1,28 @@
+// データを組み立て直すと、日・店・項目の番号が変わる。表の条件（階層・除外・期間・店）を、コードと日付で新しい番号に付け直す
+import type { Dataset } from '../data/importer';
+import type { View } from '../state/store';
+
+/** 項目の目印：上の階層からのコードと名前のつながり */
+const keyOf = (ds: Dataset, l: number, id: number) => {
+  const p: string[] = [];
+  let x = id;
+  for (let k = l; k >= 0; k--) { const [n, par, c] = ds.levels[k][x]; p.unshift(c + ':' + n); x = par; }
+  return l + '|' + p.join('/');
+};
+
+export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
+  const idx = new Map<string, number>();
+  to.levels.forEach((arr, l) => arr.forEach((_, i) => idx.set(keyOf(to, l, i), i)));
+  const node = (l: number, id: number) => (from.levels[l]?.[id] ? idx.get(keyOf(from, l, id)) : undefined);
+  const day = (i: number) => { const y = from.dates[i]?.ymd; const j = to.dates.findIndex((d) => d.ymd === y); return j >= 0 ? j : undefined; };
+  const out: Partial<View> = {};
+  // 開いている階層：たどれるところまで
+  const path: number[] = [];
+  for (let l = 0; l < v.path.length; l++) { const j = node(l, v.path[l]); if (j == null) break; path.push(j); }
+  out.path = path;
+  out.ex = v.ex.map((e) => { const [l, id] = e.split(':').map(Number); const j = node(l, id); return j == null ? null : `${l}:${j}`; }).filter((x): x is string => !!x);
+  if (v.store >= 0) { const j = to.stores.indexOf(from.stores[v.store]); out.store = j; }
+  if (v.period.startsWith('d:')) { const j = day(Number(v.period.slice(2))); out.period = j == null ? 'all' : `d:${j}`; }
+  if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
+  return out;
+}
