@@ -19,6 +19,7 @@ import { NextSteps } from './NextSteps';
 import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
 import { Band } from './Band';
+import { Search } from './Search';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
@@ -107,6 +108,7 @@ function Main({ onImport }: { onImport: () => void }) {
     stockout: (it, st) => openSo({ st, d: null, it }),
   };
   const [menu, setMenu] = useState(false);
+  const [srch, setSrch] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
@@ -131,6 +133,9 @@ function Main({ onImport }: { onImport: () => void }) {
           <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
         ))}</div>
         <button className="lvb" onClick={() => set({ flat: v.flat == null && v.path.length < 3 ? 3 : null })}>{v.flat != null ? '階層表示' : '商品一覧'}</button>
+        <button className="ib srb" aria-label="商品などを探す" onClick={() => setSrch(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
+        </button>
         <button className="ib ckb" aria-label="集計から外す行を選ぶ" aria-pressed={chk} onClick={() => { setChk(!chk); if (!chk) toast('外す行のチェックを外してください（名前を右へスワイプでも開けます）'); }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></svg>
         </button>
@@ -178,6 +183,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
       </nav>
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
+      {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
       {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>

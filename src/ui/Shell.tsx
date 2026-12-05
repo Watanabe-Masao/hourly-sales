@@ -14,7 +14,7 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
       if (e.key !== 'Tab' || !pn.current) return;
-      const f = [...pn.current.querySelectorAll<HTMLElement>('button:not([disabled]),[tabindex="0"],summary')];
+      const f = [...pn.current.querySelectorAll<HTMLElement>('button:not([disabled]),input,[tabindex="0"],summary')];
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
