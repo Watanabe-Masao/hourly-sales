@@ -1,15 +1,22 @@
-// 売り切れの疑い：その日の閉店より2時間以上早く売れなくなった売れ筋
-//  ・閉店＝店ごと・その日の、全商品のうち最後に売れた時台（23時台に売れていれば閉店は24時）
-//  ・「あと約○点」＝ふだんの時間の売れ方（参照日）から見て、閉店までに売れたはずの数
+// 売り切れの疑い：その日の「店全体の最終販売」より2時間以上早く売れなくなった売れ筋
+//  ・店全体の最終販売＝店ごと・その日の、全商品のうち最後に売れた時台。営業時間ではないので「閉店」とは呼ばない
+//  ・「あと約○点」＝ふだんの時間の売れ方（参照日）から見て、店全体の最終販売までに売れたはずの数
+//  ・コードの C / close は、この「店全体の最終販売の時台」のこと
 import type { Dataset } from '../data/importer';
 import { condWhere, nodeWhere, type Node } from './scope';
 import type { Cond } from './cond';
 import { inList } from './sql';
 
 
-/** 閉店（日ごと）：その日に店で売れた最後の時台 */
+/** 店全体の最終販売（日ごと）：その日に店で売れた最後の時台。売上の無い日は行が無い（＝記録なし） */
 export const closeSql = (st: number, dates: number[]) =>
   `SELECT d, max(h) AS c FROM (SELECT d, h FROM facts WHERE store = ${st | 0} AND d IN ${inList(dates)} GROUP BY d, h HAVING sum(q) > 0) GROUP BY d`;
+
+/** 商品ごとの、販売のあった日数（推定に使えた参照日数を出すため） */
+export function itemDaysSql(ds: Dataset, st: number, dates: number[], scope: Node | null, c: Cond) {
+  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, 'q > 0', ...(scope ? nodeWhere(scope) : []), ...condWhere(ds, c, scope ?? undefined)];
+  return `SELECT item AS k, count(DISTINCT d)::INTEGER AS n FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
+}
 
 /** 商品×時台の販売数（範囲の項目の中だけ、外した項目は除く） */
 export function itemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, c: Cond) {
@@ -41,14 +48,15 @@ export function trendDates(pdates: number[], d: number, nDates: number): number[
   return out;
 }
 
-export type SoRow = { i: number; q: number; L: number; ex: number; yen: number; hq: number[] };
+export type SoRow = { i: number; q: number; L: number; ex: number; yen: number; hq: number[]; ref?: number };
 
 /**
- * 疑いのある商品を、取りこぼした金額の大きい順に（最大20件）。
- * day: 商品→時台ごとの [数量, 金額]、prof: 商品→参照日の時台ごとの数量、C: 閉店の時台（位置）。
+ * 疑いのある商品を、取りこぼした金額の大きい順に（limit 件まで。期間まとめは全部数えてから絞るので limit なし）。
+ * refN: 商品→推定に使えた参照日数（その商品の販売があった参照日の数）
+ * day: 商品→時台ごとの [数量, 金額]、prof: 商品→参照日の時台ごとの数量、C: 店全体の最終販売の時台（位置）。
  * 2時間の判定は時刻の値（hours）で比べる（売上のない時台が抜けていても時間の差がずれないように）
  */
-export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, number[]>, C: number, hours?: number[]): SoRow[] {
+export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, number[]>, C: number, hours?: number[], limit = 20, refN?: Map<number, number>): SoRow[] {
   const hv = (k: number) => (hours ? hours[k] : k);
   const res: SoRow[] = [];
   for (const [i, hs] of day) {
@@ -61,9 +69,9 @@ export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, n
     const pa = p.slice(L + 1, C + 1).reduce((s, x) => s + x, 0);
     if (pb < 10) continue;
     const ex = Math.min((q * pa) / pb, q * 2);
-    if (ex >= 5) res.push({ i, q, L, ex, yen: (a / q) * ex, hq });
+    if (ex >= 5) res.push({ i, q, L, ex, yen: (a / q) * ex, hq, ref: refN?.get(i) });
   }
-  return res.sort((x, y) => y.yen - x.yen).slice(0, 20);
+  return res.sort((x, y) => y.yen - x.yen).slice(0, limit);
 }
 
 /** 時台の値（ds.hours）を位置に直す */
@@ -75,28 +83,34 @@ export function periodItemHoursSql(ds: Dataset, st: number, dates: number[], sco
   return `SELECT d, item AS k, h AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 
-export type SoSum = { i: number; days: number[]; ex: number; yen: number };
+export type SoSum = { i: number; days: number[]; ex: number; yen: number; ref: number };
 
 /**
- * 期間まとめ：日ごとに soCalc を回し、商品ごとに「疑いのあった日」を数える。
+ * 期間まとめ：日ごとに soCalc を（件数で切らずに）回し、商品ごとに「疑いのあった日」を数える。表示で絞るのは、数えたあと。
+ * days は日付の順（最後がいちばん新しい日）。ref は推定に使えた参照日数（その商品の販売があった、ほかの日の数）
  * 参照日はその日を除く期間のほかの日（期間が5日以上のとき。refDates と同じ考え方）。
- * day: 日 → 商品 → 時台ごとの [数量, 金額]、close: 日 → 閉店の時台（位置）
+ * day: 日 → 商品 → 時台ごとの [数量, 金額]、close: 日 → 店全体の最終販売の時台（位置）
  */
 export function soSummary(days: Map<number, Map<number, [number, number][]>>, close: Map<number, number>, hours: number[]): SoSum[] {
   const NH = hours.length;
-  const tot = new Map<number, number[]>();
-  for (const m of days.values()) for (const [i, hs] of m) { let a = tot.get(i); if (!a) tot.set(i, (a = Array(NH).fill(0))); hs.forEach(([q], k) => { a![k] += q; }); }
+  const tot = new Map<number, number[]>(), sold = new Map<number, number>();
+  for (const m of days.values()) for (const [i, hs] of m) {
+    let a = tot.get(i); if (!a) tot.set(i, (a = Array(NH).fill(0)));
+    hs.forEach(([q], k) => { a![k] += q; });
+    if (hs.some(([q]) => q > 0)) sold.set(i, (sold.get(i) || 0) + 1);
+  }
   const out = new Map<number, SoSum>();
   for (const [d, m] of days) {
     const C = close.get(d);
     if (C == null) continue;
     const prof = new Map<number, number[]>();
     for (const [i, hs] of m) prof.set(i, tot.get(i)!.map((x, k) => x - hs[k][0]));
-    for (const r of soCalc(m, prof, C, hours)) {
+    for (const r of soCalc(m, prof, C, hours, Infinity)) {
       let s = out.get(r.i);
-      if (!s) out.set(r.i, (s = { i: r.i, days: [], ex: 0, yen: 0 }));
+      if (!s) out.set(r.i, (s = { i: r.i, days: [], ex: 0, yen: 0, ref: (sold.get(r.i) || 1) - 1 }));
       s.days.push(d); s.ex += r.ex; s.yen += r.yen;
     }
   }
+  for (const s of out.values()) s.days.sort((a, b) => a - b);
   return [...out.values()].sort((a, b) => b.days.length - a.days.length || b.yen - a.yen);
 }

@@ -53,4 +53,16 @@ describe('売り切れの期間まとめ', () => {
     const r = soSummary(days, close, [9, 10, 11, 12, 13]);
     expect(r.map((x) => [x.i, x.days])).toEqual([[1, [0, 1]], [2, [0]]]);
   });
+  it('日ごとの上位20件に入らない商品も数える。日は日付の順。参照日数', () => {
+    const stop = (q: number): [number, number][] => [[q, q * 10], [q, q * 10], [q, q * 10], [0, 0], [0, 0]];
+    const full = (q: number): [number, number][] => Array.from({ length: 5 }, () => [q, q * 10] as [number, number]);
+    // 25商品。どれも 1 日目と 3 日目に止まり、2 日目はふつう。Map は新しい日から入れる
+    const mk = (f: (q: number) => [number, number][]) => new Map(Array.from({ length: 25 }, (_, i) => [i, f(10 + i)] as [number, [number, number][]]));
+    const days = new Map([[3, mk(stop)], [2, mk(full)], [1, mk(stop)], [0, mk(full)]]);
+    const close = new Map([[0, 4], [1, 4], [2, 4], [3, 4]]);
+    const r = soSummary(days, close, [9, 10, 11, 12, 13]);
+    expect(r.length).toBe(25);
+    expect(r.every((x) => x.days.join() === '1,3')).toBe(true);
+    expect(r[0].ref).toBe(3);
+  });
 });

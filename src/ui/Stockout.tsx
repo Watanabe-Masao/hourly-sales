@@ -2,8 +2,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
-import { periodDates, hn, endTime } from '../lib/period';
-import { periodItemHoursSql, soSummary, closeSql, hourIndex, itemHoursSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
+import { periodDates, hn } from '../lib/period';
+import { periodItemHoursSql, soSummary, closeSql, hourIndex, itemHoursSql, itemDaysSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { Shell } from './Shell';
 import { tapRow } from './a11y';
@@ -43,13 +43,14 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const NH = ds.hours.length;
   const ref = useMemo(() => (d == null ? [] : refDates(pd, d, ds.dates.length)), [pd, d, ds]);
   const tds = useMemo(() => (d == null ? [] : trendDates(pd, d, ds.dates.length)), [pd, d, ds]);
-  const list = useSql(st != null && d != null ? [closeSql(st, [d]), itemHoursSql(ds, st, [d], scope, cond), itemHoursSql(ds, st, ref, scope, cond)] : null, ([c, day, prof]) => {
+  const list = useSql(st != null && d != null ? [closeSql(st, [d]), itemHoursSql(ds, st, [d], scope, cond), itemHoursSql(ds, st, ref, scope, cond), itemDaysSql(ds, st, ref, scope, cond)] : null, ([c, day, prof, nd]) => {
     const C = c[0] ? hi.get(Number(c[0].c)) ?? null : null;
     const dm = new Map<number, [number, number][]>();
     for (const r of day) { const k = Number(r.k), x = hi.get(Number(r.x)); if (x == null) continue; let a = dm.get(k); if (!a) dm.set(k, (a = Array.from({ length: NH }, () => [0, 0] as [number, number]))); a[x][0] += Number(r.q); a[x][1] += Number(r.a); }
     const pm = new Map<number, number[]>();
     for (const r of prof) { const k = Number(r.k), x = hi.get(Number(r.x)); if (x == null) continue; let a = pm.get(k); if (!a) pm.set(k, (a = Array(NH).fill(0))); a[x] += Number(r.q); }
-    return { C, res: C == null ? [] : soCalc(dm, pm, C, ds.hours) };
+    const refN = new Map(nd.map((r) => [Number(r.k), Number(r.n)]));
+    return { C, res: C == null ? [] : soCalc(dm, pm, C, ds.hours, 20, refN) };
   });
   const res = list.data?.res ?? [];
   const C = list.data?.C ?? null;
@@ -63,13 +64,13 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   useEffect(() => { dayRef.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [d]);
 
   const scn = scope ? nodeName(ds, scope) : '全部門';
-  const sub = st != null && d != null ? `${scn}・${ds.stores[st]}店・${ds.dates[d].label}${C != null ? `（閉店 ${closeLabel(ds.hours[C])}）` : ''}` : '';
+  const sub = st != null && d != null ? `${scn}・${ds.stores[st]}店・${ds.dates[d].label}${C != null ? `（店全体の最終販売 ${hn(ds.hours[C])}）` : ''}` : '';
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '閉店時刻' : s.tab === 'sum' ? '売り切れの疑い（期間まとめ）' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? '店ごと・その日の全商品で見た閉店（絞り込みに関係なく）' : s.tab === 'sum' && st != null ? `${scn}・${ds.stores[st]}店・期間の${pd.length}日` : sub} onClose={onClose} busy={list.loading || trend.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '店全体の最終販売' : s.tab === 'sum' ? '売り切れの疑い（期間まとめ）' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? '店ごと・その日に全商品で最後に売れた時台（絞り込みに関係なく）' : s.tab === 'sum' && st != null ? `${scn}・${ds.stores[st]}店・期間の${pd.length}日` : sub} onClose={onClose} busy={list.loading || trend.loading}>
       <div className="caltab">
         <button aria-pressed={!s.tab || s.tab === 'list'} onClick={() => upd({ tab: 'list' })}>日ごと<small>その日に止まった売れ筋</small></button>
         <button aria-pressed={s.tab === 'sum'} onClick={() => upd({ tab: 'sum' })}>期間まとめ<small>何日あったか</small></button>
-        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>閉店時刻<small>店×日</small></button>
+        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>店の最終販売<small>店×日</small></button>
       </div>
       {s.tab === 'close' ? <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2, tab: 'list' })} />
       : s.tab === 'sum' ? <>
@@ -80,11 +81,11 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
         <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>
       )}
       <div className="sodays" ref={dayRef}>{pd.map((x) => <button key={x} aria-pressed={x === d} onClick={() => upd({ d: x })}>{ds.dates[x].label}</button>)}</div>
-      <div className="soleg"><span><i style={{ background: 'var(--co)' }} />時間ごとの販売数</span><span><i style={{ background: '#ef5d6b' }} />売れていない時間（閉店まで）</span><span><i style={{ background: 'var(--ink)', opacity: 0.2 }} />閉店後</span></div>
-      <p className="sohelp">その日の閉店（店ごとに、全商品のうち最後に売れた時刻）より2時間以上早く売れなくなった売れ筋{scope ? `（${LV[scope[0]]}「${scn}」の中）` : ''}。「あと約○点」は、ふだんの時間の売れ方から見て閉店までに売れたはずの数。行をタップで下に日別の推移。</p>
+      <div className="soleg"><span><i style={{ background: 'var(--co)' }} />時間ごとの販売数</span><span><i style={{ background: '#ef5d6b' }} />売れていない時間（店全体の最終販売まで）</span><span><i style={{ background: 'var(--ink)', opacity: 0.2 }} />店全体の最終販売より後</span></div>
+      <p className="sohelp">その日の店全体の最終販売（店ごとに、全商品のうち最後に売れた時台。営業時間ではありません）より2時間以上早く売れなくなった売れ筋{scope ? `（${LV[scope[0]]}「${scn}」の中）` : ''}。「あと約○点」は、ふだんの時間の売れ方（参照日）から見て、その時台までに売れたはずの数。行をタップで下に日別の推移。</p>
       {list.error && <p className="err">集計できませんでした：{list.error}</p>}
-      {list.data && (C == null ? <p className="son">この日はこの店の販売がありません</p>
-        : !res.length ? <p className="son">閉店より早く売れなくなった売れ筋はありませんでした</p>
+      {list.data && (C == null ? <p className="son">この日は、この店の販売記録がありません（データが無いので判断できません）</p>
+        : !res.length ? <p className="son">店全体の最終販売より早く売れなくなった売れ筋はありませんでした</p>
           : <SoList ds={ds} res={res} C={C} it={it} onPick={(i) => upd({ it: i })} />)}
       {trend.error && <p className="err">日別推移を集計できませんでした：{trend.error}</p>}
       {it != null && itOut && <p className="sohelp">「{ds.levels[3][it][0]}」はこの日の一覧には入っていません（日別推移だけ表示）。</p>}
@@ -105,8 +106,6 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
 /** 長い名前は … で切る */
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-/** 閉店の表示：その時台の終わり（23時台まで売れていれば「24時」、24時台＝翌0時台なら「翌1時」） */
-const closeLabel = endTime;
 
 function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [string, number, string][][] }; res: SoRow[]; C: number; it: number | null; onPick: (i: number) => void }) {
   const NH = ds.hours.length, W = 340, L0 = 118, R = 6, rowH = 44, T = 14;
@@ -120,14 +119,14 @@ function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [st
     <svg className="sosv" viewBox={`0 0 ${W} ${Ht}`} aria-label="売り切れの疑いの商品">
       {ds.hours.map((h, k) => (k % 2 ? null : <g key={h}><line x1={x(k)} x2={x(k)} y1={T - 6} y2={Ht - 16} stroke="var(--line)" opacity={0.6} /><text x={x(k)} y={Ht - 3} textAnchor="middle" className="soax">{h}</text></g>))}
       <rect x={x(C) + cw / 2 + 1} y={T - 6} width={Math.max(0, W - R - x(C) - cw / 2 - 1)} height={Ht - 16 - T + 6} fill="var(--ink)" fillOpacity={0.1} />
-      <text x={(x(C) + W) / 2} y={T + 4} textAnchor="middle" className="soax">閉店後</text>
+      <text x={(x(C) + W) / 2} y={T + 4} textAnchor="middle" className="soax">店の最終販売より後</text>
       {res.map((r, j) => {
         const yy = T + rowH * j + rowH / 2, mx = Math.max(...r.hq) || 1;
         return (
-          <g key={r.i} className={'sor' + (it === r.i ? ' on' : '')} {...tapRow(() => onPick(r.i))} aria-label={`${ds.levels[3][r.i][0]} ${r.q}点、あと約${Math.round(r.ex)}点`}>
+          <g key={r.i} className={'sor' + (it === r.i ? ' on' : '')} {...tapRow(() => onPick(r.i))} aria-label={`${ds.levels[3][r.i][0]} ${r.q}点、あと約${Math.round(r.ex)}点${r.ref != null ? `、推定に使えた参照日 ${r.ref}日` : ''}`}>
             <rect x={0} y={yy - rowH / 2} width={W} height={rowH} rx={6} className="sobg" />
             <text x={L0 - 6} y={yy - 1} textAnchor="end" className="sonm">{clip(ds.levels[3][r.i][0], 10)}</text>
-            <text x={L0 - 6} y={yy + 11} textAnchor="end" className="soax">{r.q}点・あと約{Math.round(r.ex)}点</text>
+            <text x={L0 - 6} y={yy + 11} textAnchor="end" className="soax">{r.q}点・あと約{Math.round(r.ex)}点{r.ref != null ? `（参照${r.ref}日）` : ''}</text>
             {r.hq.map((v, k) => (v > 0 ? <rect key={k} x={x(k) - cw / 2} y={yy + 2 - (12 * v) / mx} width={cw} height={Math.max(1.5, (12 * v) / mx)} rx={1} fill="var(--co)" /> : null))}
             <rect x={x(r.L) + cw / 2 + 1} y={yy + 1} width={Math.max(0, x(C) - x(r.L))} height={3} rx={1.5} fill="#ef5d6b" />
           </g>
@@ -157,8 +156,8 @@ export function SoTrend({ ds, name, store, pts }: { ds: { hours: number[]; dates
   const n = pts.filter((p) => (p.gap ?? 0) >= 2).length, act = pts.filter((p) => p.l != null).length;
   return (
     <div className="sotrw">
-      <p className="sost">「{name}」最後に売れた時刻の日別推移<small>{store}店</small></p>
-      <svg className="sosv" ref={svgRef} viewBox={`0 0 ${W} ${Ht}`} role="img" aria-label={`${name}の最後に売れた時刻の日別推移`} onClick={(e) => pickAt(e.clientX)} style={{ cursor: 'pointer' }}>
+      <p className="sost">「{name}」最終販売の時台の日別推移<small>{store}店</small></p>
+      <svg className="sosv" ref={svgRef} viewBox={`0 0 ${W} ${Ht}`} role="img" aria-label={`${name}の最終販売の時台の日別推移`} onClick={(e) => pickAt(e.clientX)} style={{ cursor: 'pointer' }}>
         {pick && <rect x={x(pi!) - bw / 2} y={T} width={Math.max(2, bw)} height={Ht - T - B + 22} fill="var(--co)" fillOpacity={0.15} />}
         {ds.hours.map((h, k) => (k % 4 ? null : <g key={h}><line x1={L} x2={W - R} y1={y(k)} y2={y(k)} stroke="var(--line)" opacity={0.6} /><text x={L - 4} y={y(k) + 3} textAnchor="end" className="soax">{h}時</text></g>))}
         {segs(pts.map((p, i) => (p.c == null ? null : `${x(i)},${y(p.c)}`))).map((s, j) => <polyline key={'c' + j} fill="none" stroke="var(--mut)" strokeWidth={1.5} strokeDasharray="4 3" points={s.join(' ')} />)}
@@ -172,17 +171,17 @@ export function SoTrend({ ds, name, store, pts }: { ds: { hours: number[]; dates
       <div className="sonav">
         <button className="ib" aria-label="前の日" disabled={pi === 0} onClick={() => setPi(pi == null ? pts.length - 1 : Math.max(0, pi - 1))}>‹</button>
       <p className="soinfo" aria-live="polite">{pick
-        ? <><b>{ds.dates[pick.d].label}</b>　{pick.l != null ? `最後に売れた ${hn(ds.hours[pick.l])}` : '販売なし'}　／　閉店 {pick.c != null ? closeLabel(ds.hours[pick.c]) : '—'}{(pick.gap ?? 0) >= 2 && <em>　閉店の{pick.gap}時間前に止まった</em>}</>
+        ? <><b>{ds.dates[pick.d].label}</b>　商品：{pick.l != null ? `最終販売 ${hn(ds.hours[pick.l])}` : pick.c != null ? '販売記録なし' : 'データが無く不明'}　／　店全体：{pick.c != null ? `最終販売 ${hn(ds.hours[pick.c])}` : 'データが無く不明'}{(pick.gap ?? 0) >= 2 && <em>　店全体より{pick.gap}時間早い</em>}</>
         : 'グラフをタップ（または ‹ ›）でその日の詳細'}</p>
         <button className="ib" aria-label="次の日" disabled={pi === pts.length - 1} onClick={() => setPi(pi == null ? 0 : Math.min(pts.length - 1, pi + 1))}>›</button>
       </div>
-      <div className="soleg"><span><i style={{ background: 'var(--co)' }} />最後に売れた時刻</span>{pts.length <= 31 && <span>×＝店は開いていたが売れなかった日</span>}<span><i style={{ background: '#ef5d6b' }} />閉店の2時間以上前に止まった日</span><span><i className="dash" />閉店（店の全商品で最後に売れた時刻）</span><span><i style={{ background: 'var(--co)', opacity: 0.5 }} />販売数</span></div>
-      <p className="soread">売れた{act}日のうち、閉店の2時間以上前に止まった日は<b>{n}日</b>。{n >= 3 ? 'たびたび早く止まっている → 発注量そのものが少ない可能性。' : n ? '特定の日だけ → その日の需要の読み違い。' : 'ふだんは閉店まで売れている。'}</p>
+      <div className="soleg"><span><i style={{ background: 'var(--co)' }} />商品の最終販売</span>{pts.length <= 31 && <span>×＝店の販売はあったが、この商品の販売記録なし</span>}<span><i style={{ background: '#ef5d6b' }} />店全体より2時間以上早く止まった日</span><span><i className="dash" />店全体の最終販売（全商品で最後に売れた時台）</span><span><i style={{ background: 'var(--co)', opacity: 0.5 }} />販売数</span></div>
+      <p className="soread">売れた{act}日のうち、店全体の最終販売より2時間以上早く止まった日は<b>{n}日</b>。{n >= 3 ? 'たびたび早く止まっている → 発注量そのものが少ない可能性。' : n ? '特定の日だけ → その日の需要の読み違い。' : 'ふだんは店全体の最終販売の近くまで売れている。'}</p>
     </div>
   );
 }
 
-/** 1商品の「最後に売れた時刻」と閉店の日別（日別推移の元） */
+/** 1商品の最終販売の時台と、店全体の最終販売の日別（日別推移の元） */
 export function useItemTrend(st: number | null, it: number | null, tds: number[]) {
   const ds = useApp((s) => s.ds)!;
   const hi = useMemo(() => hourIndex(ds), [ds]);
@@ -195,8 +194,8 @@ export function useItemTrend(st: number | null, it: number | null, tds: number[]
 }
 
 /**
- * 閉店時刻の一覧（縦：日、横：店）。閉店＝その日に店の全商品で最後に売れた時台の終わり。
- * その店のいつもの閉店（期間でいちばん多い時刻）より早い日に「早」と印。タップでその店・日の売り切れの疑いへ
+ * 店全体の最終販売の一覧（縦：日、横：店）。その日に店の全商品で最後に売れた時台（営業時間ではない）。
+ * その店のいつも（期間でいちばん多い時台）より早い日に「早」と印。売上の無い日は「記録なし」。タップでその店・日の売り切れの疑いへ
  */
 function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d: number | null; onPick: (st: number, d: number) => void }) {
   const ds = useApp((s) => s.ds)!;
@@ -208,7 +207,7 @@ function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d:
   });
   return (
     <>
-      <p className="sohelp">閉店＝その日に店の全商品で最後に売れた時台の終わり（23時台に売れていれば24時、深夜0時台なら翌1時）。いつもの閉店より早い日に「早」。マスをタップでその店・日の売り切れの疑いへ。</p>
+      <p className="sohelp">その日に店の全商品で最後に売れた時台です。営業時間を取り込んでいるわけではないので、閉店時刻とは限りません。いつもより早い日に「早」、売上の記録が無い日は「記録なし」。マスをタップでその店・日の売り切れの疑いへ。</p>
       <SqlNote q={q} />
       {q.data && (
         <div className="mx clt">
@@ -217,17 +216,17 @@ function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d:
               <tr><th>日付</th>{ds.stores.map((x) => <th key={x}>{x}店</th>)}</tr>
             </thead>
             <tbody>
-              <tr className="mt"><th>いつも</th>{usual.map((u, i) => <td key={i}>{u != null ? closeLabel(u) : '—'}</td>)}</tr>
+              <tr className="mt"><th>いつも</th>{usual.map((u, i) => <td key={i}>{u != null ? hn(u) : '—'}</td>)}</tr>
               {pd.map((dd) => (
                 <tr key={dd}>
                   <th>{ds.dates[dd].label}</th>
                   {ds.stores.map((_, i) => {
                     const c = q.data![i].get(dd), early = c != null && usual[i] != null && c < usual[i]!;
-                    if (c == null) return <td key={i} className="off">休</td>;
+                    if (c == null) return <td key={i} className="off">記録なし</td>;
                     return (
                       <td key={i} className={(early ? 'early' : '') + (st === i && d === dd ? ' on' : '')} {...tapRow(() => onPick(i, dd))}
-                        aria-label={`${ds.stores[i]}店 ${ds.dates[dd].label} 閉店${closeLabel(c)}${early ? '（いつもより早い）' : ''}`}>
-                        {closeLabel(c)}{early && <em>早</em>}
+                        aria-label={`${ds.stores[i]}店 ${ds.dates[dd].label} 店全体の最終販売 ${hn(c)}${early ? '（いつもより早い）' : ''}`}>
+                        {hn(c)}{early && <em>早</em>}
                       </td>
                     );
                   })}
@@ -264,17 +263,18 @@ function SoSumView({ pd, st, scope, onPick }: { pd: number[]; st: number; scope:
   const top = (q.data ?? []).slice(0, 30), mx = Math.max(1, ...top.map((x) => x.days.length));
   return (
     <>
-      <p className="sohelp">{ds.stores[st]}店で、期間（{pd.length}日）のうち閉店より2時間以上早く売れなくなった日の数。<b>日数が多い商品は、発注量そのものを見直す候補</b>。行をタップで、いちばん最近のその日の詳しい形へ。</p>
+      <p className="sohelp">{ds.stores[st]}店で、期間（{pd.length}日）のうち、店全体の最終販売より2時間以上早く売れなくなった日の数{q.data ? `（疑いのあった${q.data.length}商品${q.data.length > top.length ? `のうち、多い順に${top.length}件` : ''}）` : ''}。「参照」は推定に使えた、ほかの日の数。<b>日数が多い商品は、発注量そのものを見直す候補</b>。行をタップで、いちばん新しいその日の詳しい形へ。</p>
       <SqlNote q={q} what="期間のまとめの集計" />
-      {q.data && !top.length && <p className="son">期間の中で、閉店より早く売れなくなった売れ筋はありませんでした</p>}
+      {q.data && !top.length && <p className="son">期間の中で、店全体の最終販売より早く売れなくなった売れ筋はありませんでした</p>}
       {top.length > 0 && (
         <table className="sost2">
-          <thead><tr><th>商品</th><th>疑いの日</th><th>あと約（合計）</th></tr></thead>
+          <thead><tr><th>商品</th><th>疑いの日</th><th>あと約（合計）</th><th>参照</th></tr></thead>
           <tbody>{top.map((r) => (
             <tr key={r.i} {...tapRow(() => onPick(r.i, r.days[r.days.length - 1]))} aria-label={`${ds.levels[3][r.i][0]}：${r.days.length}日`}>
               <th>{ds.levels[3][r.i][0]}</th>
               <td><span className="sobar"><i style={{ width: `${(r.days.length / mx) * 100}%` }} /></span>{r.days.length}日</td>
               <td>{Math.round(r.ex).toLocaleString()}点<small>{money(r.yen, v.unit)}</small></td>
+              <td>{r.ref}日</td>
             </tr>))}
           </tbody>
         </table>
