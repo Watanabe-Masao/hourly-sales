@@ -7,7 +7,7 @@ import type { Dataset } from '../data/importer';
 import { remapView, sanitizeView } from '../lib/remap';
 
 export type Axis = 'date' | 'hour' | 'store';
-export type Metric = 'a' | 'q' | 'p' | 'd'; // 金額・数量・単価・値引
+export type Metric = 'a' | 'q' | 'p' | 'd' | 'l'; // 金額・数量・単価・値引・最終販売（時台）
 export type View = {
   path: number[]; // 部門→ライン→クラス の番号
   flat: number | null; // 階層を飛ばした一覧（3=商品）

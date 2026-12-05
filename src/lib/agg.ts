@@ -7,7 +7,8 @@ import { selWhere } from './cond';
 import { periodDates } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
-export type Cell = [number, number, number, number];
+/** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台、e＝店全体より2時間以上早い */
+export type Cell = [number, number, number, number] & { l?: number; e?: boolean };
 export const zero = (): Cell => [0, 0, 0, 0];
 export const addTo = (a: Cell, b: Cell) => { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; a[3] += b[3]; return a; };
 
@@ -17,6 +18,7 @@ export function metricVal(c: Cell, m: View['metric']): number | null {
   if (m === 'q') return c[0];
   if (m === 'a') return c[1];
   if (m === 'd') return -c[2];
+  if (m === 'l') return c.l ?? null;
   return c[0] ? c[1] / c[0] : null;
 }
 
@@ -62,11 +64,8 @@ export function exFlag(ex: string[]): string {
   return c.length ? `(${c.join(' OR ')})` : 'FALSE';
 }
 
-/** 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む）。外した項目も行には出すので、印 x をつけて取る */
-/** dates を渡すと、期間の代わりにその日で集計する（比べる期間用） */
-/** 表の集計。sd を渡すと、期間の代わりにその店・日の組（店×SD＋日）だけを集計する（比べるとき） */
-export function tableSql(ds: Dataset, v: View, sd?: number[]): string {
-  const rl = rowLevel(v);
+/** 表の集計の条件（期間・店・開いている階層・絞り込み・時間帯）。最終販売の集計も同じ条件で取る */
+export function tableWhere(ds: Dataset, v: View, sd?: number[]): string[] {
   const w: string[] = [];
   w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(periodDates(ds, v.period, v.from, v.to)));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
@@ -74,6 +73,16 @@ export function tableSql(ds: Dataset, v: View, sd?: number[]): string {
   w.push(...selWhere(v.sel));
   // 時間帯の絞り込み。列が時間帯のときは全時間を出して、範囲の外は薄く表示する
   if (v.axis !== 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
+  return w;
+}
+
+/**
+ * 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む）。外した項目も行には出すので、印 x をつけて取る。
+ * sd を渡すと、期間の代わりにその店・日の組（店×SD＋日）だけを集計する（比べるとき）
+ */
+export function tableSql(ds: Dataset, v: View, sd?: number[]): string {
+  const rl = rowLevel(v);
+  const w = tableWhere(ds, v, sd);
   return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, ${SUMS}
     FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
