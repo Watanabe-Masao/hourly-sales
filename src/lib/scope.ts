@@ -1,6 +1,7 @@
 // グラフと内訳パネルの範囲（どの項目を・どの店・日・時間で見るか）と、その集計
 import type { Dataset } from '../data/importer';
 import { LCOL, SUMS, inList, storeW, exNode } from './sql';
+import { selWhere, type Cond } from './cond';
 import { zero, addTo, type Cell } from './agg';
 
 /** 項目：[階層, 番号]。[-1, 0] は全部門 */
@@ -55,33 +56,36 @@ export function exWhere(ds: Dataset, ex: string[], keep?: Node): string[] {
   return out;
 }
 
+/** 集計の条件（絞り込み＋除外）。どの集計にもこれで付ける */
+export const condWhere = (ds: Dataset, c: Cond, keep?: Node): string[] => [...selWhere(c.sel), ...exWhere(ds, c.ex, keep)];
+
 
 /** 内訳の階層（商品なら商品そのもの） */
 export const kidLevel = (n: Node) => Math.min(n[0] + 1, 3);
 
-export function panelSql(ds: Dataset, sc: Scope, pdates: number[], ex: string[]) {
+export function panelSql(ds: Dataset, sc: Scope, pdates: number[], c: Cond) {
   const kc = LCOL[kidLevel(sc.node)];
-  const nw = [...storeW(sc.store), ...nodeWhere(sc.node), ...exWhere(ds, ex, sc.node)];
+  const nw = [...storeW(sc.store), ...nodeWhere(sc.node), ...condWhere(ds, c, sc.node)];
   const par = parentOf(ds, sc.node);
   const pc = nodeWhere(par)[0] || 'TRUE';
   return {
     kidsH: `SELECT ${kc} AS k, h AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(sc.dates), ...nw].join(' AND ')} GROUP BY 1, 2`,
     kidsD: `SELECT ${kc} AS k, d AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(pdates), 'h IN ' + inList(sc.hours), ...nw].join(' AND ')} GROUP BY 1, 2`,
     tot: `SELECT sum(q) FILTER (WHERE ${pc})::DOUBLE AS pq, sum(a) FILTER (WHERE ${pc})::DOUBLE AS pa, sum(disc) FILTER (WHERE ${pc})::DOUBLE AS pd, sum(disc_ex) FILTER (WHERE ${pc})::DOUBLE AS px, ${SUMS}
-      FROM facts WHERE ${['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...exWhere(ds, ex, sc.node)].join(' AND ')}`,
+      FROM facts WHERE ${['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...condWhere(ds, c, sc.node)].join(' AND ')}`,
   };
 }
 
 /** 項目の時間別（自分と、一つ下の階層ごと） */
-export function nodeHoursSql(ds: Dataset, n: Node, sc: Scope, ex: string[]) {
-  const w = ['d IN ' + inList(sc.dates), ...storeW(sc.store), ...nodeWhere(n), ...exWhere(ds, ex, n)];
+export function nodeHoursSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
+  const w = ['d IN ' + inList(sc.dates), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT ${LCOL[kidLevel(n)]} AS k, h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
 
 /** 同じ階層の項目それぞれの合計（今の範囲） */
-export function siblingSql(ds: Dataset, n: Node, sc: Scope, mi: number, ex: string[]) {
+export function siblingSql(ds: Dataset, n: Node, sc: Scope, mi: number, c: Cond) {
   const par = parentOf(ds, n);
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(par), ...exWhere(ds, ex, n)];
+  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(par), ...condWhere(ds, c, n)];
   return `SELECT ${LCOL[n[0]]} AS k, sum(${mi ? 'a' : 'q'})::DOUBLE AS v FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
 }
 
@@ -167,8 +171,8 @@ export function squarify<T extends { a: number }>(items: T[], x: number, y: numb
 }
 
 /** 日×時台の合計（日×時間帯の表・プレビュー） */
-export function matrixSql(ds: Dataset, n: Node, sc: Scope, ex: string[]) {
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...exWhere(ds, ex, n)];
+export function matrixSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
+  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT d, h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
 
@@ -176,8 +180,8 @@ export function matrixSql(ds: Dataset, n: Node, sc: Scope, ex: string[]) {
 export const openDaysSql = (st: number, dates: number[]) => `SELECT DISTINCT d FROM facts WHERE store = ${st | 0} AND d IN ${inList(dates)}`;
 
 /** 項目の中の商品ランキング（上位 limit 件と全件数） */
-export function itemRankSql(ds: Dataset, n: Node, sc: Scope, ex: string[], limit = 6) {
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...exWhere(ds, ex, n)];
+export function itemRankSql(ds: Dataset, n: Node, sc: Scope, c: Cond, limit = 6) {
+  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT item AS k, sum(a)::DOUBLE AS v, count(*) OVER () AS n FROM facts WHERE ${w.join(' AND ')} GROUP BY 1 ORDER BY 2 DESC LIMIT ${limit | 0}`;
 }
 

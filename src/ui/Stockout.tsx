@@ -1,7 +1,7 @@
 // 売り切れの疑い ＋ 選んだ商品の「最後に売れた時刻」の日別推移（連動しているのでセットで見せる）
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSql } from '../data/useSql';
-import { useApp, LV } from '../state/store';
+import { useApp, useCond, LV } from '../state/store';
 import { periodDates, hn, endTime } from '../lib/period';
 import { periodItemHoursSql, soSummary, closeSql, hourIndex, itemHoursSql, itemTrendSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
@@ -18,6 +18,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
+  const cond = useCond();
   const pd = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
   const scope: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
   const [s, setS] = useState<SoState>(init);
@@ -42,7 +43,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const NH = ds.hours.length;
   const ref = useMemo(() => (d == null ? [] : refDates(pd, d, ds.dates.length)), [pd, d, ds]);
   const tds = useMemo(() => (d == null ? [] : trendDates(pd, d, ds.dates.length)), [pd, d, ds]);
-  const list = useSql(st != null && d != null ? [closeSql(st, [d]), itemHoursSql(ds, st, [d], scope, v.ex), itemHoursSql(ds, st, ref, scope, v.ex)] : null, ([c, day, prof]) => {
+  const list = useSql(st != null && d != null ? [closeSql(st, [d]), itemHoursSql(ds, st, [d], scope, cond), itemHoursSql(ds, st, ref, scope, cond)] : null, ([c, day, prof]) => {
     const C = c[0] ? hi.get(Number(c[0].c)) ?? null : null;
     const dm = new Map<number, [number, number][]>();
     for (const r of day) { const k = Number(r.k), x = hi.get(Number(r.x)); if (x == null) continue; let a = dm.get(k); if (!a) dm.set(k, (a = Array.from({ length: NH }, () => [0, 0] as [number, number]))); a[x][0] += Number(r.q); a[x][1] += Number(r.a); }
@@ -244,9 +245,10 @@ function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d:
 function SoSumView({ pd, st, scope, onPick }: { pd: number[]; st: number; scope: Node | null; onPick: (it: number, d: number) => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
+  const cond = useCond();
   const hi = useMemo(() => hourIndex(ds), [ds]);
   const ok = pd.length >= 5;
-  const q = useSql(ok ? [closeSql(st, pd), periodItemHoursSql(ds, st, pd, scope, v.ex)] : null, ([c, r]) => {
+  const q = useSql(ok ? [closeSql(st, pd), periodItemHoursSql(ds, st, pd, scope, cond)] : null, ([c, r]) => {
     const close = new Map<number, number>();
     c.forEach((z) => { const k = hi.get(Number(z.c)); if (k != null) close.set(Number(z.d), k); });
     const days = new Map<number, Map<number, [number, number][]>>();

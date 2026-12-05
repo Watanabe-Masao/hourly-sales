@@ -11,6 +11,7 @@ import { Shell } from './Shell';
 import { changeView } from './toast';
 import { CMP_LABEL, type CmpMode } from '../lib/compare';
 import { SqlNote } from './SqlNote';
+import { selWhere } from '../lib/cond';
 
 export type CalTab = 'd' | 'h';
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
@@ -56,7 +57,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
 
   // 日ごと・時間ごとの売上（今の店・階層・除外で）
   const node: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
-  const base = [...(v.store >= 0 ? [`store = ${v.store | 0}`] : []), ...(node ? nodeWhere(node) : []), ...exWhere(ds, effectiveEx(ds, v))];
+  const base = [...(v.store >= 0 ? [`store = ${v.store | 0}`] : []), ...(node ? nodeWhere(node) : []), ...selWhere(v.sel), ...exWhere(ds, effectiveEx(ds, v))];
   const dq = useSql([`SELECT d, sum(a)::DOUBLE AS a FROM facts ${base.length ? 'WHERE ' + base.join(' AND ') : ''} GROUP BY 1`, ...(v.store >= 0 ? [openDaysSql(v.store, ds.dates.map((_, i) => i))] : [])],
     ([r, o]) => ({ day: new Map(r.map((z) => [Number(z.d), Number(z.a)])), open: o ? new Set(o.map((z) => Number(z.d))) : null }));
   const hq = useSql([`SELECT h, sum(a)::DOUBLE AS a FROM facts WHERE ${['d BETWEEN ' + (a | 0) + ' AND ' + (b | 0), ...base].join(' AND ')} GROUP BY 1`],

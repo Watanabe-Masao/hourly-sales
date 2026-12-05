@@ -7,6 +7,7 @@ import { tableSql } from '../lib/agg';
 import { panelSql } from '../lib/scope';
 import { closeSql } from '../lib/stockout';
 import { exKey } from '../lib/sql';
+import { NOSEL } from '../lib/cond';
 import { initialView, type View } from '../state/store';
 
 const rec = (store: string, ymd: string, dept: string, item: string, hs: [number, number, number][]): Rec => ({
@@ -54,11 +55,19 @@ describe('SQL を DuckDB で動かす', () => {
   });
   it('パネル：合計は除外を引き、時間で絞る', async () => {
     const all = ds.dates.map((_, i) => i);
-    const s = panelSql(ds, { node: [-1, 0], store: -1, dates: all, hours: [9, 10, 11] }, all, [exKey(0, dept('62'))]);
+    const s = panelSql(ds, { node: [-1, 0], store: -1, dates: all, hours: [9, 10, 11] }, all, { ex: [exKey(0, dept("62"))], sel: NOSEL });
     const [t] = await q(s.tot);
     expect(t.a).toBe(700);
     const kids = await q(s.kidsH);
     expect(kids.every((x) => x.k === dept('61'))).toBe(true);
+  });
+  it('絞り込み：選んだ部門だけを集計する（表もパネルも）', async () => {
+    const sel = [[dept('62')], [], [], []];
+    const r = await q(tableSql(ds, view({ axis: 'date', sel })));
+    expect(r.reduce((s, x) => s + (x.a as number), 0)).toBe(350);
+    const all = ds.dates.map((_, i) => i);
+    const [t] = await q(panelSql(ds, { node: [-1, 0], store: -1, dates: all, hours: ds.hours }, all, { ex: [], sel }).tot);
+    expect(t.a).toBe(350);
   });
   it('売り切れ：閉店は、その日に売れた最後の時台', async () => {
     const r = await q(closeSql(ds.stores.indexOf('01'), [0, 1]));

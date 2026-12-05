@@ -2,6 +2,7 @@
 import type { Dataset } from '../data/importer';
 import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS } from './sql';
+import { selWhere } from './cond';
 import { periodDates } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
@@ -69,6 +70,7 @@ export function tableSql(ds: Dataset, v: View, dates0?: number[]): string {
   w.push(datesW(dates));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
+  w.push(...selWhere(v.sel));
   // 時間帯の絞り込み。列が時間帯のときは全時間を出して、範囲の外は薄く表示する
   if (v.axis !== 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
   return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, ${SUMS}

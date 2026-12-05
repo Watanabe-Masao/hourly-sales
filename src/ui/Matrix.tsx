@@ -1,7 +1,7 @@
 // 日×時間帯の表（縦：日付、横：時間帯、マス：上段 金額／下段 数量）。マスをタップでグラフと内訳、長押しでプレビュー
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
-import { useApp } from '../state/store';
+import { useApp, useCond } from '../state/store';
 import { addTo, zero, type Cell } from '../lib/agg';
 import { fmtInt } from '../lib/fmt';
 import { ancestors, matrixSql, nodeName, openDaysSql, type Node, type Scope } from '../lib/scope';
@@ -16,11 +16,12 @@ export function Matrix({ sc, mode0, onClose, onCell, onPeek }: {
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
+  const cond = useCond();
   const set = useApp((s) => s.set);
   const titleId = useId();
   useHintOnce('sh');
   const n: Node = sc.node;
-  const q = useSql([matrixSql(ds, n, sc, v.ex), ...(sc.store >= 0 ? [openDaysSql(sc.store, sc.dates)] : [])], ([m, o]) => {
+  const q = useSql([matrixSql(ds, n, sc, cond), ...(sc.store >= 0 ? [openDaysSql(sc.store, sc.dates)] : [])], ([m, o]) => {
     const cells = new Map<string, Cell>(), rowT = new Map<number, Cell>(), colT = new Map<number, Cell>(), all = zero();
     for (const r of m) {
       const d = Number(r.d), h = Number(r.x), c: Cell = [Number(r.q), Number(r.a), Number(r.disc), Number(r.dx)];

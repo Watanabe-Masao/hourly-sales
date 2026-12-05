@@ -1,4 +1,5 @@
 // 時間の売れ方：内訳どうしの累積カーブ／ピーク時刻。選んだ項目は、その場で中身まで展開できる
+import type { Cond } from '../../lib/cond';
 import { useMemo, useState } from 'react';
 import type { Dataset } from '../../data/importer';
 import { useSql } from '../../data/useSql';
@@ -14,7 +15,7 @@ export function KidsTime({ ds, data, ids, color, hl, setHl, mi, ox, line, setLin
   ds: Dataset; data: PanelData; ids: number[]; color: (id: number) => string;
   hl: number | null; setHl: (id: number | null) => void; mi: number; ox: (i: number) => boolean;
   line: 'cum' | 'disc'; setLine: (l: 'cum' | 'disc') => void;
-  sc: Scope; ex: string[]; fmt: (x: number) => string;
+  sc: Scope; ex: Cond; fmt: (x: number) => string;
   dp: Node[] | null; setDp: (d: Node[] | null) => void;
 }) {
   const [mode, setMode] = useState<'cum' | 'peak'>('cum');
@@ -92,7 +93,7 @@ function PeakDots({ ids, ser, color, nm, hl, hs, onTap }: {
 /** 選んだ項目の時間別と、その中身（一つ下の階層）。中身をタップすると、その場で一段深く */
 function Detail({ ds, dp, setDp, color, mi, ox, line, setLine, sc, ex, fmt, onClose }: {
   ds: Dataset; dp: Node[]; setDp: (d: Node[]) => void; color: string; mi: number; ox: (i: number) => boolean;
-  line: 'cum' | 'disc'; setLine: (l: 'cum' | 'disc') => void; sc: Scope; ex: string[]; fmt: (x: number) => string; onClose: () => void;
+  line: 'cum' | 'disc'; setLine: (l: 'cum' | 'disc') => void; sc: Scope; ex: Cond; fmt: (x: number) => string; onClose: () => void;
 }) {
   const cur = dp[dp.length - 1];
   const [all, setAll] = useState(false);

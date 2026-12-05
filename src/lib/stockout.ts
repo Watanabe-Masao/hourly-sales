@@ -2,7 +2,8 @@
 //  ・閉店＝店ごと・その日の、全商品のうち最後に売れた時台（23時台に売れていれば閉店は24時）
 //  ・「あと約○点」＝ふだんの時間の売れ方（参照日）から見て、閉店までに売れたはずの数
 import type { Dataset } from '../data/importer';
-import { exWhere, nodeWhere, type Node } from './scope';
+import { condWhere, nodeWhere, type Node } from './scope';
+import type { Cond } from './cond';
 import { inList } from './sql';
 
 
@@ -11,8 +12,8 @@ export const closeSql = (st: number, dates: number[]) =>
   `SELECT d, max(h) AS c FROM (SELECT d, h FROM facts WHERE store = ${st | 0} AND d IN ${inList(dates)} GROUP BY d, h HAVING sum(q) > 0) GROUP BY d`;
 
 /** 商品×時台の販売数（範囲の項目の中だけ、外した項目は除く） */
-export function itemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, ex: string[]) {
-  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...exWhere(ds, ex, scope ?? undefined)];
+export function itemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, c: Cond) {
+  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...condWhere(ds, c, scope ?? undefined)];
   return `SELECT item AS k, h AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
 
@@ -69,8 +70,8 @@ export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, n
 export const hourIndex = (ds: Dataset) => new Map(ds.hours.map((h, i) => [h, i]));
 
 /** 期間まとめ用：店の、期間の日×商品×時台の販売数と金額 */
-export function periodItemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, ex: string[]) {
-  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...exWhere(ds, ex, scope ?? undefined)];
+export function periodItemHoursSql(ds: Dataset, st: number, dates: number[], scope: Node | null, c: Cond) {
+  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...condWhere(ds, c, scope ?? undefined)];
   return `SELECT d, item AS k, h AS x, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 

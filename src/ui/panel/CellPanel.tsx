@@ -7,7 +7,7 @@
 //  ・問い合わせは useSql で（古い応答を捨てる・読み込み中・失敗）
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../../data/useSql';
-import { useApp, LV } from '../../state/store';
+import { useApp, useCond, LV } from '../../state/store';
 import { discRate, type Cell } from '../../lib/agg';
 import { money, fmtInt, DISC_DEF } from '../../lib/fmt';
 import {
@@ -45,6 +45,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
+  const cond = useCond();
   const set = useApp((s) => s.set);
   const [sc, setSc] = useState<Scope>(memo?.sc ?? init);
   const [orig, setOrig] = useState<Scope>(memo?.orig ?? init);
@@ -60,9 +61,9 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   const mi = v.metric === 'q' ? 0 : 1;
   const fmt = (x: number) => (mi ? money(x, v.unit) : fmtInt(x) + '点');
 
-  const sqls = useMemo(() => { const q = panelSql(ds, sc, pdates, v.ex); return [q.kidsH, q.kidsD, q.tot]; }, [ds, sc, pdates, v.ex]);
+  const sqls = useMemo(() => { const q = panelSql(ds, sc, pdates, cond); return [q.kidsH, q.kidsD, q.tot]; }, [ds, sc, pdates, cond]);
   const q = useSql(sqls, ([a, b, t]) => ({ sc, d: shapePanel(ds, sc, a as unknown as Row[], b as unknown as Row[], (t[0] || {}) as Record<string, number>) }));
-  const sibQ = useSql(sibOpen && sc.node[0] >= 0 ? [siblingSql(ds, sc.node, sc, mi, v.ex)] : null, ([r]) => {
+  const sibQ = useSql(sibOpen && sc.node[0] >= 0 ? [siblingSql(ds, sc.node, sc, mi, cond)] : null, ([r]) => {
     const m = new Map(r.map((x) => [Number(x.k), Number(x.v)]));
     return siblings(ds, sc.node).map((id) => ({ id, v: m.get(id) || 0 })).sort((a, b) => b.v - a.v);
   });
@@ -304,7 +305,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
 
       {kidsOK && (
         <KidsTime ds={ds} data={data} ids={ids} color={colorOf} hl={hlOk} setHl={setHl} mi={mi} ox={ox} line={line} setLine={setLine}
-          sc={dsc} ex={v.ex} fmt={fmt} dp={dp} setDp={setDp} />
+          sc={dsc} ex={cond} fmt={fmt} dp={dp} setDp={setDp} />
       )}
 
       {optD && (

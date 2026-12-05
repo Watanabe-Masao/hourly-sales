@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { NOSEL, fixSel, type Cond, type Sel } from '../lib/cond';
 // 画面の状態（何を・どの範囲で・どう並べて見ているか）
 import { create } from 'zustand';
 import type { Dataset } from '../data/importer';
@@ -17,6 +19,7 @@ export type View = {
   unit: 'k' | 'y';
   sk: string; sd: 'd' | 'a'; sx: boolean; // 並べ替え（キー・向き・明示したか）
   ex: string[]; // 集計から外す "階層:番号"
+  sel: Sel; // 階層ごとの絞り込み（複数可。空＝すべて）。開いている階層（path）と組で、保存しない
   hideEx: boolean; // 外した行を表から隠す
   cv: 'band' | 'abc' | 'disc'; // 商品のとき、構成比の場所に出すもの
   abc: 'A' | 'B' | 'C' | null; // ABC で表を絞る
@@ -25,14 +28,14 @@ export type View = {
 
 export const initialView: View = {
   path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', unit: 'k',
-  sk: 'tot', sd: 'd', sx: false, ex: [], hideEx: false, cv: 'band', abc: null, cmp: 'off',
+  sk: 'tot', sd: 'd', sx: false, ex: [], sel: NOSEL, hideEx: false, cv: 'band', abc: null, cmp: 'off',
 };
 
 const LS = 'hourly-sales.view';
 function restore(): View {
   try {
     const v = JSON.parse(localStorage.getItem(LS) || '{}');
-    return { ...initialView, ...v, path: [], flat: null };
+    return { ...initialView, ...v, path: [], flat: null, sel: NOSEL };
   } catch { return initialView; }
 }
 
@@ -44,7 +47,7 @@ type St = {
 };
 
 function save(v: View) {
-  try { const { path: _p, flat: _f, ...keep } = v; localStorage.setItem(LS, JSON.stringify(keep)); } catch { /* 保存できない環境では無視 */ }
+  try { const { path: _p, flat: _f, sel: _s, ...keep } = v; localStorage.setItem(LS, JSON.stringify(keep)); } catch { /* 保存できない環境では無視 */ }
 }
 
 export const useApp = create<St>((set) => ({
@@ -60,12 +63,19 @@ export const useApp = create<St>((set) => ({
   }),
   set: (p) => set((s) => {
     const v = { ...s.v, ...(typeof p === 'function' ? p(s.v) : p) };
+    // 開いている階層が変わったら、絞り込みをその下に合わせる
+    v.sel = fixSel(s.ds, v.path, v.sel);
     save(v);
     return { v };
   }),
 }));
 
 export const LV = ['部門', 'ライン', 'クラス', '商品'] as const;
+/** 集計の条件（絞り込み＋除外）。参照が変わらないように、ex と sel が同じなら同じものを返す */
+export function useCond(): Cond {
+  const ex = useApp((s) => s.v.ex), sel = useApp((s) => s.v.sel);
+  return useMemo(() => ({ ex, sel }), [ex, sel]);
+}
 export { LCOL } from '../lib/sql';
 /** 表の行の階層 */
 export const rowLevel = (v: View) => (v.flat != null && v.flat > v.path.length ? v.flat : Math.min(v.path.length, 3));
