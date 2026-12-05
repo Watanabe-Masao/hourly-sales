@@ -11,3 +11,6 @@ export function abcOf(items: { id: number; v: number }[]): { cls: Map<number, Ab
   v.forEach((x, i) => cls.set(x.id, i < nA ? 'A' : i < nB ? 'B' : 'C'));
   return { cls, cum, nA, nB, N: v.length };
 }
+
+/** ABC の絞り込みが効いているか（表・帯・見出しで同じ判定を使う） */
+export const abcActive = (v: { abc: Abc | null }, level: number) => v.abc != null && level === 3;

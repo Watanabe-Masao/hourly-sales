@@ -10,7 +10,10 @@ import { periodDates } from '../lib/period';
 import { exWhere, nodeWhere } from '../lib/scope';
 import { abcOf } from '../lib/abc';
 import { money } from '../lib/fmt';
-import { CMPC, OTHER } from './SalesTable';
+import { OTHER, deptColors } from './SalesTable';
+import { changeView } from './toast';
+import { SqlNote } from './SqlNote';
+import { useState } from 'react';
 import { useLongPress } from './useLongPress';
 import { tapRow } from './a11y';
 
@@ -54,8 +57,8 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
   let body: React.ReactNode = null;
 
   if (isItem && cv === 'abc') {
-    title = <>商品のABC・金額{v.abc ? <b className="abcon">{v.abc}だけ表示中 <button aria-label="ABCの絞り込みを外す" onClick={() => set({ abc: null })}>×</button></b> : '（範囲をタップで表を絞り込み）'}</>;
-    body = <AbcView items={live.map((r) => ({ id: r.id, v: r.t[1] }))} on={v.abc} onPick={(k) => set({ abc: v.abc === k ? null : k })} />;
+    title = <>商品のABC・金額{v.abc ? <b className="abcon">{v.abc}だけ表示中 <button aria-label="ABCの絞り込みを外す" onClick={() => changeView('ABCの絞り込みを外しました', () => set({ abc: null }))}>×</button></b> : '（範囲をタップで表を絞り込み）'}</>;
+    body = <AbcView items={live.map((r) => ({ id: r.id, v: r.t[1] }))} on={v.abc} onPick={(k) => changeView(v.abc === k ? 'ABCの絞り込みを外しました' : `表をABCの${k}だけにしました`, () => set({ abc: v.abc === k ? null : k }))} />;
   } else if (isItem && cv === 'disc') {
     title = '値引率×売上金額（点をタップでその商品）';
     body = <DiscView ds={ds} rows={live} onPick={(id) => onCell(id, null)} />;
@@ -63,22 +66,8 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
     title = `店舗比較（${LV[lvl]}の構成・${mLabel}）`;
     body = <StoreView data={data} top={top} val={val} />;
   } else if (daily) {
-    title = `${LV[lvl]}の構成比（日ごと・${mLabel}）　日をタップでその日のグラフ`;
-    const step = data.colKeys.length > 20 ? 7 : data.colKeys.length > 10 ? 2 : 1;
-    body = (
-      <>
-        <div className="cdc">{data.colKeys.map((k) => {
-          const vs = top.map((g) => val(data.rows.find((r) => r.id === g.id)?.c.get(k)));
-          const all = live.reduce((a, r) => a + val(r.c.get(k)), 0), oth = Math.max(0, all - vs.reduce((a, b) => a + b, 0));
-          return (
-            <button key={k} aria-label={`${ds.dates[k].label}の構成`} onClick={() => onCell(null, k)}>
-              {all ? <>{vs.map((x, i) => (x > 0 ? <i key={i} style={{ flex: x, background: top[i].c }} /> : null))}{oth > 0 && <i style={{ flex: oth, background: OTHER }} />}</> : null}
-            </button>
-          );
-        })}</div>
-        <div className="cdl">{data.colKeys.map((k, n) => <span key={k}>{n % step === 0 ? ds.dates[k].label.replace(/\(.*$/, '') : ''}</span>)}</div>
-      </>
-    );
+    title = `${LV[lvl]}の構成比（日ごと・${mLabel}）　タップで日を選ぶ`;
+    body = <DailyCols data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
   } else {
     body = <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${(g.p * 100).toFixed(0)}%`} onClick={() => tap(g.id)} />)}</div>;
   }
@@ -88,8 +77,8 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
   return (
     <section className="cmp" ref={box}>
       {isItem && (
-        <div className="cmptab" role="tablist">{([['band', '構成比'], ['abc', 'ABC'], ['disc', '値引']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={cv === k} onClick={() => set({ cv: k, abc: k === 'abc' ? v.abc : null })}>{l}</button>
+        <div className="cmptab">{([['band', '構成比'], ['abc', 'ABC'], ['disc', '値引']] as const).map(([k, l]) => (
+          <button key={k} aria-pressed={cv === k} onClick={() => { if (k === v.cv) return; if (v.abc && k !== 'abc') changeView('ABCの絞り込みを外しました', () => set({ cv: k, abc: null })); else set({ cv: k }); }}>{l}</button>
         ))}</div>
       )}
       <div className="cmph">{title}</div>
@@ -102,7 +91,8 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
 }
 
 function AbcView({ items, on, onPick }: { items: { id: number; v: number }[]; on: string | null; onPick: (k: 'A' | 'B' | 'C') => void }) {
-  const { cum, nA, nB, N } = useMemo(() => abcOf(items), [items]);
+  const key = items.map((x) => x.id + ':' + Math.round(x.v)).join(',');
+  const { cum, nA, nB, N } = useMemo(() => abcOf(items), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (N < 2) return null;
   const W = 340, L = 30, R = 6, T0 = 6, B = 18, Ht = 130, x = (i: number) => L + ((W - L - R) * i) / (N - 1), y = (c: number) => T0 + (Ht - T0 - B) * (1 - c);
   const st = Math.max(1, Math.ceil(N / 300));
@@ -128,6 +118,7 @@ function AbcView({ items, on, onPick }: { items: { id: number; v: number }[]; on
 }
 
 function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string][][] }; rows: TableData['rows']; onPick: (id: number) => void }) {
+  const dsAll = useApp((s) => s.ds)!;
   const its = rows.map((r) => [r.id, r.t[1], discRate(r.t)] as const).filter((x): x is readonly [number, number, number] => x[1] > 0 && x[2] != null).sort((a, b) => b[1] - a[1]).slice(0, 300);
   if (its.length < 2) return <p className="cxn">値引のある商品がありません</p>;
   // 部門をたどる
@@ -137,12 +128,10 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
   const lo = Math.log10(Math.max(1, Math.min(...its.map((x) => x[1])))), hi = Math.log10(Math.max(...its.map((x) => x[1]))) || 1;
   const x = (r: number) => L + ((W - L - R) * Math.max(0, Math.min(r, mr))) / mr;
   const y = (a: number) => T + (Ht - T - B) * (1 - (Math.log10(Math.max(1, a)) - lo) / (hi - lo || 1));
-  // 部門の色：部門の売上の順位で決める（全部門の表の帯と同じ考え方。色は部門について回る）
-  const dt = new Map<number, number>();
-  rows.forEach((r) => { const d = dept(r.id); dt.set(d, (dt.get(d) || 0) + Math.max(0, r.t[1])); });
-  const drank = [...dt.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => d);
-  const dcol = (d: number) => CMPC[drank.indexOf(d)] ?? OTHER;
-  const deps = drank.filter((d) => its.some(([id]) => dept(id) === d));
+  // 部門の色：固定の対応表（全部門の帯と同じ色。色は部門について回る）
+  const dmap = deptColors(dsAll);
+  const dcol = (d: number) => dmap.get(d) ?? OTHER;
+  const deps = [...new Set(its.map(([id]) => dept(id)))].sort((a, b) => (dmap.has(a) ? [...dmap.keys()].indexOf(a) : 99) - (dmap.has(b) ? [...dmap.keys()].indexOf(b) : 99));
   // 目盛り：1・2・5 × 10 のべき
   const ticks: number[] = [];
   for (let p = Math.floor(lo); p <= Math.ceil(hi); p++) for (const m of [1, 2, 5]) { const t = m * 10 ** p; const l = Math.log10(t); if (l >= lo - 1e-9 && l <= hi + 1e-9) ticks.push(t); }
@@ -152,10 +141,12 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
       <svg className="tsv" viewBox={`0 0 ${W} ${Ht}`} role="group" aria-label="値引率と売上">
         {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="tg" /><text x={L - 3} y={y(t) + 3} textAnchor="end" className="tax">{yl(t)}</text></g>)}
         {[0, 0.1, 0.2, 0.3, 0.4, 0.5].filter((r) => r <= mr + 1e-9).map((r) => <g key={r}><line x1={x(r)} x2={x(r)} y1={T} y2={Ht - B} className="tg" /><text x={x(r)} y={Ht - 5} textAnchor={r === 0 ? 'start' : Math.abs(r - mr) < 1e-9 ? 'end' : 'middle'} className="tax">{Math.round(r * 100)}%</text></g>)}
-        {its.map(([id, a, r]) => (
-          <circle key={id} cx={x(r)} cy={y(a)} r={4.5} fill={dcol(dept(id))} fillOpacity={0.85} stroke="var(--zone)" strokeWidth={1.2} className="dpt"
-            aria-label={`${ds.levels[3][id][0]} 値引率${(r * 100).toFixed(1)}% ${money(a, 'k')}`} {...tapRow(() => onPick(id))} />
-        ))}
+        {its.map(([id, a, r]) => <circle key={id} cx={x(r)} cy={y(a)} r={4.5} fill={dcol(dept(id))} fillOpacity={0.85} stroke="var(--zone)" strokeWidth={1.2} pointerEvents="none" />)}
+        {/* 当たり判定は見た目より大きく（小さい点でも押せるように）。キーボードで止まるのは売上の上位30まで */}
+        {its.map(([id, a, r], i) => (
+          <circle key={'h' + id} cx={x(r)} cy={y(a)} r={11} fill="transparent" className="dpt"
+            aria-label={`${ds.levels[3][id][0]} 値引率${(r * 100).toFixed(1)}% ${money(a, 'k')}`} {...tapRow(() => onPick(id))} tabIndex={i < 30 ? 0 : -1} />
+        )).reverse()}
       </svg>
       <div className="cxleg">{deps.map((d) => <span key={d}><i style={{ background: dcol(d) }} />{ds.levels[0][d][0]}</span>)}</div>
       <p className="cxn">右へ行くほど値引に頼って売れている。左上＝値引なしで売れる強い商品。縦は売上（対数の目盛り）。</p>
@@ -200,6 +191,7 @@ function StoreView({ data, top, val }: { data: TableData; top: { id: number; c: 
         );
       })}</div>
       <p className="cxl">時間帯の形（金額・各店の1日＝100%）</p>
+      <SqlNote q={q} />
       <svg className="tsv" viewBox={`0 0 ${W} ${Ht}`} role="img" aria-label="店ごとの時間帯の形">
         {[0, 0.5, 1].map((u) => <g key={u}><line x1={L} x2={W - R} y1={y(my * u)} y2={y(my * u)} className="tg" /><text x={L - 3} y={y(my * u) + 3} textAnchor="end" className="tax">{(my * u * 100).toFixed(0)}%</text></g>)}
         {hs.map((h, k) => (k % 2 ? null : <text key={h} x={x(k)} y={Ht - 4} textAnchor="middle" className="tax">{h}</text>))}
@@ -212,3 +204,44 @@ function StoreView({ data, top, val }: { data: TableData; top: { id: number; c: 
   );
 }
 
+
+/** 日ごとの構成比の柱。タップした位置にいちばん近い日を選び、日付と「その日のグラフ」を出す（柱が細くても選べる） */
+function DailyCols({ data, top, val, live, onOpen }: {
+  data: TableData; top: { id: number; c: string }[]; val: (c: { 0: number; 1: number } | undefined) => number; live: TableData['rows']; onOpen: (k: number) => void;
+}) {
+  const ds = useApp((s) => s.ds)!;
+  const [sel, setSel] = useState<number | null>(null);
+  const ks = data.colKeys, step = ks.length > 20 ? 7 : ks.length > 10 ? 2 : 1;
+  const byId = new Map(data.rows.map((r) => [r.id, r]));
+  const pick = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setSel(Math.max(0, Math.min(ks.length - 1, Math.floor(((e.clientX - r.left) / r.width) * ks.length))));
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (d) { e.preventDefault(); setSel((s) => Math.max(0, Math.min(ks.length - 1, (s ?? (d > 0 ? -1 : ks.length)) + d))); }
+    if (e.key === 'Enter' && sel != null) onOpen(ks[sel]);
+  };
+  return (
+    <>
+      <div className="cdc" role="slider" tabIndex={0} aria-label="日を選ぶ（左右の矢印、Enter で開く）" aria-valuemin={0} aria-valuemax={ks.length - 1} aria-valuenow={sel ?? 0}
+        aria-valuetext={sel != null ? ds.dates[ks[sel]].label : '未選択'} onPointerUp={pick} onKeyDown={key}>
+        {ks.map((k, n) => {
+          const vs = top.map((g) => val(byId.get(g.id)?.c.get(k)));
+          const all = live.reduce((a, r) => a + val(r.c.get(k)), 0), oth = Math.max(0, all - vs.reduce((a, b) => a + b, 0));
+          return (
+            <span key={k} className={sel === n ? 'on' : sel != null ? 'dim' : ''}>
+              {all ? <>{vs.map((x, i) => (x > 0 ? <i key={i} style={{ flex: x, background: top[i].c }} /> : null))}{oth > 0 && <i style={{ flex: oth, background: OTHER }} />}</> : null}
+            </span>
+          );
+        })}
+      </div>
+      <div className="cdl">{ks.map((k, n) => <span key={k}>{n % step === 0 ? ds.dates[k].label.replace(/\(.*$/, '') : ''}</span>)}</div>
+      {sel != null && (
+        <div className="cdsel"><b>{ds.dates[ks[sel]].label}</b>
+          <button onClick={() => onOpen(ks[sel])}>その日のグラフ ›</button>
+          <button className="ib sm" aria-label="選ぶのをやめる" onClick={() => setSel(null)}>×</button></div>
+      )}
+    </>
+  );
+}

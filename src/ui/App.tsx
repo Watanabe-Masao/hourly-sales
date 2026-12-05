@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
@@ -19,6 +19,8 @@ import { NextSteps } from './NextSteps';
 import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
 import { Band } from './Band';
+import { LoadGuard } from './LoadGuard';
+import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
 
 
@@ -63,7 +65,7 @@ function Main({ onImport }: { onImport: () => void }) {
   useHintOnce('tb', !!data);
   const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
   const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
-  const colors = useMemo(() => (data ? rankColors(data.rows) : new Map<number, string>()), [data]);
+  const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
     const node: Node = rowId != null && data ? [data.level, rowId] : v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
     push({ k: 'cell', sc: {
@@ -100,7 +102,7 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}</p></div>
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}</p></div>
         {tot && <div className="kpi"><span>金額 <b>{money(tot[1], v.unit)}</b></span><span>数量 <b>{fmtInt(tot[0])}</b></span><span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b></span><span>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b></span></div>}
       </header>
       <nav className="nav">
@@ -126,6 +128,12 @@ function Main({ onImport }: { onImport: () => void }) {
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
+      {data && abcActive(v, data.level) && (
+        <div className="exb abcb">
+          <span>絞り込み中：<b>ABCの{v.abc}だけ</b>（表の行。合計・帯はすべての商品）</span>
+          <button onClick={() => changeView('ABCの絞り込みを外しました', () => set({ abc: null }))}>外す</button>
+        </div>
+      )}
       {v.ex.length > 0 && (
         <div className="exb">
           <span>除外中：<b>{v.ex.slice(0, 3).map((k) => { const [l, id] = k.split(':').map(Number); return ds.levels[l]?.[id]?.[0] ?? '?'; }).join('、')}</b>{v.ex.length > 3 ? ` ほか${v.ex.length - 3}件` : ''}</span>
@@ -144,11 +152,11 @@ function Main({ onImport }: { onImport: () => void }) {
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
       {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       {top?.k === 'cell' && data && (
-        <Suspense fallback={<div className="sh on"><div className="bd" /><div className="pn"><p className="mut pad">グラフを読み込み中…</p></div></div>}>
+        <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
           onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m })} />
-        </Suspense>
+        </LoadGuard>
       )}
       {top?.k === 'so' && (
         <Stockout key={ovs.length} init={top.st} onClose={pop}
@@ -159,8 +167,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <Matrix key={ovs.length} sc={top.sc} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
       )}
       {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
-      <Toast />
-      <Hint />
+      <div className="dock" aria-live="polite"><Hint /><Toast /></div>
     </div>
   );
 }
