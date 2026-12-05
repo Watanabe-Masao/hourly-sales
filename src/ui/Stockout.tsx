@@ -8,8 +8,9 @@ import { nodeName, type Node, type Scope } from '../lib/scope';
 import { Shell } from './Shell';
 import { tapRow } from './a11y';
 import { useHintOnce } from './hint';
+import { SqlNote } from './SqlNote';
 
-export type SoState = { st: number | null; d: number | null; it: number | null };
+export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'close' };
 
 export function Stockout({ init, onChange, onClose, onOpenCell }: {
   init: SoState; onChange: (s: SoState) => void; onClose: () => void; onOpenCell: (sc: Scope) => void;
@@ -62,7 +63,12 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const scn = scope ? nodeName(ds, scope) : '全部門';
   const sub = st != null && d != null ? `${scn}・${ds.stores[st]}店・${ds.dates[d].label}${C != null ? `（閉店 ${closeLabel(ds.hours[C])}）` : ''}` : '';
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>売り切れの疑い</b>} sub={sub} onClose={onClose} busy={list.loading || trend.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{s.tab === 'close' ? '閉店時刻' : '売り切れの疑い'}</b>} sub={s.tab === 'close' ? '店ごと・その日の全商品で見た閉店（絞り込みに関係なく）' : sub} onClose={onClose} busy={list.loading || trend.loading}>
+      <div className="caltab">
+        <button aria-pressed={s.tab !== 'close'} onClick={() => upd({ tab: 'list' })}>売り切れの疑い<small>閉店より早く止まった売れ筋</small></button>
+        <button aria-pressed={s.tab === 'close'} onClick={() => upd({ tab: 'close' })}>閉店時刻<small>店×日の一覧</small></button>
+      </div>
+      {s.tab === 'close' ? <CloseTable pd={pd} st={st} d={d} onPick={(st2, d2) => upd({ st: st2, d: d2, tab: 'list' })} /> : <>
       {v.store < 0 && (
         <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st} onClick={() => upd({ st: i })}>{x}店</button>)}</div>
       )}
@@ -84,6 +90,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
         </>
       )}
       <p className="sonote">売り切れの「疑い」です。棚替え・予約品・終売でも同じ形になります。</p>
+      </>}
     </Shell>
   );
 }
@@ -172,4 +179,51 @@ export function useItemTrend(st: number | null, it: number | null, tds: number[]
     for (const r of t) { const dd = Number(r.d), x = hi.get(Number(r.x)), q = Number(r.q); if (x == null || q <= 0) continue; qty.set(dd, (qty.get(dd) || 0) + q); if (x > (last.get(dd) ?? -1)) last.set(dd, x); }
     return tds.map((dd): TP => { const l = last.get(dd) ?? null, cc = close.get(dd) ?? null; return { d: dd, l, c: cc, q: qty.get(dd) || 0, gap: l != null && cc != null ? ds.hours[cc] - ds.hours[l] : null }; });
   });
+}
+
+/**
+ * 閉店時刻の一覧（縦：日、横：店）。閉店＝その日に店の全商品で最後に売れた時台の終わり。
+ * その店のいつもの閉店（期間でいちばん多い時刻）より早い日に「早」と印。タップでその店・日の売り切れの疑いへ
+ */
+function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d: number | null; onPick: (st: number, d: number) => void }) {
+  const ds = useApp((s) => s.ds)!;
+  const q = useSql(ds.stores.map((_, i) => closeSql(i, pd)), (rs) => rs.map((r) => new Map(r.map((z) => [Number(z.d), Number(z.c)]))));
+  const usual = (q.data ?? []).map((m) => {
+    const cnt = new Map<number, number>();
+    m.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));
+    return [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
+  });
+  return (
+    <>
+      <p className="sohelp">閉店＝その日に店の全商品で最後に売れた時台の終わり（23時台に売れていれば24時）。いつもの閉店より早い日に「早」。マスをタップでその店・日の売り切れの疑いへ。</p>
+      <SqlNote q={q} />
+      {q.data && (
+        <div className="mx clt">
+          <table>
+            <thead>
+              <tr><th>日付</th>{ds.stores.map((x) => <th key={x}>{x}店</th>)}</tr>
+            </thead>
+            <tbody>
+              <tr className="mt"><th>いつも</th>{usual.map((u, i) => <td key={i}>{u != null ? closeLabel(u) : '—'}</td>)}</tr>
+              {pd.map((dd) => (
+                <tr key={dd}>
+                  <th>{ds.dates[dd].label}</th>
+                  {ds.stores.map((_, i) => {
+                    const c = q.data![i].get(dd), early = c != null && usual[i] != null && c < usual[i]!;
+                    if (c == null) return <td key={i} className="off">休</td>;
+                    return (
+                      <td key={i} className={(early ? 'early' : '') + (st === i && d === dd ? ' on' : '')} {...tapRow(() => onPick(i, dd))}
+                        aria-label={`${ds.stores[i]}店 ${ds.dates[dd].label} 閉店${closeLabel(c)}${early ? '（いつもより早い）' : ''}`}>
+                        {closeLabel(c)}{early && <em>早</em>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
 }
