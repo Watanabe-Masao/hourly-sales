@@ -24,7 +24,9 @@ import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
 
 
-import { useTable } from './useTable';
+import { useTable, useCompare } from './useTable';
+import { Delta } from './Delta';
+import { CMP_LABEL } from '../lib/compare';
 
 /** 重なり画面（積み重ねて、閉じると元へ戻る）。離れたときの状態も持つ */
 type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope };
@@ -52,6 +54,8 @@ function Main({ onImport }: { onImport: () => void }) {
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   const tq = useTable();
+  const bq = useCompare();
+  const base = bq.data;
   const data = tq.data;
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [cal, setCal] = useState<CalTab | null>(null);
@@ -102,8 +106,13 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}</p></div>
-        {tot && <div className="kpi"><span>金額 <b>{money(tot[1], v.unit)}</b></span><span>数量 <b>{fmtInt(tot[0])}</b></span><span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b></span><span>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b></span></div>}
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : '前週'}比` : ''}</p></div>
+        {tot && <div className="kpi">
+          <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={tot[1]} base={base?.tot[1]} />}</span>
+          <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={tot[0]} base={base?.tot[0]} />}</span>
+          <span>単価 <b>{tot[0] ? fmtInt(tot[1] / tot[0]) + '円' : '—'}</b>{!bq.off && <Delta cur={tot[0] ? tot[1] / tot[0] : null} base={base && base.tot[0] ? base.tot[1] / base.tot[0] : null} />}</span>
+          <span>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b>{!bq.off && <Delta cur={-tot[2]} base={base ? -base.tot[2] : null} />}</span>
+        </div>}
       </header>
       <nav className="nav">
         <button className="ib" aria-label="一つ上の階層へ" disabled={!v.path.length && v.flat == null} onClick={() => set((s) => (s.flat != null ? { flat: null } : { path: s.path.slice(0, -1) }))}>‹</button>
@@ -128,6 +137,14 @@ function Main({ onImport }: { onImport: () => void }) {
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
+      {v.cmp !== 'off' && (
+        <div className="exb cmpbar">
+          <span>{bq.loading && !base ? '比べる期間を集計中…' : bq.error ? `比べる期間を集計できませんでした：${bq.error}` : base
+            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{base.n < base.want ? `・${base.want}日のうち${base.n}日だけ` : ''}）</>
+            : <>比べる日がデータにありません（{CMP_LABEL[v.cmp]}）</>}</span>
+          <button onClick={() => changeView('比較をやめました', () => set({ cmp: 'off' }))}>比較をやめる</button>
+        </div>
+      )}
       {data && abcActive(v, data.level) && (
         <div className="exb abcb">
           <span>絞り込み中：<b>ABCの{v.abc}だけ</b>（表の行。合計・帯はすべての商品）</span>
@@ -141,7 +158,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => changeView('すべて集計に戻しました', () => set({ ex: [] }))}>すべて戻す</button>
         </div>
       )}
-      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} base={bq.off ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} /></> : <p className="mut pad">集計中…</p>}</main>
       <nav className="bnav">
         <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
         <button onClick={() => setCal('d')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>

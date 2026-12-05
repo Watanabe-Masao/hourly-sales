@@ -467,3 +467,11 @@ button { font: inherit; color: inherit; }
 .toc::-webkit-scrollbar { display: none; }
 .toc button { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 18px; background: none; color: var(--mut); font-size: 12px; font-weight: 700; cursor: pointer; }
 .toc button[aria-current=true] { border-color: var(--co); color: var(--ink); background: color-mix(in srgb, var(--co) 18%, transparent); }
+
+/* 比べる期間との増減（▲▼と数字。色は補助） */
+.dl { display: block; font: 600 11px "Inter", "Noto Sans JP", sans-serif; color: var(--mut); white-space: nowrap; }
+.dl.up { color: #4ade80; }
+.dl.dn { color: #f87171; }
+.kpi .dl { display: inline; margin-left: 4px; }
+.cmpbar { background: color-mix(in srgb, #4ade80 10%, var(--bg)); }
+.cmpbar button { color: var(--ink); }
