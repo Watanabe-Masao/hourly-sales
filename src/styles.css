@@ -461,3 +461,9 @@ button { font: inherit; color: inherit; }
 /* 時間帯のつまみが画面の外へ出ないように */
 .hsl { padding: 0 22px; }
 .abcb { background: color-mix(in srgb, var(--co) 16%, var(--bg)); }
+
+/* パネルの目次（上に固定） */
+.toc { position: sticky; top: -10px; z-index: 4; display: flex; gap: 4px; margin: -10px -12px 8px; padding: 8px 12px; background: var(--zone); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.toc::-webkit-scrollbar { display: none; }
+.toc button { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 18px; background: none; color: var(--mut); font-size: 12px; font-weight: 700; cursor: pointer; }
+.toc button[aria-current=true] { border-color: var(--co); color: var(--ink); background: color-mix(in srgb, var(--co) 18%, transparent); }

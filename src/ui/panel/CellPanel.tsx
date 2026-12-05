@@ -271,10 +271,11 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
             </button>)); })()}
         </div>
       )}
+      <Toc deps={[kidsOK, !!optD]} />
       <div className="kp">{kp.map(([l, x], i) => <div key={l} style={i === kp.length - 1 && span > 1 ? { gridColumn: `span ${span}` } : undefined}><span>{l}</span><b>{x}</b></div>)}</div>
 
       {kidsOK && (
-        <section className="ch">
+        <section className="ch" data-toc="内訳">
           <h4>内訳（{LV[data.CL]}）<small>{tmLabel}・{mi ? '金額' : '数量'}</small></h4>
           {hk && (
             <div className="hlb"><i style={{ background: colorOf(hlOk!) }} /><b>{hlName}</b>を選択中
@@ -285,7 +286,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
         </section>
       )}
 
-      <section className="ch">
+      <section className="ch" data-toc="時間別">
         <h4>時間別
           <span className="lnt">
             <button aria-pressed={line === 'cum'} onClick={() => setLine('cum')}>累積</button>
@@ -305,7 +306,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
       )}
 
       {optD && (
-        <section className="ch">
+        <section className="ch" data-toc="日別">
           <h4>日別<small>{hLabel(dsc.hours, ds.hours)}</small></h4>
           <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
           <EChart option={optD} height={190} pick={picker('d')} />
@@ -360,5 +361,34 @@ function ShareTable({ keys, label, src, sel, ox, mi, unit, onPick }: {
         </tbody>
       </table>
     </details>
+  );
+}
+
+/** パネルの目次：縦に長いので、見出しへ飛べるチップを上に固定。いま見ている区切りに印 */
+function Toc({ deps }: { deps: unknown[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [items, setItems] = useState<string[]>([]);
+  const [cur, setCur] = useState('');
+  useEffect(() => {
+    const box = ref.current?.closest('.shb');
+    if (!box) return;
+    const secs = [...box.querySelectorAll<HTMLElement>('[data-toc]')];
+    setItems(secs.map((x) => x.dataset.toc!));
+    const io = new IntersectionObserver((es) => {
+      const vis = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (vis) setCur((vis.target as HTMLElement).dataset.toc!);
+    }, { root: box, rootMargin: '0px 0px -60% 0px' });
+    secs.forEach((x) => io.observe(x));
+    return () => io.disconnect();
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (t: string) => {
+    const box = ref.current?.closest('.shb'), el = box?.querySelector<HTMLElement>(`[data-toc="${t}"]`);
+    if (box && el) box.scrollTo({ top: el.offsetTop - (ref.current?.offsetHeight || 0) - 8, behavior: 'smooth' });
+  };
+  if (items.length < 2) return <div ref={ref} />;
+  return (
+    <div className="toc" ref={ref} aria-label="パネルの目次">
+      {items.map((t) => <button key={t} aria-current={cur === t ? 'true' : undefined} onClick={() => go(t)}>{t}</button>)}
+    </div>
   );
 }
