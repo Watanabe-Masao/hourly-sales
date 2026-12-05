@@ -609,5 +609,3 @@ button { font: inherit; color: inherit; }
 .lsmx tr.cur th { color: var(--co); }
 .lsmx .lsn { color: #ef5d6b; font-weight: 700; border-right: 1px solid var(--line); }
 .lsmx tbody th { white-space: normal; overflow-wrap: anywhere; min-width: 7.5em; max-width: 8.5em; line-height: 1.25; font-size: 11px; text-overflow: clip; }
-.tb td.early { background: color-mix(in srgb, #ef5d6b 26%, transparent); font-weight: 700; }
-.tb td.early small { color: var(--earlyink, #ef5d6b); font-weight: 600; }

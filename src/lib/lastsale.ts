@@ -1,7 +1,7 @@
 // 表の指標「最終販売」：行（部門・ライン・クラス・商品）ごとの、その日に売れた最後の時台
 //  ・まとめ方は1つ：店・日ごとの最終販売を、日ごとに「店のうち遅いほう」にし、複数の日なら日の中央値（下側）
 //    日別の列＝その日（全店なら遅い店）、店の列＝その店の日の中央値、合計＝日の中央値
-//  ・店全体（その店の全商品）の最終販売も同じ店・日・同じまとめ方で出し、2時間以上早ければ「早」（Cell の e）
+//  ・時台を出すだけで、店全体と比べた判定（早い・遅い）はしない（渡辺さん 2026-12-05「余計な判定は今は不用」）
 //  ・営業時間や在庫は取り込んでいないので、閉店・欠品とは呼ばない
 import type { Dataset } from '../data/importer';
 import type { View } from '../state/store';
@@ -17,12 +17,6 @@ export function lastRowsSql(ds: Dataset, v: View): string {
     FROM (SELECT *, ${exFlag(effectiveEx(ds, v))} AS x FROM facts WHERE ${w.join(' AND ')}) GROUP BY 1, 2`;
 }
 
-/** 店全体の最終販売（店・日ごと。商品の絞り込みに関係なく、期間・店・時間帯だけ） */
-export function lastStoreSql(ds: Dataset, v: View): string {
-  const w = tableWhere(ds, { ...v, path: [], sel: [[], [], [], []] }).concat('q > 0');
-  return `SELECT store * ${SD} + d AS sd, max(h) AS h FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
-}
-
 /** 店・日ごとの値を、日ごとに店のうち遅いほう → 日の中央値（下側）にまとめる */
 export function lastOf(vals: Map<number, number>, keep?: (sd: number) => boolean): number | null {
   const day = new Map<number, number>();
@@ -34,10 +28,9 @@ export function lastOf(vals: Map<number, number>, keep?: (sd: number) => boolean
 
 type Raw = { id: number; sd: number; hx: number | null; ha: number | null }[];
 
-/** 表の各マスに最終販売（Cell の l）と「早」（e）を入れる。列が時間帯のときは入れない */
-export function fillLast(v: View, t: TableData, raw: Raw, store: { sd: number; h: number }[]): TableData {
+/** 表の各マスに最終販売（Cell の l）を入れる。列が時間帯のときは入れない */
+export function fillLast(v: View, t: TableData, raw: Raw): TableData {
   if (v.axis === 'hour') return t;
-  const sh = new Map(store.map((r) => [r.sd, r.h]));
   const byRow = new Map<number, Map<number, number>>(), all = new Map<number, number>();
   const own = new Set(t.rows.filter((r) => r.ex === 'own').map((r) => r.id));
   for (const r of raw) {
@@ -50,12 +43,7 @@ export function fillLast(v: View, t: TableData, raw: Raw, store: { sd: number; h
   const put = (c: Cell | undefined, m: Map<number, number> | undefined, keep?: (sd: number) => boolean) => {
     if (!c || !m) return;
     const x = lastOf(m, keep);
-    if (x == null) return;
-    // 店全体も、この行に売上のあった店・日だけで同じようにまとめて比べる
-    const s = new Map<number, number>();
-    for (const sd of m.keys()) if ((!keep || keep(sd)) && sh.has(sd)) s.set(sd, sh.get(sd)!);
-    const y = lastOf(s);
-    c.l = x; c.e = y != null && y - x >= 2;
+    if (x != null) c.l = x;
   };
   for (const r of t.rows) {
     const m = byRow.get(r.id);
