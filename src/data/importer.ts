@@ -25,10 +25,19 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 const decoder = () => new TextDecoder('shift_jis');
 
-/** ZIP の中のパスから店コードを決める：親フォルダ名 → ファイル名の「_」の前 */
+/** フォルダが1段だけ（まとめのフォルダ/ファイル.csv）の形。店のフォルダか、まとめのフォルダか見分けられないので受け付けない */
+export class FolderShapeError extends Error {}
+
+/**
+ * ZIP の中のパスから店コードを決める
+ *  ・まとめのフォルダ/店コード/ファイル.csv（2段以上）→ ファイルのすぐ上のフォルダ名
+ *  ・ファイル.csv（フォルダなし）→ ファイル名の「_」の前
+ *  ・フォルダが1段だけ → 受け付けない（取り違えて別の店として読むのを防ぐ）
+ */
 export function storeOf(path: string): string {
   const parts = path.split('/').filter(Boolean);
-  if (parts.length >= 2) return parts[parts.length - 2];
+  if (parts.length === 2) throw new FolderShapeError(`フォルダが1段だけのファイルは読み込めません：${path}\n「まとめのフォルダ／店コードのフォルダ／ファイル.csv」の形の ZIP にしてください（例：data/26/26_2601.csv）`);
+  if (parts.length >= 3) return parts[parts.length - 2];
   const m = parts[0].match(/^([^_]+)_/);
   return m ? m[1] : parts[0].replace(/\.csv$/i, '');
 }

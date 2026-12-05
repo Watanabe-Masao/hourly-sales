@@ -42,7 +42,7 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
   return (
     <div className="imp">
       <h1>店別 時間帯売上</h1>
-      <p>時間帯別売上の CSV（または CSV をまとめた ZIP）を選んでください。店ごとのフォルダに分かれていれば、フォルダ名を店コードとして読み取ります。</p>
+      <p>時間帯別売上の CSV（または CSV をまとめた ZIP）を選んでください。ZIP は「まとめのフォルダ／店コードのフォルダ／ファイル.csv」の形にしてください（フォルダ名を店コードとして読み取ります）。フォルダが1段だけの ZIP は、店を取り違えないよう受け付けません。</p>
       <p className="note">データはこの端末の中だけに保存され、外へ送られることはありません。</p>
       {prev && (
         <div className="impcur">
