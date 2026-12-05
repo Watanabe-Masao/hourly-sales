@@ -98,3 +98,25 @@ export function buildDataset(recs: Rec[], names: string[]): Dataset {
     importedAt: new Date().toISOString(), files: names,
   };
 }
+
+/** 保存してあるデータを明細に戻す（追加で読み込むとき、前のデータと合わせて組み立て直すため） */
+export function datasetToRecs(ds: Dataset): Rec[] {
+  const f = ds.facts, m = new Map<string, Rec>();
+  const pair = (l: number, i: number): [string, string] => [ds.levels[l][i][2], ds.levels[l][i][0]];
+  for (let k = 0; k < f.h.length; k++) {
+    const key = `${f.store[k]}|${f.d[k]}|${f.item[k]}`;
+    let r = m.get(key);
+    if (!r) {
+      const dt = ds.dates[f.d[k]];
+      r = { store: ds.stores[f.store[k]], ymd: dt.ymd, label: dt.label, dept: pair(0, f.dept[k]), line: pair(1, f.line[k]), cls: pair(2, f.cls[k]), item: pair(3, f.item[k]), hours: [] };
+      m.set(key, r);
+    }
+    r.hours.push({ h: f.h[k], q: f.q[k], a: f.a[k], d: f.disc[k] });
+  }
+  return [...m.values()];
+}
+
+/** 前のデータに新しい明細を足す。同じ店・日・商品は新しいほうで上書き */
+export function appendDataset(prev: Dataset, recs: Rec[], names: string[]): Dataset {
+  return buildDataset([...datasetToRecs(prev), ...recs], [...prev.files, ...names]);
+}
