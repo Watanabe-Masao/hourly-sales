@@ -497,3 +497,7 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* キーボードで動いたとき、いまの場所が分かるように */
+.tb th:focus-visible, .tb td:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.kpi:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

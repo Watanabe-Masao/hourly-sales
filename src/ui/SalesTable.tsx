@@ -1,6 +1,6 @@
 // 表：行＝今の階層の項目、列＝日別／時間帯／店舗
 // 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
-import { useMemo, useRef, type CSSProperties, type RefObject } from 'react';
+import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { cellMain, fmtInt, unitLabel } from '../lib/fmt';
@@ -59,7 +59,24 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: 'd', sx: true } : s.sd === 'd' ? { sd: 'a' } : { sk: 'tot', sd: 'd', sx: false }));
-  const arrow = (k: string) => (v.sx && v.sk === k ? (v.sd === 'a' ? ' ▲' : ' ▼') : '');
+  const arrow = (k: string) => (v.sx && v.sk === k ? (v.sd === 'a' ? ' ↑' : ' ↓') : '');
+  const sortAttr = (k: string) => ({
+    'aria-sort': (v.sx && v.sk === k ? (v.sd === 'a' ? 'ascending' : 'descending') : 'none') as 'ascending' | 'descending' | 'none',
+    tabIndex: 0,
+    onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBy(k); } },
+  });
+  /** キーボード：Enter・スペースで押す（タップと同じ動き） */
+  const keyPress = (fn: () => void) => (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
+  /** 表の中は矢印キーで動く（名前の列から右へ、上下の行へ） */
+  const arrows = (e: KeyboardEvent<HTMLTableElement>) => {
+    const d = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, [number, number]>)[e.key];
+    const cell = (e.target as HTMLElement).closest('td,th') as HTMLTableCellElement | null;
+    if (!d || !cell) return;
+    const tr = cell.parentElement as HTMLTableRowElement, all = [...tbRef.current!.rows];
+    const r = all.indexOf(tr) + d[0], c = cell.cellIndex + d[1];
+    const next = all[r]?.cells[c] as HTMLElement | undefined;
+    if (next) { e.preventDefault(); next.focus(); }
+  };
   const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
   const cellTap = (rowId: number | null, k: number | null) => { if (!swallowed()) onCell(rowId, k); };
 
@@ -70,11 +87,12 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   };
   const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const ox = k != null && outH(k);
-    if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} onClick={() => cellTap(rowId, k)} />;
+    if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
     return (
-      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} onClick={() => cellTap(rowId, k)}>
+      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1}
+        onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}>
         {cellMain(c, v)}
         {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' && <small>{fmtInt(c[0])}点</small>}
       </td>
@@ -84,20 +102,20 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
   let ri = 0;
   return (
     <>
-      <table ref={tbRef} className={'tb' + (chk ? ' chk' : '')}>
+      <table ref={tbRef} className={'tb' + (chk ? ' chk' : '')} onKeyDown={arrows} aria-label={`${LV[lvl]}ごとの売上。名前で Enter：中へ／矢印キーで数字へ、数字で Enter：グラフ`}>
         <thead>
           <tr>
-            <th className="nm" onClick={() => !chk && sortBy('name')}>
+            <th className="nm" onClick={() => !chk && sortBy('name')} {...sortAttr('name')}>
               {chk && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setChk(false); }}>完了</button>}
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
-            <th className="n" onClick={() => sortBy('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
-            {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
+            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>合計({unitLabel(v)}){arrow('tot')}</th>
+            {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>
         </thead>
         <tbody>
           <tr className="sum">
-            <td className="nm"><span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
+            <td className="nm" tabIndex={-1}><span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
             {td(data.tot, null, null, false)}
             {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
           </tr>
@@ -108,6 +126,8 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
             return (
               <tr key={r.id} data-key={key} className={(lvl < 3 ? 'dr' : 'leaf') + (r.ex ? ' exr' : '')}>
                 <td className="nm" style={rc ? ({ '--rc': rc } as CSSProperties) : undefined}
+                  tabIndex={0} aria-label={`${name}${r.ex ? '（集計から外しています）' : ''}${chk ? '：Enter で外す・戻す' : lvl < 3 ? '：Enter で中へ' : '：Enter でグラフ'}`}
+                  onKeyDown={keyPress(() => { if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); })}
                   onClick={() => { if (swallowed()) return; if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); }}>
                   <span className="nw">
                     {chk && (
