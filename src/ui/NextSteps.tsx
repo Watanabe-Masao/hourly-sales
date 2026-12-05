@@ -10,7 +10,7 @@ const IC: Record<string, string> = {
   warn: 'M12 4l9 16H3zM12 10v4M12 17v.5',
 };
 
-export function NextSteps({ data, onCell, onStockout }: { data: TableData; onCell: (rowId: number | null, colKey: number | null) => void; onStockout: () => void }) {
+export function NextSteps({ data, onCell, onStockout, onWeekday }: { data: TableData; onCell: (rowId: number | null, colKey: number | null) => void; onStockout: () => void; onWeekday: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
@@ -27,13 +27,14 @@ export function NextSteps({ data, onCell, onStockout }: { data: TableData; onCel
     if (best != null && data.colKeys.length > 1) { const b = best; out.push({ ic: 'clock', t: `${ds.dates[b].label}の時間帯を見る`, s: '期間でいちばん売れた日を時間帯別に', f: () => set({ period: `d:${b}`, axis: 'hour' }) }); }
   } else out.push({ ic: 'col', t: '日別に切り替える', s: v.axis === 'hour' ? '日付を横に並べて日ごとの動きを見る' : '店舗比較から日付の表へ', f: () => set({ axis: 'date' }) });
   out.splice(Math.min(2, out.length), 0, { ic: 'warn', t: '売り切れの疑いを見る', s: '閉店より早く売れなくなった売れ筋と、その日別推移', f: onStockout });
+  out.splice(Math.min(3, out.length), 0, { ic: 'clock', t: '曜日×時間帯で見る', s: '曜日ごとの1日平均。人を厚くする時間帯の目安に', f: onWeekday });
   if (v.flat != null) out.push({ ic: 'up', t: 'ふつうの階層表示に戻す', s: `${LV[Math.min(d, 3)]}別の表に戻る`, f: () => set({ flat: null }) });
   else if (d) out.push({ ic: 'up', t: `${d > 1 ? ds.levels[d - 2][v.path[d - 2]][0] : '全部門'}に戻る`, s: '1つ上の階層へ', f: () => set({ path: v.path.slice(0, -1) }) });
   return (
     <section className="nx" aria-label="次にできること">
       <h4>次にできること</h4>
-      {out.slice(0, 5).map((x, i) => (
-        <button key={i} onClick={() => { if (x.f === onStockout) x.f(); else changeView(x.t, x.f); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+      {out.slice(0, 6).map((x, i) => (
+        <button key={i} onClick={() => { if (x.f === onStockout || x.f === onWeekday) x.f(); else changeView(x.t, x.f); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={IC[x.ic]} /></svg>
           <span><b>{x.t}</b><small>{x.s}</small></span><i>›</i>
         </button>

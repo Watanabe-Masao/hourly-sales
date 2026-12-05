@@ -127,11 +127,13 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     if (rest.some((x) => x > 0)) segs.push({ id: null, name: 'その他', color: OTHER, values: rest, dim: hlOk != null && ids.includes(hlOk) });
     return segs;
   };
+  // 縦軸の目盛り（金額は千円、数量は点）
+  const yAxis = mi ? { fmt: (x: number) => (x / 1000).toLocaleString(), unit: '千円' } : { fmt: (x: number) => x.toLocaleString(), unit: '点' };
   const dragH = drag?.k === 'h' ? ([drag.lo, drag.hi] as [number, number]) : null;
   const dragD = drag?.k === 'd' ? ([drag.lo, drag.hi] as [number, number]) : null;
   const optH = useMemo(() => (data ? barLineOption({
     labels: ds.hours.map(String), segs: segsOf((id) => data.kidsH.get(id)!.map((x) => x[mi]), data.byH.map((x) => x[mi])),
-    sel: hSel, ox, drag: dragH, line, lineVals: serH.map((x) => x[mi]), rateCells: serH, fmt,
+    sel: hSel, ox, drag: dragH, line, lineVals: serH.map((x) => x[mi]), rateCells: serH, fmt, axis: yAxis,
   }) : null), [data, hSel, dragH?.[0], dragH?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
   const dLab = (n: number) => ds.dates[dIdx[n]].label.replace(/\(.\)/, '');
   const one = dSelN.size === 1 ? [...dSelN][0] : -1;
@@ -140,7 +142,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   const optD = useMemo(() => (data && dIdx.length > 1 ? barLineOption({
     labels: dIdx.map((_, n) => dLab(n)), tickLabel: dTick,
     segs: segsOf((id) => dIdx.map((k) => (data.kidsD.get(id)?.[k][mi]) || 0), dIdx.map((k) => data.byD[k][mi])),
-    sel: dSelN, drag: dragD, line, lineVals: dIdx.map((k) => serD[k][mi]), rateCells: dIdx.map((k) => serD[k]), fmt,
+    sel: dSelN, drag: dragD, line, lineVals: dIdx.map((k) => serD[k][mi]), rateCells: dIdx.map((k) => serD[k]), fmt, axis: yAxis,
   }) : null), [data, dSelN, dragD?.[0], dragD?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const titleId = useId();

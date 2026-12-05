@@ -15,3 +15,13 @@ describe('時台の書き方（24:00 の列は深夜0時台）', () => {
     expect(hourLabel(24, 24)).toBe('翌0時台');
   });
 });
+
+import { dText } from '../lib/period';
+describe('日の範囲の表示', () => {
+  const ds = { dates: Array.from({ length: 15 }, (_, i) => { const ymd = `2025-12-${String(i + 1).padStart(2, '0')}`; return { ymd, label: `12/${i + 1}(${'日月火水木金土'[new Date(ymd + 'T00:00:00').getDay()]})` }; }) };
+  it('続いた日・とびとびの同じ曜日・ばらばら', () => {
+    expect(dText(ds, [0, 1, 2])).toBe('12/1(月)〜12/3(水)');
+    expect(dText(ds, [5, 12])).toBe('12/6〜12/13の土曜2日');
+    expect(dText(ds, [0, 2, 3])).toBe('12/1(月)〜12/4(木)のうち3日');
+  });
+});
