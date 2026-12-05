@@ -1,7 +1,8 @@
 // 表の集計：SQL を組み立て、結果を表の形にする
 import type { Dataset } from '../data/importer';
 import { rowLevel, type View } from '../state/store';
-import { LCOL, datesW, exNode, SUMS } from './sql';
+import { LCOL, datesW, exNode, SUMS, inList } from './sql';
+import { SD } from './compare';
 import { selWhere } from './cond';
 import { periodDates } from './period';
 
@@ -63,11 +64,11 @@ export function exFlag(ex: string[]): string {
 
 /** 今の表に必要な行を取る SQL（値はすべて数値なのでそのまま埋め込む）。外した項目も行には出すので、印 x をつけて取る */
 /** dates を渡すと、期間の代わりにその日で集計する（比べる期間用） */
-export function tableSql(ds: Dataset, v: View, dates0?: number[]): string {
+/** 表の集計。sd を渡すと、期間の代わりにその店・日の組（店×SD＋日）だけを集計する（比べるとき） */
+export function tableSql(ds: Dataset, v: View, sd?: number[]): string {
   const rl = rowLevel(v);
   const w: string[] = [];
-  const dates = dates0 ?? periodDates(ds, v.period, v.from, v.to);
-  w.push(datesW(dates));
+  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(periodDates(ds, v.period, v.from, v.to)));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   w.push(...selWhere(v.sel));
@@ -114,13 +115,13 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
 
 /** 並べ替え（降順→昇順→解除） */
 /** 並べ替え。sk='chg' は比べる期間との差（base：行ごとの比べる期間の合計） */
-export function sortRows(ds: Dataset, v: View, rows: TableRow[], base?: Map<number, Cell> | null): TableRow[] {
+export function sortRows(ds: Dataset, v: View, rows: TableRow[], base?: Map<number, Cell> | null, cur?: Map<number, Cell> | null): TableRow[] {
   const out = rows.slice();
   const lv = ds.levels[rowLevel(v)];
   const dir = v.sd === 'a' ? 1 : -1;
   if (v.sk === 'name') return out.sort((a, b) => dir * lv[a.id][0].localeCompare(lv[b.id][0], 'ja'));
   const k = v.sk.startsWith('c:') ? +v.sk.slice(2) : null;
-  const chg = (r: TableRow) => { const b = base?.get(r.id), x = metricVal(r.t, v.metric), y = b ? metricVal(b, v.metric) : 0; return x == null || y == null || r.ex ? null : x - y; };
+  const chg = (r: TableRow) => { const b = base?.get(r.id), c = cur ? cur.get(r.id) : r.t, x = c ? metricVal(c, v.metric) : null, y = b ? metricVal(b, v.metric) : null; return x == null || y == null || r.ex ? null : x - y; };
   if (v.sk === 'chg') return out.sort((a, b) => { const x = chg(a), y = chg(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); });
   const val = (r: TableRow) => { const c = k == null ? r.t : r.c.get(k); const x = c ? metricVal(c, v.metric) : null; return x == null || !Number.isFinite(x) ? null : x; };
   return out.sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); });

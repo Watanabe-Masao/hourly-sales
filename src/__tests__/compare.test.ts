@@ -24,3 +24,37 @@ describe('比べる期間', () => {
     expect(ratio(5, undefined)).toBeNull();
   });
 });
+
+import { comparePairs, SD } from '../lib/compare';
+import { sortRows, type TableRow } from '../lib/agg';
+import { initialView } from '../state/store';
+
+describe('比べる組（同じ店で両方の日がそろった分だけ）', () => {
+  // 7日分。店0は毎日、店1は前週の日（0日目）が無い
+  const dates = Array.from({ length: 8 }, (_, i) => ({ ymd: `2025-12-${String(i + 1).padStart(2, '0')}`, label: `12/${i + 1}` }));
+  const st: number[] = [], d: number[] = [];
+  for (let i = 0; i < 8; i++) { st.push(0); d.push(i); if (i > 0) { st.push(1); d.push(i); } }
+  const ds = { dates, stores: ['01', '02'], facts: { store: Int16Array.from(st), d: Int16Array.from(d) } } as unknown as Dataset;
+  it('前週：店1は比べる日が無いので、今の側からも外す', () => {
+    const r = comparePairs(ds, [7], 'wk', -1);
+    expect(r.cur).toEqual([0 * SD + 7]);
+    expect(r.base).toEqual([0 * SD + 0]);
+    expect(r.have).toBe(2);
+    expect(r.n).toBe(1);
+  });
+  it('店を選べば、その店だけ', () => {
+    expect(comparePairs(ds, [7], 'wk', 1).cur).toEqual([]);
+    expect(comparePairs(ds, [7], 'wk', 0).cur).toEqual([7]);
+  });
+});
+
+describe('差の並べ替え', () => {
+  const ds = { levels: [[], [], [], [['a', -1, '1'], ['b', -1, '2'], ['c', -1, '3']]] } as unknown as Dataset;
+  const row = (id: number, a: number): TableRow => ({ id, t: [1, a, 0, 0], c: new Map(), ex: null });
+  const v = { ...initialView, flat: 3, sk: 'chg', sd: 'a' as const };
+  it('比べる値が無い行は、0 とみなさず最後（表示の「—」とそろえる）', () => {
+    const base = new Map([[0, [1, 100, 0, 0] as [number, number, number, number]], [1, [1, 50, 0, 0] as [number, number, number, number]]]);
+    expect(sortRows(ds, v, [row(2, 10), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([0, 1, 2]);
+    expect(sortRows(ds, { ...v, sd: 'd' }, [row(2, 10), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([1, 0, 2]);
+  });
+});
