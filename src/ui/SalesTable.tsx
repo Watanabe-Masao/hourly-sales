@@ -3,7 +3,7 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
-import { cellMain, fmtInt, money, unitLabel } from '../lib/fmt';
+import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { Delta } from './Delta';
@@ -111,7 +111,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
       <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1}
         onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}>
         {cellMain(c, v)}
-        {k == null && base !== undefined ? dl(c, rowId) : v.metric === 'a' ? <small>{fmtInt(c[0])}点</small> : null}
+        {k == null && base !== undefined ? dl(c, rowId) : cellSub(c, v) ? <small>{cellSub(c, v)}</small> : null}
       </td>
     );
   };

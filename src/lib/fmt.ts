@@ -17,6 +17,19 @@ export function cellMain(c: Cell, v: View): string {
   return fmtInt(x);
 }
 
+/** 表のマスの下段（副）。単位つきで小さく */
+export function cellSub(c: Cell, v: View): string {
+  const m = v.sub;
+  if (m === 'none' || m === v.metric) return '';
+  const x = metricVal(c, m);
+  if (x == null || !Number.isFinite(x)) return '';
+  if (m === 'a') return money(x, v.unit, true);
+  if (m === 'd') return `値引${money(x, v.unit, true)}`;
+  if (m === 'q') return `${fmtInt(x)}点`;
+  if (m === 'p') return `${fmtInt(x)}円`;
+  return `最終${hn(x)}`;
+}
+
 export const rateTxt = (c: Cell) => { const r = discRate(c); return r == null ? '' : (r * 100).toFixed(1) + '%'; };
 export const unitLabel = (v: View) => (v.metric === 'l' ? '中央値' : v.metric === 'q' ? '点' : v.metric === 'p' ? '円' : v.unit === 'k' ? '千円' : '円');
 export const metricLabel: Record<View['metric'], string> = { a: '金額', q: '数量', p: '単価', d: '値引', l: '最終販売' };

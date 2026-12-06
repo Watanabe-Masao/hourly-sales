@@ -16,7 +16,8 @@ export type View = {
   h1: number | null; h2: number | null; // 時間帯（null=終日）
   store: number; // -1=全店
   axis: Axis;
-  metric: Metric;
+  metric: Metric; // 主：マスの大きな数字
+  sub: Metric | 'none'; // 副：マスの下の小さな数字（主と同じなら出さない）
   unit: 'k' | 'y';
   sk: string; sd: 'd' | 'a'; sx: boolean; // 並べ替え（キー・向き・明示したか）
   ex: string[]; // 集計から外す "階層:番号"
@@ -28,7 +29,7 @@ export type View = {
 };
 
 export const initialView: View = {
-  path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', unit: 'k',
+  path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', sub: 'q', unit: 'k',
   sk: 'tot', sd: 'd', sx: false, ex: [], sel: NOSEL, hideEx: false, cv: 'band', abc: null, cmp: 'off',
 };
 
