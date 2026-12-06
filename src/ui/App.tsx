@@ -23,6 +23,7 @@ import { Band } from './Band';
 import { Search } from './Search';
 import { CondSheet } from './CondSheet';
 import { Steps } from './Steps';
+import { ScopePick } from './ScopePick';
 import { SideCtx } from './Shell';
 import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
@@ -115,6 +116,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const [menu, setMenu] = useState(false);
   const [srch, setSrch] = useState(false);
   const [cond, setCond] = useState(false);
+  const [scope, setScope] = useState(false);
   // 指定の一覧（①〜⑥）。各段の選択を閉じると、一覧が開いたままなのでそこに戻る
   const [steps, setSteps] = useState(false);
   const [stepsAnim, setStepsAnim] = useState(false);
@@ -196,7 +198,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => changeView('すべて集計に戻しました', () => set({ ex: [] }))}>すべて戻す</button>
         </div>
       )}
-      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
         {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
           setStepsAnim(false);
@@ -209,6 +211,7 @@ function Main({ onImport }: { onImport: () => void }) {
       <SideCtx.Provider value={{ side: true }}>
         <Sheets kind={sheet} onClose={() => setSheet(null)} />
         {cond && <CondSheet onClose={() => setCond(false)} />}
+        {scope && <ScopePick onClose={() => setScope(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       </SideCtx.Provider>
