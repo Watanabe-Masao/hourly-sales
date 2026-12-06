@@ -34,6 +34,7 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const tg = useTarget();
   const { v, set } = tg;
+  const page = tg.what === 'page'; // 開いている画面（グラフと内訳など）の範囲を選んでいる
   const [ch, setCh] = useState<Sel>(() => choiceOf(v.path, v.sel));
   const [row, setRow] = useState(() => rowLevel(v));
   const [pick, setPick] = useState<number | null>(null);
@@ -48,6 +49,8 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
     if (same) return;
     const rowNow = Math.max(row, res.path.length);
     const t = [0, 1, 2, 3].map((l) => ch[l].length ? `${LV[l]}${ch[l].length > 1 ? ch[l].length + '件' : ''}` : '').filter(Boolean);
+    // 開いている画面の範囲を選ぶときは、項目だけ（表の行の階層は変えない）
+    if (page) { changeView(`${res.path.length || res.sel[3].length ? [...res.path.map((id, l) => ds.levels[l][id][0]), ...res.sel[3].map((id) => ds.levels[3][id][0])].pop() : '全部門'}にしました`, () => set({ path: res.path, sel: res.sel }), tg); return; }
     changeView(`${t.length ? t.join('・') + 'を選び、' : 'すべての項目で、'}${LV[rowNow]}を行にしました`, () => set({ path: res.path, sel: res.sel, flat: res.flat }), tg);
   };
   const withPick = (ids: number[]) => prune(ds, ch.map((x, k) => (k === pick ? ids : x)), pick!);
@@ -56,15 +59,16 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
     onClose={(ids) => decide(normChoice(ds, withPick(ids), row))} />;
   return (
     <Shell titleId="cdt" title={<h2 id="cdt">条件</h2>} sub={tg.what === 'page' ? '開いている画面の項目を、段ごとに1つずつ選ぶ。閉じると画面に反映' : '段ごとに選ぶ（複数可）・左の丸で表の行にする階層。閉じると表に反映'} onClose={() => decide()}>
-      <div className="cndtop"><span><b>行：{LV[rowNow]}</b>　{res.path.length ? res.path.map((id, l) => ds.levels[l][id][0]).join(' › ') : '全部門'}</span>
+      <div className="cndtop"><span>{!page && <><b>行：{LV[rowNow]}</b>　</>}{res.path.length ? res.path.map((id, l) => ds.levels[l][id][0]).join(' › ') : '全部門'}</span>
         <button className="link" onClick={() => { setCh([[], [], [], []]); setRow(0); }}>すべてに戻す</button></div>
       <ul className="cndl" role="list">
         {[0, 1, 2, 3].map((l) => {
           const dis = l < minRow;
           return (
-            <li key={l} className={rowNow === l ? 'on' : ''}>
-              <button className="cndr" role="radio" aria-checked={rowNow === l} disabled={dis} aria-label={`${LV[l]}を表の行にする`}
-                title={dis ? '1つだけ選んだ段より上は行にできません' : undefined} onClick={() => setRow(l)}><i /></button>
+            <li key={l} className={rowNow === l && !page ? 'on' : ''}>
+              {/* 行にする階層の丸は表のためのもの。開いている画面の範囲を選ぶときは出さない */}
+              {!page && <button className="cndr" role="radio" aria-checked={rowNow === l} disabled={dis} aria-label={`${LV[l]}を表の行にする`}
+                title={dis ? '1つだけ選んだ段より上は行にできません' : undefined} onClick={() => setRow(l)}><i /></button>}
               <span className="cndn">{LV[l]}</span>
               <button className="cndv" onClick={() => setPick(l)} aria-label={`${LV[l]}を選ぶ（いま：${summary(ds, ch[l], l)}）`}>
                 <span>{summary(ds, ch[l], l)}</span><i aria-hidden="true">›</i>
@@ -73,7 +77,7 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
           );
         })}
       </ul>
-      <p className="mut cndh">1つだけ選んだ段は、その中へ入ったのと同じです（上のパンくずに出ます）。複数選ぶと、その項目だけを集計します。行にできるのは、1つだけ選んだ段より下の階層です。</p>
+      <p className="mut cndh">{page ? '上の段を選ぶと、下の段の候補はその中だけになります。下の段まで選ぶほど、細かい項目の画面になります。' : <>1つだけ選んだ段は、その中へ入ったのと同じです（上のパンくずに出ます）。複数選ぶと、その項目だけを集計します。行にできるのは、1つだけ選んだ段より下の階層です。</>}</p>
     </Shell>
   );
 }
