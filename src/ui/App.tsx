@@ -5,7 +5,7 @@ import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, periodDates } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
-import { money, fmtInt, rateTxt, metricLabel, DISC_DEF } from '../lib/fmt';
+import { money, fmtInt, rateTxt, DISC_DEF } from '../lib/fmt';
 import { exKey, exNode } from '../lib/sql';
 import { ImportScreen } from './ImportScreen';
 import { SalesTable, chainOf, rankColors } from './SalesTable';
@@ -22,6 +22,7 @@ import { Peek, type PeekActions } from './Peek';
 import { Band } from './Band';
 import { Search } from './Search';
 import { CondSheet } from './CondSheet';
+import { Steps, StepBar } from './Steps';
 import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
@@ -113,6 +114,8 @@ function Main({ onImport }: { onImport: () => void }) {
   const [menu, setMenu] = useState(false);
   const [srch, setSrch] = useState(false);
   const [cond, setCond] = useState(false);
+  // 指定の一覧（①〜⑥）。各段の選択を閉じると、一覧が開いたままなのでそこに戻る
+  const [steps, setSteps] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
@@ -136,7 +139,6 @@ function Main({ onImport }: { onImport: () => void }) {
         <div className="crumb">{crumb.map((c, j) => (
           <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
         ))}</div>
-        <button className={'lvb' + (selCount(v.sel) ? ' on' : '')} onClick={() => setCond(true)} aria-label={`条件（行：${LV[data?.level ?? 0]}${selCount(v.sel) ? '・絞り込み中' : ''}）`}>条件<small>行：{LV[data?.level ?? 0]}</small></button>
         <button className="ib srb" aria-label="商品などを探す" onClick={() => setSrch(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
         </button>
@@ -186,13 +188,13 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
-      <nav className="bnav">
-        <button onClick={() => setSheet('store')}><span>店舗</span><b>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}</b></button>
-        <button onClick={() => setCal('d')}><span>期間</span><b>{periodLabel(ds, v.period, v.from, v.to)}</b></button>
-        <button onClick={() => setCal('h')}><span>時間帯</span><b>{hourLabel(v.h1, v.h2)}</b></button>
-        <button onClick={() => setSheet('axis')}><span>列</span><b>{{ date: '日別', hour: '時間帯', store: '店舗' }[v.axis]}</b></button>
-        <button onClick={() => setSheet('show')}><span>表示</span><b>{metricLabel[v.metric]}</b></button>
-      </nav>
+      <StepBar onOpen={() => setSteps(true)} />
+      {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
+        if (k === 'store' || k === 'axis' || k === 'show') setSheet(k);
+        else if (k === 'date') setCal('d');
+        else if (k === 'hour') setCal('h');
+        else setCond(true);
+      }} />}
       <Sheets kind={sheet} onClose={() => setSheet(null)} />
       {cond && <CondSheet onClose={() => setCond(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
