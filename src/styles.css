@@ -638,7 +638,8 @@ button { font: inherit; color: inherit; }
 /* 通常の画面として出す（グラフと内訳・売り切れ・日×時間帯） */
 .pg { position: relative; z-index: 0; display: flex; flex-direction: column; min-height: calc(100dvh - 200px); background: var(--zone); outline: none; }
 .pg .shb { overflow: visible; max-height: none; flex: 1; }
-.pg .pgh { position: sticky; top: 0; z-index: 5; background: var(--zone); }
+.pg .pgh { background: var(--zone); }
+.pg .toc { top: 0; }
 .pg > .csf { position: sticky; bottom: 0; }
 .nav.pgm > .ib:not(.stpo):not([aria-label="データ"]), .nav.pgm > .crumb { display: none; }
 .nav.pgm::before { content: ''; flex: 1; }
