@@ -33,3 +33,15 @@ describe('日付の表示', () => {
     expect(dateLabels(['2025-12-01', '2026-12-01'])).toEqual(['25/12/1(月)', '26/12/1(火)']);
   });
 });
+
+import { viewDays, DOW_MAX } from '../lib/period';
+describe('同曜日推移で並べる日', () => {
+  const ds = { dates: Array.from({ length: 120 }, (_, i) => { const d = new Date(Date.UTC(2025, 9, 1 + i)); return { ymd: d.toISOString().slice(0, 10), label: '' }; }) } as never;
+  it('期間の最後の日と同じ曜日を、さかのぼって古い順に（上限あり）', () => {
+    const r = viewDays(ds, { period: 'custom', from: 100, to: 110, cmp: 'dow' });
+    expect(r[r.length - 1]).toBe(110);
+    expect(r.every((x, i) => i === 0 || x - r[i - 1] === 7)).toBe(true);
+    expect(r.length).toBe(DOW_MAX);
+    expect(viewDays(ds, { period: 'custom', from: 3, to: 10, cmp: 'off' }).length).toBe(8);
+  });
+});

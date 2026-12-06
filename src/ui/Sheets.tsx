@@ -31,8 +31,8 @@ export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void
   if (kind === 'cmp')
     return (
       <Sheet title="比較" onClose={onClose}>
-        <Opts items={(['off', 'day', 'wk'] as const).map((k) => [k, CMP_LABEL[k]] as [View['cmp'], string])} value={v.cmp} onPick={(x) => pick({ cmp: x })} />
-        <p className="note">合計の列と上の数字に、比べる日との増減（＋／−）を出します。前日＝1日前、前週＝7日前（同じ曜日）。同じ店で両方の日がそろった分だけで比べます。主が最終販売のときは出しません。</p>
+        <Opts items={(['off', 'day', 'wk', 'dow'] as const).map((k) => [k, CMP_LABEL[k]] as [View['cmp'], string])} value={v.cmp} onPick={(x) => pick({ cmp: x })} />
+        <p className="note">合計の列と上の数字に、比べる日との増減（＋／−）を出します。前日＝1日前、前週＝7日前（同じ曜日）と比べ、同じ店で両方の日がそろった分だけで増減を出します（主が最終販売のときは出しません）。同曜日推移＝②日付の最後の日と同じ曜日の日を、さかのぼって並べます（最大13週。合計はその曜日の日だけ）。</p>
       </Sheet>
     );
   if (kind === 'show')

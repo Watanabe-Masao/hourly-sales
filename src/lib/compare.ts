@@ -1,9 +1,9 @@
 // 比べる期間：今の期間を「1日前（前日）」「1週間前（同じ曜日）」「前の同じ日数」にずらす
 import type { Dataset } from '../data/importer';
-import { periodDates } from './period';
+import { viewDays } from './period';
 
-export type CmpMode = 'off' | 'day' | 'prev' | 'wk';
-export const CMP_LABEL: Record<CmpMode, string> = { off: 'なし', day: '前日', prev: '前の期間（同じ日数）', wk: '前週（同じ曜日）' };
+export type CmpMode = 'off' | 'day' | 'prev' | 'wk' | 'dow';
+export const CMP_LABEL: Record<CmpMode, string> = { off: 'なし', day: '前日', prev: '前の期間（同じ日数）', wk: '前週（同じ曜日）', dow: '同曜日推移' };
 /** ずらす日数：前日＝1日、前週＝7日、前の期間＝期間の暦日数 */
 const shiftOf = (mode: CmpMode, span: number) => (mode === 'wk' ? 7 : mode === 'day' ? 1 : span);
 
@@ -14,7 +14,8 @@ const addDays = (ymd: string, n: number) => {
 
 /** 比べる日（データにある日だけ）。暦の日数 span で決める：前の期間＝期間の暦日数だけ前、前週＝7日前 */
 export function compareDates(ds: Dataset, pdates: number[], mode: CmpMode): { dates: number[]; want: number } {
-  if (mode === 'off' || !pdates.length) return { dates: [], want: 0 };
+  // 同曜日推移は差を出す比較ではなく、並べる日を替えるだけ（viewDays）
+  if (mode === 'off' || mode === 'dow' || !pdates.length) return { dates: [], want: 0 };
   const a = ds.dates[pdates[0]].ymd, b = ds.dates[pdates[pdates.length - 1]].ymd;
   const span = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
   const shift = shiftOf(mode, span);
@@ -59,7 +60,7 @@ export function comparePairs(ds: Dataset, pdates: number[], mode: CmpMode, store
   return { cur, base, n: days.size, want: pdates.length, have, from: bdays.length ? ds.dates[bdays[0]].label : '', to: bdays.length ? ds.dates[bdays[bdays.length - 1]].label : '' };
 }
 
-export const viewDates = (ds: Dataset, v: { period: string; from: number; to: number }) => periodDates(ds, v.period, v.from, v.to);
+export const viewDates = (ds: Dataset, v: { period: string; from: number; to: number; cmp?: string }) => viewDays(ds, v);
 
 /** 比（今÷比べる期間）。比べるものがなければ null */
 export const ratio = (cur: number, base: number | undefined) => (base && base > 0 && Number.isFinite(cur) ? cur / base : null);

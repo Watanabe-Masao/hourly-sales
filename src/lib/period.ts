@@ -59,3 +59,22 @@ export function hLabel(hs: number[], all: number[]) {
   if (hs.length === all.length && hs.every((x, i) => x === all[i])) return '終日';
   return hourLabel(hs[0], hs[hs.length - 1]);
 }
+
+/** 同曜日推移で並べる週の数の上限（量が増えても列が増えすぎないように） */
+export const DOW_MAX = 13;
+
+/**
+ * 表などで使う日。比較が「同曜日推移」なら、選んだ期間の最後の日と同じ曜日の日を、その日までさかのぼって並べる（古い順・最大 DOW_MAX 週）。
+ * それ以外は選んだ期間の日
+ */
+export function viewDays(ds: Dataset, v: { period: string; from: number; to: number; cmp?: string }): number[] {
+  const d = periodDates(ds, v.period, v.from, v.to);
+  if (v.cmp !== 'dow' || !d.length) return d;
+  const end = ds.dates[d[d.length - 1]].ymd, t = Date.parse(end);
+  const out: number[] = [];
+  for (let i = ds.dates.length - 1; i >= 0 && out.length < DOW_MAX; i--) {
+    const x = Date.parse(ds.dates[i].ymd);
+    if (x <= t && Math.round((t - x) / 864e5) % 7 === 0) out.push(i);
+  }
+  return out.reverse();
+}

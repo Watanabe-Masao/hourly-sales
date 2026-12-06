@@ -4,7 +4,7 @@ import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
 import { SD } from './compare';
 import { selWhere } from './cond';
-import { periodDates } from './period';
+import { viewDays } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
 /** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
@@ -67,7 +67,7 @@ export function exFlag(ex: string[]): string {
 /** 表の集計の条件（期間・店・開いている階層・絞り込み・時間帯）。最終販売の集計も同じ条件で取る */
 export function tableWhere(ds: Dataset, v: View, sd?: number[]): string[] {
   const w: string[] = [];
-  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(periodDates(ds, v.period, v.from, v.to)));
+  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(viewDays(ds, v)));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   w.push(...selWhere(v.sel));
@@ -116,7 +116,7 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
     totCol.set(k, addTo(totCol.get(k) || zero(), cell));
   }
   let colKeys: number[];
-  if (v.axis === 'date') colKeys = periodDates(ds, v.period, v.from, v.to);
+  if (v.axis === 'date') colKeys = viewDays(ds, v);
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
   return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys };
