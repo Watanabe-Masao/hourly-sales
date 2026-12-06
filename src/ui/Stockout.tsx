@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
-import { periodDates, hn } from '../lib/period';
+import { viewDays, hn } from '../lib/period';
 import { periodItemHoursSql, soSummary, closeSql, hourIndex, itemHoursSql, itemDaysSql, refDates, soCalc, storeDaySql, trendDates, type SoRow } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { Shell } from './Shell';
@@ -21,7 +21,7 @@ export function Stockout({ init, onChange, onClose, onOpenCell }: {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const cond = useCond();
-  const pd = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
+  const pd = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
   const scope: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
   const [s, setS] = useState<SoState>(init);
   // 状態の更新と親への知らせは分けて行う（setState の中で他の状態を変えない）

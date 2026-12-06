@@ -2,7 +2,7 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { resetView, useApp, LV } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
-import { periodLabel, hourLabel, periodDates } from '../lib/period';
+import { periodLabel, hourLabel, viewDays, dText } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money, fmtInt, rateTxt, DISC_DEF } from '../lib/fmt';
@@ -97,7 +97,7 @@ function Main({ onImport }: { onImport: () => void }) {
     setOvs((x) => x.map((o) => (o.k === 'cell' ? { k: 'cell', sc: baseScope((o.memo?.sc ?? o.sc).node) } : o.k === 'mx' ? { ...o, sc: baseScope(o.sc.node) } : o)));
   }, [vk]); // eslint-disable-line react-hooks/exhaustive-deps
   useHintOnce('tb', !!data);
-  const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
+  const pdates = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
   const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
   const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
@@ -143,7 +143,7 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}</p></div>
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{v.cmp === 'dow' ? dText(ds, pdates) : periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' && v.cmp !== 'dow' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}</p></div>
         {tot && <div className="kpi" tabIndex={0} role="group" aria-label="今の表の合計">
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={base ? base.ctot[1] : null} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={base ? base.ctot[0] : null} base={base?.tot[0]} />}</span>
@@ -187,7 +187,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
-      {v.cmp !== 'off' && (
+      {v.cmp !== 'off' && v.cmp !== 'dow' && (
         <div className="exb cmpbar">
           <span>{bq.loading && !base ? '比べる期間を集計中…' : bq.error ? `比べる期間を集計できませんでした：${bq.error}` : base
             ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{!base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}）　金額の差 <b>{base.ctot[1] - base.tot[1] >= 0 ? '＋' : '−'}{money(Math.abs(base.ctot[1] - base.tot[1]), v.unit)}</b>。「差」の見出しで落ちた順・伸びた順</>
