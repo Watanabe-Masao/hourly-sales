@@ -1,11 +1,15 @@
 // 重なり画面の共通の枠（グラフと内訳・売り切れ・日×時間帯・期間と時間帯）
-import { useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+
+/** 指定（店舗〜表示）の画面は、下からではなく左から出す引き出しの形にする。anim は引き出しを開いたときだけ滑らせる */
+export const SideCtx = createContext<{ side: boolean; anim?: boolean }>({ side: false });
 
 /** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
 export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
   titleId: string; title: ReactNode; sub: ReactNode; onClose: () => void; onBack?: () => void; foot?: ReactNode; busy?: boolean; children: ReactNode;
 }) {
   const pn = useRef<HTMLDivElement>(null);
+  const sd = useContext(SideCtx);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -25,7 +29,9 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
     return () => { document.removeEventListener('keydown', k); document.body.style.overflow = ''; prev?.focus?.(); };
   }, []);
   return (
-    <div className="sh on">
+    // 引き出しは上の並び（≡ のある段）の下から出す。上の並びは見えたまま・押せるまま（≡ でまた閉じられる）
+    <div className={'sh on' + (sd.side ? ' side' : '') + (sd.side && sd.anim ? ' anim' : '')}
+      style={sd.side ? ({ '--dtop': `${Math.max(0, Math.round(document.querySelector('.nav')?.getBoundingClientRect().bottom ?? 0))}px` } as CSSProperties) : undefined}>
       <div className="bd" onClick={onClose} />
       <div className="pn cpn" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
         <div className="shh">
