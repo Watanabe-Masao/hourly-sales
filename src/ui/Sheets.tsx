@@ -2,10 +2,11 @@ import { useId } from 'react';
 import { Shell } from './Shell';
 // 下のナビから開く選択シート（店舗・期間・時間帯・列・表示）
 import { DISC_DEF } from '../lib/fmt';
+import { CMP_LABEL } from '../lib/compare';
 import type { ReactNode } from 'react';
 import { useApp, type View } from '../state/store';
 
-export type SheetKind = 'store' | 'axis' | 'show' | null;
+export type SheetKind = 'store' | 'axis' | 'show' | 'cmp' | null;
 
 /** 小さなシートも共通の枠（Escape で閉じる・フォーカスを中に）を使う */
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -27,6 +28,13 @@ export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void
     return <Sheet title="店舗" onClose={onClose}><Opts items={[[-1, '全店'] as [number, string], ...ds.stores.map((s, i) => [i, `${s}店`] as [number, string])]} value={v.store} onPick={(x) => pick({ store: x, axis: x >= 0 && v.axis === 'store' ? 'date' : v.axis })} /></Sheet>;
   if (kind === 'axis')
     return <Sheet title="列（横に並べるもの）" onClose={onClose}><Opts items={[['date', '日別'], ['hour', '時間帯'], ['store', '店舗']] as [View['axis'], string][]} value={v.axis} onPick={(x) => pick({ axis: x, store: x === 'store' ? -1 : v.store })} /></Sheet>;
+  if (kind === 'cmp')
+    return (
+      <Sheet title="比較" onClose={onClose}>
+        <Opts items={(['off', 'day', 'wk'] as const).map((k) => [k, CMP_LABEL[k]] as [View['cmp'], string])} value={v.cmp} onPick={(x) => pick({ cmp: x })} />
+        <p className="note">合計の列と上の数字に、比べる日との増減（＋／−）を出します。前日＝1日前、前週＝7日前（同じ曜日）。同じ店で両方の日がそろった分だけで比べます。主が最終販売のときは出しません。</p>
+      </Sheet>
+    );
   if (kind === 'show')
     return (
       <Sheet title="表示" onClose={onClose}>

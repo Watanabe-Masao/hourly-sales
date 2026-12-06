@@ -58,3 +58,12 @@ describe('差の並べ替え', () => {
     expect(sortRows(ds, { ...v, sd: 'd' }, [row(2, 10), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([1, 0, 2]);
   });
 });
+
+describe('前日と比べる', () => {
+  const dates = Array.from({ length: 3 }, (_, i) => ({ ymd: `2025-12-0${i + 1}`, label: `12/${i + 1}` }));
+  const ds = { dates, stores: ['01'], facts: { store: Int16Array.from([0, 0, 0]), d: Int16Array.from([0, 1, 2]) } } as unknown as Dataset;
+  it('1日前の同じ店の日と組む', () => {
+    expect(comparePairs(ds, [2], 'day', -1)).toMatchObject({ cur: [2], base: [1], n: 1 });
+    expect(comparePairs(ds, [1, 2], 'day', -1)).toMatchObject({ cur: [1, 2], base: [0, 1] });
+  });
+});
