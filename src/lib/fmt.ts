@@ -18,9 +18,9 @@ export function cellMain(c: Cell, v: View): string {
 }
 
 /** 表のマスの下段（副）。単位つきで小さく */
-export function cellSub(c: Cell, v: View): string {
-  const m = v.sub;
-  if (m === 'none' || m === v.metric) return '';
+export function cellSub(c: Cell, v: View, which: 'sub' | 'sub2' = 'sub'): string {
+  const m = v[which];
+  if (m === 'none' || m === v.metric || (which === 'sub2' && m === v.sub)) return '';
   const x = metricVal(c, m);
   if (x == null || !Number.isFinite(x)) return '';
   if (m === 'a') return money(x, v.unit, true);

@@ -111,7 +111,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
       <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1}
         onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}>
         {cellMain(c, v)}
-        {k == null && base !== undefined ? dl(c, rowId) : cellSub(c, v) ? <small>{cellSub(c, v)}</small> : null}
+        {k == null && base !== undefined ? dl(c, rowId) : (cellSub(c, v) || cellSub(c, v, 'sub2')) ? <small className="sub2"><span>{cellSub(c, v)}</span>{cellSub(c, v, 'sub2') && <span>{cellSub(c, v, 'sub2')}</span>}</small> : null}
       </td>
     );
   };

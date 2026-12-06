@@ -651,3 +651,6 @@ button { font: inherit; color: inherit; }
 .menuth span { width: 100%; font-size: 12px; }
 .menuth button { flex: 1; min-height: 44px; }
 .menuth button[aria-pressed=true] { background: var(--co); color: #fff; border-color: var(--co); }
+.tb td small.sub2 { display: flex; justify-content: space-between; gap: 10px; }
+.tb td small.sub2 span:only-child { margin-left: auto; }
+.opts button:disabled { opacity: .35; cursor: default; }
