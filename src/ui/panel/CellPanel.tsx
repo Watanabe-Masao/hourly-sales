@@ -372,21 +372,28 @@ function Toc({ deps }: { deps: unknown[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<string[]>([]);
   const [cur, setCur] = useState('');
+  const lock = useRef(0);
   useEffect(() => {
     const box = ref.current?.closest('.shb');
     if (!box) return;
+    // 通常の画面（.pg）では枠の中ではなく画面全体がスクロールするので、見えているかは画面で見る
+    const page = !!box.closest('.pg');
     const secs = [...box.querySelectorAll<HTMLElement>('[data-toc]')];
     setItems(secs.map((x) => x.dataset.toc!));
     const io = new IntersectionObserver((es) => {
       const vis = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (vis) setCur((vis.target as HTMLElement).dataset.toc!);
-    }, { root: box, rootMargin: '0px 0px -60% 0px' });
+      if (vis && Date.now() > lock.current) setCur((vis.target as HTMLElement).dataset.toc!);
+    }, { root: page ? null : box, rootMargin: '0px 0px -60% 0px' });
     secs.forEach((x) => io.observe(x));
     return () => io.disconnect();
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (t: string) => {
     const box = ref.current?.closest('.shb'), el = box?.querySelector<HTMLElement>(`[data-toc="${t}"]`);
-    if (box && el) box.scrollTo({ top: el.offsetTop - (ref.current?.offsetHeight || 0) - 8, behavior: 'smooth' });
+    if (!box || !el) return;
+    setCur(t); lock.current = Date.now() + 1200; // 押したチップを選んだ形に（送っている間とすぐ後は、見えている所で上書きしない。いちばん下の項目は上まで送れないことがあるので）
+    const off = (ref.current?.offsetHeight || 0) + 8;
+    if (box.closest('.pg')) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' });
+    else box.scrollTo({ top: el.offsetTop - off, behavior: 'smooth' });
   };
   if (items.length < 2) return <div ref={ref} />;
   return (
