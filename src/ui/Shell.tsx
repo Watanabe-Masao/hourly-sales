@@ -3,6 +3,11 @@ import { createContext, useContext, useEffect, useRef, type CSSProperties, type 
 
 /** 指定（店舗〜表示）の画面は、下からではなく左から出す引き出しの形にする。anim は引き出しを開いたときだけ滑らせる */
 export const SideCtx = createContext<{ side: boolean; anim?: boolean }>({ side: false });
+/**
+ * 通常の画面として出す（グラフと内訳・売り切れ・日×時間帯）：重ねずに表の場所に出し、上の見出しと並び（≡ の指定）はそのまま使える。
+ * 枠の中に閉じ込めない（フォーカスを閉じ込めない・後ろをスクロールできなくしない・Escape で閉じない）
+ */
+export const PageCtx = createContext(false);
 
 /** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
 export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
@@ -10,11 +15,13 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
 }) {
   const pn = useRef<HTMLDivElement>(null);
   const sd = useContext(SideCtx);
+  const page = useContext(PageCtx);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    pn.current?.focus();
+    pn.current?.focus({ preventScroll: page });
+    if (page) { window.scrollTo(0, 0); return; }
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
       if (e.key !== 'Tab' || !pn.current) return;
@@ -28,6 +35,18 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', k); document.body.style.overflow = ''; prev?.focus?.(); };
   }, []);
+  if (page)
+    return (
+      <section className="pg" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
+        <div className="shh pgh">
+          {onBack && <button className="ib" aria-label="ひとつ戻る" onClick={onBack}>‹</button>}
+          <div className="tt">{title}<small>{sub}</small></div>
+          <button className="ib" onClick={onClose} aria-label="閉じて表に戻る">×</button>
+        </div>
+        <div className={'shb' + (busy ? ' busy' : '')}>{children}</div>
+        {foot}
+      </section>
+    );
   return (
     // 引き出しは上の並び（≡ のある段）の下から出す。上の並びは見えたまま・押せるまま（≡ でまた閉じられる）
     <div className={'sh on' + (sd.side ? ' side' : '') + (sd.side && sd.anim ? ' anim' : '')}
