@@ -17,7 +17,9 @@ import { exKey, exNode } from '../lib/sql';
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wrapRef }: {
+export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, setChk, wrapRef }: {
+  /** 「○○ 計」を押したとき：見る範囲（全部門・野菜・果物…）を選び直す */
+  onScope: () => void;
   data: TableData; color: Map<number, string>;
   /** 比べる期間の行ごとの合計（比較しないときは undefined、比べる日がないときは null） */
   base?: Base;
@@ -131,7 +133,9 @@ export function SalesTable({ data, base, color, onCell, onPeek, chk, setChk, wra
         </thead>
         <tbody>
           <tr className="sum">
-            <td className="nm" tabIndex={-1}><span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
+            <td className="nm pick" tabIndex={0} role="button" aria-label={`見る範囲を替える（いま：${v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'}）`}
+              onClick={() => { if (!swallowed() && !chk) onScope(); }} onKeyDown={keyPress(() => onScope())}>
+              <span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
             {td(data.tot, null, null, false)}
             {diffTd(data.tot, null)}
             {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}

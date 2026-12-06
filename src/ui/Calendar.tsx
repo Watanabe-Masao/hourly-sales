@@ -26,7 +26,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const pd0 = periodDates(ds, v.period, v.from, v.to);
   const hs = ds.hours;
   // 下書き（決定まで表は変えない）
-  const [tab, setTab] = useState<CalTab>(tab0);
+  const [tab] = useState<CalTab>(tab0);
   const [p, setP] = useState(presets(ds).some((x) => x.key === v.period) ? v.period : 'custom');
   const [f, setF] = useState(pd0[0] ?? 0);
   const [t, setT] = useState(pd0[pd0.length - 1] ?? 0);
@@ -88,12 +88,9 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
 
   const g = months[mi];
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>期間と時間帯</b>} sub="決定を押すまで表は変わりません" onClose={onClose}
-      foot={<div className="csf"><span><b>{dTxt}・{hTxt}</b>{b - a + 1}日間{cmp !== 'off' ? `・${cmp === 'prev' ? '前の期間' : '前週'}と比べる` : ''}</span><button className="ok" onClick={decide}>決定</button></div>}>
-      <div className="caltab">
-        <button aria-pressed={tab === 'd'} onClick={() => setTab('d')}>期間<small>{dTxt}</small></button>
-        <button aria-pressed={tab === 'h'} onClick={() => setTab('h')}>時間帯<small>{hTxt}</small></button>
-      </div>
+    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub="決定を押すまで表は変わりません" onClose={onClose}
+      foot={<div className="csf"><span><b>{tab === 'd' ? dTxt : hTxt}</b>{tab === 'd' ? `${b - a + 1}日間` : ''}{cmp !== 'off' ? `・${cmp === 'prev' ? '前の期間' : '前週'}と比べる` : ''}</span><button className="ok" onClick={decide}>決定</button></div>}>
+      {/* 日付と時間帯は指定の②・③で別々に開くので、ここで切り替えるボタンは置かない */}
       {tab === 'd' ? (
         <>
           <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
