@@ -642,3 +642,11 @@ button { font: inherit; color: inherit; }
 .pg > .csf { position: sticky; bottom: 0; }
 .nav.pgm > .ib:not(.stpo):not([aria-label="データ"]), .nav.pgm > .crumb { display: none; }
 .nav.pgm::before { content: ''; flex: 1; }
+.cndtop { display: flex; align-items: center; gap: 8px; padding: 6px 16px 0; font-size: 13px; }
+.cndtop span { flex: 1; min-width: 0; color: var(--mut); }
+.cndtop b { color: var(--ink); }
+.cndtop .link { border: 0; background: none; color: var(--link); min-height: 40px; cursor: pointer; font-size: 13px; }
+.menuth { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.menuth span { width: 100%; font-size: 12px; }
+.menuth button { flex: 1; min-height: 44px; }
+.menuth button[aria-pressed=true] { background: var(--co); color: #fff; border-color: var(--co); }

@@ -20,15 +20,14 @@ export function useSteps(): { k: StepKey; n: string; val: string }[] {
     { k: 'hour', n: '時間帯', val: hourLabel(v.h1, v.h2) },
     { k: 'axis', n: '列', val: { date: '日別', hour: '時間帯', store: '店舗' }[v.axis] },
     { k: 'cond', n: '条件', val: `${path}${selCount(v.sel) ? '・絞り込み' : ''}・行：${LV[rowLevel(v)]}` },
-    { k: 'show', n: '表示', val: `${metricLabel[v.metric]}${v.cmp !== 'off' && v.metric !== 'l' ? `・${CMP_LABEL[v.cmp]}と比べる` : ''}` },
+    { k: 'show', n: '表示', val: `${metricLabel[v.metric]}${v.sub !== 'none' && v.sub !== v.metric ? `／${metricLabel[v.sub]}` : ''}${v.cmp !== 'off' && v.metric !== 'l' ? `・${CMP_LABEL[v.cmp]}と比べる` : ''}` },
   ];
 }
 
 export function Steps({ onOpen, onClose }: { onOpen: (k: StepKey) => void; onClose: () => void }) {
   const steps = useSteps();
   return (
-    <Shell titleId="stp" title={<h2 id="stp">指定</h2>} sub="上から順に指定する。押すとその選択へ、決めるとここに戻る" onClose={onClose}
-      foot={<div className="csf"><span /><button className="ok" onClick={onClose}>この指定で見る</button></div>}>
+    <Shell titleId="stp" title={<h2 id="stp">指定</h2>} sub="上から順に指定する。押すとその選択へ、閉じるとここに戻る" onClose={onClose}>
       <ol className="stpl">
         {steps.map((s, i) => (
           <li key={s.k}>

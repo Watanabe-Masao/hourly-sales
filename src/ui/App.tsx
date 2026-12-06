@@ -25,6 +25,7 @@ import { CondSheet } from './CondSheet';
 import { Steps } from './Steps';
 import { ScopePick } from './ScopePick';
 import { SideCtx, PageCtx } from './Shell';
+import { useTheme, type Theme } from './theme';
 import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
@@ -125,6 +126,7 @@ function Main({ onImport }: { onImport: () => void }) {
     stockout: (it, st) => openSo({ st, d: null, it }),
   };
   const [menu, setMenu] = useState(false);
+  const theme = useTheme();
   const [srch, setSrch] = useState(false);
   const [cond, setCond] = useState(false);
   const [scope, setScope] = useState(false);
@@ -172,6 +174,8 @@ function Main({ onImport }: { onImport: () => void }) {
       {menu && (
         <div className="menu">
           <p className="mut">データ：{ds.dates[0]?.label}〜{ds.dates[ds.dates.length - 1]?.label}・{ds.stores.length}店・{ds.files.length}ファイル（{new Date(ds.importedAt).toLocaleString('ja-JP')} 読み込み）</p>
+          <div className="menuth" role="group" aria-label="画面の明るさ"><span className="mut">画面の明るさ</span>
+            {([['auto', '自動'], ['dark', '暗い'], ['light', '明るい']] as [Theme, string][]).map(([k, l]) => <button key={k} aria-pressed={theme.t === k} onClick={() => theme.set(k)}>{l}</button>)}</div>
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
           <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
           <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>

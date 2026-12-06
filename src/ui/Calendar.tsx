@@ -88,8 +88,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
 
   const g = months[mi];
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub="決定を押すまで表は変わりません" onClose={onClose}
-      foot={<div className="csf"><span><b>{tab === 'd' ? dTxt : hTxt}</b>{tab === 'd' ? `${b - a + 1}日間` : ''}{cmp !== 'off' ? `・${cmp === 'prev' ? '前の期間' : '前週'}と比べる` : ''}</span><button className="ok" onClick={decide}>決定</button></div>}>
+    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub={`${tab === 'd' ? `${dTxt}・${b - a + 1}日間` : hTxt}${cmp !== 'off' ? `・${cmp === 'prev' ? '前の期間' : '前週'}と比べる` : ''}。閉じると表に反映`} onClose={decide}>
       {/* 日付と時間帯は指定の②・③で別々に開くので、ここで切り替えるボタンは置かない */}
       {tab === 'd' ? (
         <>
