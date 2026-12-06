@@ -1,5 +1,6 @@
 // 条件シート：部門・ライン・クラス・商品を段ごとに選び（複数可）、表の行にする階層を選ぶ（d3 i-Basic の条件の選び方を参考に）
 import { useMemo, useRef, useState, useEffect } from 'react';
+import { useTarget } from './target';
 import { useApp, rowLevel, LV } from '../state/store';
 import { normChoice, choiceOf, type Sel } from '../lib/cond';
 import { levelAmounts, norm } from '../lib/search';
@@ -31,8 +32,8 @@ const summary = (ds: Dataset, ids: number[], l: number) =>
 
 export function CondSheet({ onClose }: { onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
-  const v = useApp((s) => s.v);
-  const set = useApp((s) => s.set);
+  const tg = useTarget();
+  const { v, set } = tg;
   const [ch, setCh] = useState<Sel>(() => choiceOf(v.path, v.sel));
   const [row, setRow] = useState(() => rowLevel(v));
   const [pick, setPick] = useState<number | null>(null);
@@ -47,14 +48,14 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
     if (same) return;
     const rowNow = Math.max(row, res.path.length);
     const t = [0, 1, 2, 3].map((l) => ch[l].length ? `${LV[l]}${ch[l].length > 1 ? ch[l].length + '件' : ''}` : '').filter(Boolean);
-    changeView(`${t.length ? t.join('・') + 'を選び、' : 'すべての項目で、'}${LV[rowNow]}を行にしました`, () => set({ path: res.path, sel: res.sel, flat: res.flat }));
+    changeView(`${t.length ? t.join('・') + 'を選び、' : 'すべての項目で、'}${LV[rowNow]}を行にしました`, () => set({ path: res.path, sel: res.sel, flat: res.flat }), tg);
   };
   const withPick = (ids: number[]) => prune(ds, ch.map((x, k) => (k === pick ? ids : x)), pick!);
   // 段の候補：‹ で選んだものを持って条件に戻る。× は選んだものを持って条件ごと決める
-  if (pick != null) return <Picker l={pick} ch={ch} onBack={(ids) => { setCh(withPick(ids)); setPick(null); }}
+  if (pick != null) return <Picker l={pick} ch={ch} single={tg.what === 'page'} onBack={(ids) => { setCh(withPick(ids)); setPick(null); }}
     onClose={(ids) => decide(normChoice(ds, withPick(ids), row))} />;
   return (
-    <Shell titleId="cdt" title={<h2 id="cdt">条件</h2>} sub="段ごとに選ぶ（複数可）・左の丸で表の行にする階層。閉じると表に反映" onClose={() => decide()}>
+    <Shell titleId="cdt" title={<h2 id="cdt">条件</h2>} sub={tg.what === 'page' ? '開いている画面の項目を、段ごとに1つずつ選ぶ。閉じると画面に反映' : '段ごとに選ぶ（複数可）・左の丸で表の行にする階層。閉じると表に反映'} onClose={() => decide()}>
       <div className="cndtop"><span><b>行：{LV[rowNow]}</b>　{res.path.length ? res.path.map((id, l) => ds.levels[l][id][0]).join(' › ') : '全部門'}</span>
         <button className="link" onClick={() => { setCh([[], [], [], []]); setRow(0); }}>すべてに戻す</button></div>
       <ul className="cndl" role="list">
@@ -79,7 +80,8 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
 
 const MAXN = 200;
 
-function Picker({ l, ch, onBack, onClose }: { l: number; ch: Sel; onBack: (ids: number[]) => void; onClose: (ids: number[]) => void }) {
+/** single：1つだけ選ぶ（グラフと内訳などの画面の範囲を選ぶとき。画面は1つの項目を見るので） */
+function Picker({ l, ch, single, onBack, onClose }: { l: number; ch: Sel; single?: boolean; onBack: (ids: number[]) => void; onClose: (ids: number[]) => void }) {
   const ds = useApp((s) => s.ds)!;
   const unit = useApp((s) => s.v.unit);
   const amts = useMemo(() => levelAmounts(ds), [ds]);
@@ -91,14 +93,14 @@ function Picker({ l, ch, onBack, onClose }: { l: number; ch: Sel; onBack: (ids: 
   const ws = q.split(/[\s　]+/).map(norm).filter(Boolean);
   const shown = ws.length ? all.filter((i) => { const n = norm(ds.levels[l][i][0]), c = ds.levels[l][i][2]; return ws.every((w) => n.includes(w) || c.startsWith(w)); }) : all;
   const up = (i: number) => { const p = ds.levels[l][i][1]; return l > 0 && !ch[l - 1].length ? ds.levels[l - 1][p][0] : ''; };
-  const toggle = (i: number) => setOn((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+  const toggle = (i: number) => setOn((s) => { if (single) return s.has(i) ? new Set() : new Set([i]); const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   return (
     <Shell titleId="cdp" title={<h2 id="cdp">{LV[l]}を選ぶ</h2>} sub={`${all.length}件・よく売れている順（データ全体の金額）`} onClose={() => onClose([...on])} onBack={() => onBack([...on])}>
       <div className="cndtop"><span><b>{on.size ? `${on.size}件を選択` : 'すべて（選ばない）'}</b>　‹ で条件に戻る</span>
         {on.size > 0 && <button className="link" onClick={() => setOn(new Set())}>選択を外す</button>}</div>
       {all.length > 12 && <div className="srq"><input ref={inp} type="text" placeholder="名前かコードで絞る" aria-label={`${LV[l]}を名前かコードで絞る`} value={q} onChange={(e) => setQ(e.target.value)} />
         {q && <button className="ib" aria-label="言葉を消す" onClick={() => setQ('')}>×</button>}</div>}
-      {ws.length > 0 && shown.length > 0 && <div className="cndbulk"><button className="link" onClick={() => setOn((s) => new Set([...s, ...shown]))}>表示中の{shown.length}件をすべて選ぶ</button></div>}
+      {!single && ws.length > 0 && shown.length > 0 && <div className="cndbulk"><button className="link" onClick={() => setOn((s) => new Set([...s, ...shown]))}>表示中の{shown.length}件をすべて選ぶ</button></div>}
       <ul className="srl cndpl">
         {shown.slice(0, MAXN).map((i) => (
           <li key={i}><button role="checkbox" aria-checked={on.has(i)} onClick={() => toggle(i)}>

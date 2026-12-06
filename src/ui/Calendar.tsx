@@ -1,6 +1,7 @@
 // 期間と時間帯を選ぶ：カレンダー（日ごとの売上の棒・休みの日）と、時間帯のスライダー（時間ごとの売上の棒）。
 // 下で「決定」を押すまで表は変えない。決定したら「元に戻す」つきで知らせる。
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTarget } from './target';
 import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { effectiveEx } from '../lib/agg';
@@ -19,8 +20,8 @@ const HPRE: [string, string][] = [['all', '終日'], ['am', '〜12時'], ['pm', 
 
 export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
-  const v = useApp((s) => s.v);
-  const set = useApp((s) => s.set);
+  const tg = useTarget();
+  const { v, set } = tg;
   const titleId = useId();
   const pd0 = periodDates(ds, v.period, v.from, v.to);
   const hs = ds.hours;
@@ -81,7 +82,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     const samePer = per.period === v.period && (per.period !== 'custom' || (per.from === v.from && per.to === v.to));
     onClose();
     if (samePer && nh1 === v.h1 && nh2 === v.h2) return; // 変えていなければ何もしない
-    changeView(`${dTxt}・${hTxt}にしました`, () => set({ ...per, h1: nh1, h2: nh2 }));
+    changeView(`${dTxt}・${hTxt}にしました`, () => set({ ...per, h1: nh1, h2: nh2 }), tg);
   };
 
   const g = months[mi];

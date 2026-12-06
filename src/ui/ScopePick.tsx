@@ -1,5 +1,6 @@
 // 「○○ 計」を押したときの選び直し：全部門・上の階層・同じ階層のほかの項目（野菜→果物など）へ、表の形はそのままで切り替える
 import { useMemo } from 'react';
+import { useTarget } from './target';
 import { useApp, LV } from '../state/store';
 import { useSql } from '../data/useSql';
 import { tableWhere } from '../lib/agg';
@@ -11,8 +12,8 @@ import { changeView } from './toast';
 
 export function ScopePick({ onClose }: { onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
-  const v = useApp((s) => s.v);
-  const set = useApp((s) => s.set);
+  const tg = useTarget();
+  const { v, set } = tg;
   // 並べる階層：開いている項目と同じ階層（全部門なら部門）。その親の中の項目を並べる
   const l = Math.max(0, v.path.length - 1);
   const par = v.path.slice(0, l);
@@ -27,7 +28,7 @@ export function ScopePick({ onClose }: { onClose: () => void }) {
   const go = (path: number[], name: string) => {
     onClose();
     if (path.join() === v.path.join()) return;
-    changeView(`${name}にしました`, () => set({ path }));
+    changeView(`${name}にしました`, () => set({ path }), tg);
   };
   const up = par.map((id, k) => ({ path: par.slice(0, k + 1), name: ds.levels[k][id][0] }));
   return (

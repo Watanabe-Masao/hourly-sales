@@ -6,13 +6,14 @@ import { metricLabel } from '../lib/fmt';
 import { selCount } from '../lib/cond';
 import { CMP_LABEL } from '../lib/compare';
 import { Shell } from './Shell';
+import { useTarget } from './target';
 
 export type StepKey = 'store' | 'date' | 'hour' | 'axis' | 'cond' | 'show' | 'cmp';
 
 /** 段ごとの名前と今の値 */
 export function useSteps(): { k: StepKey; n: string; val: string }[] {
   const ds = useApp((s) => s.ds)!;
-  const v = useApp((s) => s.v);
+  const { v } = useTarget();
   const path = v.path.length ? v.path.map((id, l) => ds.levels[l][id][0]).join(' › ') : '全部門';
   return [
     { k: 'store', n: '店舗', val: v.store < 0 ? '全店' : ds.stores[v.store] + '店' },

@@ -1,5 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { resetView, useApp, LV } from '../state/store';
+import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { periodLabel, hourLabel, viewDays, dText } from '../lib/period';
@@ -26,6 +26,7 @@ import { Steps } from './Steps';
 import { ScopePick } from './ScopePick';
 import { SideCtx, PageCtx } from './Shell';
 import { useTheme, type Theme } from './theme';
+import { TargetCtx, scopeView, viewScope, type Target } from './target';
 import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
@@ -86,6 +87,22 @@ function Main({ onImport }: { onImport: () => void }) {
   const exitAll = () => setOvs([]);
   const top = ovs[ovs.length - 1];
   const pageOpen = top?.k === 'cell' || top?.k === 'so' || top?.k === 'mx';
+  // グラフと内訳・日×時間帯を開いている間、指定（≡）はその画面の今の範囲を出し、変えるとその画面に反映する
+  // （店・日付・時間帯・条件の開いている項目）。列・表示・比較などは表のまま
+  const pageSc = top?.k === 'cell' ? top.memo?.sc ?? top.sc : top?.k === 'mx' ? top.sc : null;
+  const target: Target | null = pageSc ? {
+    v: scopeView(ds, v, pageSc),
+    what: 'page',
+    set: (p) => {
+      const nv = { ...scopeView(ds, v, pageSc), ...p };
+      const sc = viewScope(ds, nv);
+      const rest: Partial<View> = {};
+      for (const k of ['axis', 'metric', 'sub', 'unit', 'cmp', 'flat'] as const) if (k in p) (rest as Record<string, unknown>)[k] = p[k];
+      if (Object.keys(rest).length) set(rest);
+      setGen((g) => g + 1);
+      setOvs((x) => x.map((o, i) => (i !== x.length - 1 ? o : o.k === 'cell' ? { k: 'cell', sc } : o.k === 'mx' ? { ...o, sc } : o)));
+    },
+  } : null;
   // 開いている画面は、店・期間・時間帯の指定に合わせ直す（≡ の指定で期間を替えたら、今見ている項目のまま新しい期間で出し直す）
   const vk = `${v.store}|${v.period}|${v.from}|${v.to}|${v.h1}|${v.h2}`;
   const vk0 = useRef(vk);
@@ -217,6 +234,7 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
       </div>
+      <TargetCtx.Provider value={target}>
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
         {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
           setStepsAnim(false);
@@ -233,6 +251,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       </SideCtx.Provider>
+      </TargetCtx.Provider>
       <PageCtx.Provider value={true}>
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>

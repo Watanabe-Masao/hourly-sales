@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Shell } from './Shell';
+import { useTarget } from './target';
 // 下のナビから開く選択シート（店舗・期間・時間帯・列・表示）
 import { DISC_DEF } from '../lib/fmt';
 import { CMP_LABEL } from '../lib/compare';
@@ -20,8 +21,8 @@ function Opts<T extends string | number>({ items, value, onPick }: { items: [T, 
 
 export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
-  const v = useApp((s) => s.v);
-  const set = useApp((s) => s.set);
+  const tg = useTarget();
+  const { v, set } = tg;
   if (!kind) return null;
   const pick = (p: Partial<View>, close = true) => { set(p); if (close) onClose(); };
   if (kind === 'store')
