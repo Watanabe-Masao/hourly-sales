@@ -24,7 +24,7 @@ import { Search } from './Search';
 import { CondSheet } from './CondSheet';
 import { Steps } from './Steps';
 import { ScopePick } from './ScopePick';
-import { SideCtx } from './Shell';
+import { SideCtx, PageCtx } from './Shell';
 import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
@@ -84,6 +84,17 @@ function Main({ onImport }: { onImport: () => void }) {
   const saveTop = (o: Ov) => setOvs((x) => x.map((p, i) => (i === x.length - 1 && p.k === o.k ? o : p)));
   const exitAll = () => setOvs([]);
   const top = ovs[ovs.length - 1];
+  const pageOpen = top?.k === 'cell' || top?.k === 'so' || top?.k === 'mx';
+  // 開いている画面は、店・期間・時間帯の指定に合わせ直す（≡ の指定で期間を替えたら、今見ている項目のまま新しい期間で出し直す）
+  const vk = `${v.store}|${v.period}|${v.from}|${v.to}|${v.h1}|${v.h2}`;
+  const vk0 = useRef(vk);
+  const [gen, setGen] = useState(0); // 合わせ直したら、開いている画面を新しい範囲で作り直す
+  useEffect(() => {
+    if (vk0.current === vk) return;
+    vk0.current = vk;
+    setGen((g) => g + 1);
+    setOvs((x) => x.map((o) => (o.k === 'cell' ? { k: 'cell', sc: baseScope((o.memo?.sc ?? o.sc).node) } : o.k === 'mx' ? { ...o, sc: baseScope(o.sc.node) } : o)));
+  }, [vk]); // eslint-disable-line react-hooks/exhaustive-deps
   useHintOnce('tb', !!data);
   const pdates = useMemo(() => periodDates(ds, v.period, v.from, v.to), [ds, v.period, v.from, v.to]);
   const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
@@ -138,7 +149,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <span title={DISC_DEF}>値引 <b>{money(-tot[2], v.unit)}（{rateTxt(tot)}）</b>{!bq.off && <Delta cur={base ? -base.ctot[2] : null} base={base ? -base.tot[2] : null} />}</span>
         </div>}
       </header>
-      <nav className="nav">
+      <nav className={'nav' + (pageOpen ? ' pgm' : '')}>
         <button className="ib" aria-label="一つ上の階層へ" disabled={!v.path.length && v.flat == null} onClick={() => set((s) => (s.flat != null ? { flat: null } : { path: s.path.slice(0, -1) }))}>‹</button>
         <div className="crumb">{crumb.map((c, j) => (
           <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
@@ -166,6 +177,8 @@ function Main({ onImport }: { onImport: () => void }) {
           <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
+      {/* グラフと内訳などを開いている間は、表の部分を隠して（消さずに）その場所に出す。戻ると表は離れたときのまま */}
+      <div className="tbarea" hidden={pageOpen}>
       {data && <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(exKey(data.level, id))} onCell={openCell} />}
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
@@ -199,6 +212,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
+      </div>
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
         {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
           setStepsAnim(false);
@@ -215,9 +229,10 @@ function Main({ onImport }: { onImport: () => void }) {
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       </SideCtx.Provider>
+      <PageCtx.Provider value={true}>
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
-        <CellPanel key={ovs.length} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
+        <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
           onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m })} />
         </LoadGuard>
@@ -228,8 +243,9 @@ function Main({ onImport }: { onImport: () => void }) {
           onOpenCell={(sc) => push({ k: 'cell', sc })} />
       )}
       {top?.k === 'mx' && (
-        <Matrix key={ovs.length} sc={top.sc} mode0={top.mode} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
+        <Matrix key={ovs.length + ':' + gen} sc={top.sc} mode0={top.mode} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
       )}
+      </PageCtx.Provider>
       {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
       <div className="dock" aria-live="polite"><Hint /><Toast /></div>
     </div>
