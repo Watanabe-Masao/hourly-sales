@@ -13,10 +13,11 @@ export function toast(msg: string, undo?: () => void) {
 }
 
 /** 表の条件を変えて、「元に戻す」つきで知らせる */
-export function changeView(msg: string, change: () => void) {
-  const before: View = useApp.getState().v;
+/** 変えて、元に戻せるようにする。t を渡すと、その相手（開いている画面の範囲など）を元に戻す */
+export function changeView(msg: string, change: () => void, t?: { v: View; set: (p: Partial<View>) => void }) {
+  const before: View = t ? t.v : useApp.getState().v;
   change();
-  toast(msg, () => { useApp.getState().set(before); toast('元に戻しました'); });
+  toast(msg, () => { if (t) t.set(before); else useApp.getState().set(before); toast('元に戻しました'); });
 }
 
 export function Toast() {
