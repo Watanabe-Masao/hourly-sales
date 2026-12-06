@@ -22,7 +22,8 @@ import { Peek, type PeekActions } from './Peek';
 import { Band } from './Band';
 import { Search } from './Search';
 import { CondSheet } from './CondSheet';
-import { Steps, StepBar } from './Steps';
+import { Steps } from './Steps';
+import { SideCtx } from './Shell';
 import { NOSEL, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
@@ -116,6 +117,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const [cond, setCond] = useState(false);
   // 指定の一覧（①〜⑥）。各段の選択を閉じると、一覧が開いたままなのでそこに戻る
   const [steps, setSteps] = useState(false);
+  const [stepsAnim, setStepsAnim] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
@@ -146,6 +148,13 @@ function Main({ onImport }: { onImport: () => void }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></svg>
         </button>
         <button className="ib" aria-label="データ" onClick={() => setMenu((x) => !x)}>⋯</button>
+        <button className="ib stpo" aria-label="指定（①店舗 ②日付 ③時間帯 ④列 ⑤条件 ⑥表示）を開く" aria-expanded={steps} onClick={() => {
+          // もう開いていれば閉じる（引き出しと、そこから開いた選択をまとめて）
+          if (steps || sheet || cal || cond) { setSteps(false); setSheet(null); setCal(null); setCond(false); return; }
+          setStepsAnim(true); setSteps(true);
+        }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
       </nav>
       {menu && (
         <div className="menu">
@@ -188,17 +197,21 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
-      <StepBar onOpen={() => setSteps(true)} />
-      {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
-        if (k === 'store' || k === 'axis' || k === 'show') setSheet(k);
-        else if (k === 'date') setCal('d');
-        else if (k === 'hour') setCal('h');
-        else setCond(true);
-      }} />}
-      <Sheets kind={sheet} onClose={() => setSheet(null)} />
-      {cond && <CondSheet onClose={() => setCond(false)} />}
+      <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
+        {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
+          setStepsAnim(false);
+          if (k === 'store' || k === 'axis' || k === 'show') setSheet(k);
+          else if (k === 'date') setCal('d');
+          else if (k === 'hour') setCal('h');
+          else setCond(true);
+        }} />}
+      </SideCtx.Provider>
+      <SideCtx.Provider value={{ side: true }}>
+        <Sheets kind={sheet} onClose={() => setSheet(null)} />
+        {cond && <CondSheet onClose={() => setCond(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
-      {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
+        {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
+      </SideCtx.Provider>
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}

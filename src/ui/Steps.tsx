@@ -1,5 +1,5 @@
 // 指定の順番：①店舗 → ②日付 → ③時間帯 → ④列 → ⑤条件（部門〜商品・行） → ⑥表示。
-// 下の帯（今の指定のまとめ）からこの一覧を開き、上から順に1つずつ指定する。各段を押すとその選択の画面へ行き、決めるとこの一覧に戻る
+// 上の並びの右端（≡）から、左から出る引き出しとして開き、上から順に1つずつ指定する。各段を押すとその選択の画面へ行き、決めるとこの一覧に戻る
 import { useApp, rowLevel, LV } from '../state/store';
 import { periodLabel, hourLabel } from '../lib/period';
 import { metricLabel } from '../lib/fmt';
@@ -42,18 +42,5 @@ export function Steps({ onOpen, onClose }: { onOpen: (k: StepKey) => void; onClo
         ))}
       </ol>
     </Shell>
-  );
-}
-
-/** 下の帯：今の指定を順番どおりにまとめて見せ、押すと指定の一覧を開く */
-export function StepBar({ onOpen }: { onOpen: () => void }) {
-  const steps = useSteps();
-  return (
-    <nav className="bnav stpb" aria-label="指定">
-      <button onClick={onOpen} aria-label={`指定を変える（${steps.map((s) => `${s.n}：${s.val}`).join('、')}）`}>
-        <span className="stpv">{steps.map((s, i) => <span key={s.k}><em>{i + 1}</em>{s.val}</span>)}</span>
-        <b>指定</b>
-      </button>
-    </nav>
   );
 }
