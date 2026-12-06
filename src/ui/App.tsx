@@ -143,7 +143,7 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : '前週'}比` : ''}</p></div>
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}</p></div>
         {tot && <div className="kpi" tabIndex={0} role="group" aria-label="今の表の合計">
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={base ? base.ctot[1] : null} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={base ? base.ctot[0] : null} base={base?.tot[0]} />}</span>
@@ -190,7 +190,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {v.cmp !== 'off' && (
         <div className="exb cmpbar">
           <span>{bq.loading && !base ? '比べる期間を集計中…' : bq.error ? `比べる期間を集計できませんでした：${bq.error}` : base
-            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{!base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.want}日のうち${base.n}日）` : ''}）　金額の差 <b>{base.ctot[1] - base.tot[1] >= 0 ? '＋' : '−'}{money(Math.abs(base.ctot[1] - base.tot[1]), v.unit)}</b>。「差」の見出しで落ちた順・伸びた順</>
+            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{!base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}）　金額の差 <b>{base.ctot[1] - base.tot[1] >= 0 ? '＋' : '−'}{money(Math.abs(base.ctot[1] - base.tot[1]), v.unit)}</b>。「差」の見出しで落ちた順・伸びた順</>
             : <>比べる日がデータにありません（{CMP_LABEL[v.cmp]}）</>}</span>
           <button onClick={() => changeView('比較をやめました', () => set({ cmp: 'off' }))}>比較をやめる</button>
         </div>
@@ -220,7 +220,7 @@ function Main({ onImport }: { onImport: () => void }) {
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
         {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
           setStepsAnim(false);
-          if (k === 'store' || k === 'axis' || k === 'show') setSheet(k);
+          if (k === 'store' || k === 'axis' || k === 'show' || k === 'cmp') setSheet(k);
           else if (k === 'date') setCal('d');
           else if (k === 'hour') setCal('h');
           else setCond(true);

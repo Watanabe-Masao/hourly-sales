@@ -1,4 +1,4 @@
-// 指定の順番：①店舗 → ②日付 → ③時間帯 → ④列 → ⑤条件（部門〜商品・行） → ⑥表示。
+// 指定の順番：①店舗 → ②日付 → ③時間帯 → ④列 → ⑤条件（部門〜商品・行） → ⑥表示 → ⑦比較。
 // 上の並びの右端（≡）から、左から出る引き出しとして開き、上から順に1つずつ指定する。各段を押すとその選択の画面へ行き、決めるとこの一覧に戻る
 import { useApp, rowLevel, LV } from '../state/store';
 import { periodLabel, hourLabel } from '../lib/period';
@@ -7,7 +7,7 @@ import { selCount } from '../lib/cond';
 import { CMP_LABEL } from '../lib/compare';
 import { Shell } from './Shell';
 
-export type StepKey = 'store' | 'date' | 'hour' | 'axis' | 'cond' | 'show';
+export type StepKey = 'store' | 'date' | 'hour' | 'axis' | 'cond' | 'show' | 'cmp';
 
 /** 段ごとの名前と今の値 */
 export function useSteps(): { k: StepKey; n: string; val: string }[] {
@@ -20,7 +20,8 @@ export function useSteps(): { k: StepKey; n: string; val: string }[] {
     { k: 'hour', n: '時間帯', val: hourLabel(v.h1, v.h2) },
     { k: 'axis', n: '列', val: { date: '日別', hour: '時間帯', store: '店舗' }[v.axis] },
     { k: 'cond', n: '条件', val: `${path}${selCount(v.sel) ? '・絞り込み' : ''}・行：${LV[rowLevel(v)]}` },
-    { k: 'show', n: '表示', val: `${metricLabel[v.metric]}${v.sub !== 'none' && v.sub !== v.metric ? `／${metricLabel[v.sub]}` : ''}${v.cmp !== 'off' && v.metric !== 'l' ? `・${CMP_LABEL[v.cmp]}と比べる` : ''}` },
+    { k: 'show', n: '表示', val: `${metricLabel[v.metric]}${v.sub !== 'none' && v.sub !== v.metric ? `／${metricLabel[v.sub]}` : ''}` },
+    { k: 'cmp', n: '比較', val: v.cmp === 'off' ? 'なし' : CMP_LABEL[v.cmp] },
   ];
 }
 

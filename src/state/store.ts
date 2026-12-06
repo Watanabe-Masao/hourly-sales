@@ -25,7 +25,7 @@ export type View = {
   hideEx: boolean; // 外した行を表から隠す
   cv: 'band' | 'abc' | 'disc'; // 商品のとき、構成比の場所に出すもの
   abc: 'A' | 'B' | 'C' | null; // ABC で表を絞る
-  cmp: 'off' | 'prev' | 'wk'; // 比べる期間
+  cmp: 'off' | 'day' | 'prev' | 'wk'; // 比較（⑦）。prev は以前の版で保存した値のため残す
 };
 
 export const initialView: View = {
