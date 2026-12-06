@@ -9,7 +9,7 @@ import { fillLast, lastRowsSql } from '../lib/lastsale';
 export function useTable(): SqlState<TableData> {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
-  const last = (v.metric === 'l' || v.sub === 'l') && v.axis !== 'hour';
+  const last = (v.metric === 'l' || v.sub === 'l' || v.sub2 === 'l') && v.axis !== 'hour';
   const sqls = useMemo(() => (ds ? [tableSql(ds, v), ...(last ? [lastRowsSql(ds, v)] : [])] : null), [ds, v, last]);
   return useSql(sqls, ([r, lr]) => {
     const t = shapeTable(ds!, v, r as unknown as Parameters<typeof shapeTable>[2]);

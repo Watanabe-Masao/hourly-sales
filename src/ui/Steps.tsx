@@ -21,7 +21,7 @@ export function useSteps(): { k: StepKey; n: string; val: string }[] {
     { k: 'hour', n: '時間帯', val: hourLabel(v.h1, v.h2) },
     { k: 'axis', n: '列', val: { date: '日別', hour: '時間帯', store: '店舗' }[v.axis] },
     { k: 'cond', n: '条件', val: `${path}${selCount(v.sel) ? '・絞り込み' : ''}・行：${LV[rowLevel(v)]}` },
-    { k: 'show', n: '表示', val: `${metricLabel[v.metric]}${v.sub !== 'none' && v.sub !== v.metric ? `／${metricLabel[v.sub]}` : ''}` },
+    { k: 'show', n: '表示', val: `${metricLabel[v.metric]}${v.sub !== 'none' && v.sub !== v.metric ? `／${metricLabel[v.sub]}` : ''}${v.sub2 !== 'none' && v.sub2 !== v.metric && v.sub2 !== v.sub ? `／${metricLabel[v.sub2]}` : ''}` },
     { k: 'cmp', n: '比較', val: v.cmp === 'off' ? 'なし' : v.cmp === 'dow' ? `同曜日推移（${dText(ds, viewDays(ds, v))}）` : CMP_LABEL[v.cmp] },
   ];
 }
