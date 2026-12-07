@@ -33,7 +33,15 @@ const TABLES = ['facts', 'nodes', 'dates', 'stores'] as const;
  * データを集計用の表に入れる。新しい表を別の名前で作り、行数を確かめ、
  * beforeSwap（端末への保存など）が通ってから入れ替える。途中で失敗したら、前の表のまま（画面と保存とで食い違わない）
  */
-export async function loadIntoDuck(ds: Dataset, beforeSwap?: () => Promise<void>) {
+export function loadIntoDuck(ds: Dataset, beforeSwap?: () => Promise<void>) {
+  // 1つずつ順に行う。同時に2つ走ると、後のほうが前の作りかけの表（_n）を消してしまう
+  // （開発サーバーでは起動の処理が2回走るため、保存したデータがあると「facts_n がない」で開けなかった）
+  const p = loading.then(() => loadOnce(ds, beforeSwap));
+  loading = p.catch(() => undefined);
+  return p;
+}
+let loading: Promise<unknown> = Promise.resolve();
+async function loadOnce(ds: Dataset, beforeSwap?: () => Promise<void>) {
   const c = await init();
   const drop = async (sfx: string) => { for (const t of TABLES) await c.query(`DROP TABLE IF EXISTS ${t}${sfx}`); };
   await drop('_n');
