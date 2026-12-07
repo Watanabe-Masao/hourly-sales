@@ -11,12 +11,13 @@ import { useApp, useCond, LV } from '../../state/store';
 import { discRate, type Cell } from '../../lib/agg';
 import { money, fmtInt, DISC_DEF } from '../../lib/fmt';
 import {
-  ancestors, nodeName, panelSql, parentOf, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
+  ancestors, nodeName, panelSql, parentOf, reach, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
   type Node, type PanelData, type Row, type Scope,
 } from '../../lib/scope';
 import { EChart, type PickPhase } from '../EChart';
 import { Shell } from '../Shell';
 import { dText, hLabel, hourLabel, hn } from '../../lib/period';
+import { rateTxt } from '../../lib/fmt';
 import { chainOf, CMPC, OTHER } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
@@ -26,6 +27,8 @@ import { BACK } from '../../lib/back';
 import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
 import { KidsTime } from './KidsTime';
+import { Bars, HeatRows, RankBars } from './GraphB';
+import { useVariant } from '../variant';
 
 /** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
 type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
@@ -34,14 +37,16 @@ type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
 const nodeKey = (n: Node) => n.join(':');
 
 /** パネルの状態（重なり画面を離れて戻ったときに元どおりにするため） */
-export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; line: 'cum' | 'disc' };
+export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; line: 'cum' | 'disc'; /** B：見ているグラフ（時間帯・内訳・日別） */ view?: GView };
+type GView = 'h' | 'k' | 'd';
 
-export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout, onMatrix, memo, onMemo }: {
+export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout, onMatrix, onTrend, memo, onMemo }: {
   init: Scope; pdates: number[]; tableHours: number[]; tableColors: Map<number, string>; tableLevel: number;
   /** ひとつ前の画面へ */ onClose: () => void;
   /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
   /** 商品のとき：売り切れの疑い（最後に売れた時刻の日別推移）へ */ onStockout?: (item: number, store: number | null, date: number | null) => void;
   /** 日×時間帯の表へ */ onMatrix?: (sc: Scope) => void;
+  /** B：推移（週ごとの並び）へ */ onTrend?: () => void;
   /** 前に離れたときの状態（戻ったら元どおりにする） */ memo?: PanelMemo;
   onMemo?: (m: PanelMemo) => void;
 }) {
@@ -55,9 +60,12 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   const [hl, setHlRaw] = useState<number | null>(memo?.hl ?? null);
   const [dp, setDp] = useState<Node[] | null>(memo?.dp ?? null);
   const [line, setLine] = useState<'cum' | 'disc'>(memo?.line ?? 'cum');
+  // B（試し中）：グラフを1つずつ切り替えて見る
+  const isB = useVariant((s) => s.ab) === 'b';
+  const [view, setView] = useState<GView>(memo?.view ?? 'h');
   const memoRef = useRef(onMemo);
   memoRef.current = onMemo;
-  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, line }); }, [sc, orig, stack, hl, dp, line]);
+  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, line, view }); }, [sc, orig, stack, hl, dp, line, view]);
   const [drag, setDrag] = useState<Drag>(null);
   const [sibOpen, setSibOpen] = useState(false);
   const mi = v.metric === 'q' ? 0 : 1;
@@ -250,7 +258,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
       <button className="cur" onClick={() => setSibOpen(!sibOpen)} disabled={sc.node[0] < 0} aria-haspopup="listbox" aria-expanded={sibOpen}>
         {name}{sc.node[0] >= 0 && <i aria-hidden="true"> ▾</i>}
       </button>
-      {hk && <em className="hln"><i style={{ background: colorOf(hlOk!) }} />{hlName}</em>}
+      {hk && <em className="hln"><i style={{ background: isB ? 'var(--gb1)' : colorOf(hlOk!) }} />{hlName}</em>}
     </span>
   );
   const sub = (
@@ -262,22 +270,109 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   const peekBtn = (k: 'h' | 'd') => (drag?.peek && drag.k === k
     ? <button className="nar" onClick={() => narrow(k, drag.lo, drag.hi)}>この{k === 'h' ? '時間' : '日'}に絞る</button> : null);
 
+  const foot = diff || keyMoved ? (
+    <div className="csf"><span><b>{diff ? '表と範囲が違います' : name}</b>{diff ? `${dText(ds, sc.dates)}・${hLabel(sc.hours, ds.hours)}` : 'を表で見る'}</span>
+      <button className="ok" onClick={apply}>{keyMoved ? '表で開く' : '表に反映'}</button></div>
+  ) : null;
+  const sibPanel = sibOpen && (
+    <div className="sibp" role="listbox" aria-label={`同じ${LV[sc.node[0]]}`}>
+      <p>同じ{LV[sc.node[0]]}に切り替え（今の範囲の{mi ? '金額' : '数量'}）</p>
+      {!sibQ.data ? <p className="mut">集計中…</p> : (() => { const T = sibQ.data.reduce((a, b) => a + b.v, 0); return sibQ.data.map((s) => (
+        <button key={s.id} role="option" aria-selected={s.id === sc.node[1]} disabled={!s.v || s.id === sc.node[1]} onClick={() => goTo([sc.node[0], s.id])}>
+          <span>{ds.levels[sc.node[0]][s.id][0]}</span><b>{fmt(s.v)}</b><em>{T ? ((s.v / T) * 100).toFixed(s.v / T < 0.1 ? 1 : 0) + '%' : ''}</em>
+        </button>)); })()}
+    </div>
+  );
+
+  // ---- B（試し中）：1つのグラフは1つの問いに答える。時間帯・内訳・日別を切り替え、棒は一色、目盛りは1つ
+  if (isB) {
+    const kids = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], v: Math.max(0, sumAt(H, hIdx)[mi]), H })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v) : [];
+    const kTot = kids.reduce((a, x) => a + x.v, 0);
+    const hasD = dIdx.length > 1;
+    const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) ? 'h' : view;
+    const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日別']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : hasD));
+    const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
+    const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
+    const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
+    const hv = serH.map((x) => Math.max(0, x[mi]));
+    const r5 = reach(hv, 0.5), r8 = reach(hv, 0.8);
+    let pkH = -1; hv.forEach((x, i) => { if (x > 0 && (pkH < 0 || x > hv[pkH])) pkH = i; });
+    const dv = dIdx.map((k) => Math.max(0, serD[k][mi]));
+    const dOn = dv.filter((x) => x > 0).length;
+    let pkD = -1; dv.forEach((x, i) => { if (x > 0 && (pkD < 0 || x > dv[pkD])) pkD = i; });
+    const wd = (n: number) => { const w = new Date(ds.dates[dIdx[n]].ymd.replace(/\//g, '-') + 'T00:00:00').getDay(); return w === 6 ? 'sa' as const : w === 0 ? 'su' as const : '' as const; };
+    const hlChip = hk && (
+      <div className="hlb"><i className="gbsw" /><b>{hlName}</b>の分を重ねています
+        <button onClick={() => goTo([data.CL, hlOk!], hlName)}>中へ ›</button>
+        <button onClick={() => setHl(null)}>解除</button></div>
+    );
+    return (
+      <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale} foot={foot}>
+        {q.error && <p className="err">集計できませんでした：{q.error}</p>}
+        {sibPanel}
+        <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{c[0] ? `・単価${fmtInt(c[1] / c[0])}円` : ''}・値引{rateTxt(c)}{hk ? `・${name}の${sh(c, data.cell)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT)}` : ''}</p>
+        {tabs.length > 1 && (
+          <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
+        )}
+
+        {vw === 'h' && (
+          <>
+            <section className="ch gb">
+              <h4>何時に売れるか<small>{dText(ds, dsc.dates)}・{mi ? '金額' : '数量'}</small></h4>
+              {hlChip}
+              {peekOf('h') != null ? <Readout c={rdH.c} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
+                : <p className="gbs">{pkH >= 0 ? <>いちばん売れる <b>{hn(ds.hours[pkH])}</b>{r5 != null && <>・半分に届く <b>{hn(ds.hours[r5])}</b></>}{r8 != null && <>・8割 <b>{hn(ds.hours[r8])}</b></>}</> : '売上がありません'}</p>}
+              <Bars n={ds.hours.length} value={(i) => data.byH[i][mi]} over={hk ? (i) => hk.H[i][mi] : undefined} on={(i) => hSel.has(i)}
+                tick={(i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
+                peek={peekOf('h')} onPeek={setPeek('h')} onNarrow={(lo, hi) => narrow('h', lo, hi)} label="時間ごとの売上（左右の矢印で読む）" />
+              <ShareTable keys={ds.hours.map((_, i) => i)} label={(i) => ds.hours[i] + '時'} src={serH} sel={hSel} ox={ox} mi={mi} unit={v.unit} onPick={(i) => narrow('h', i, i)} />
+            </section>
+            {kids.length > 1 && (
+              <section className="ch gb">
+                <h4>どれが早く売れるか<small>{LV[data.CL]}・{mi ? '金額' : '数量'}の多い順</small></h4>
+                <HeatRows hours={ds.hours} hl={hlOk} onPick={(id) => setHl(hlOk === id ? null : id)}
+                  rows={kids.slice(0, 12).map((x) => { const a = x.H.map((z) => z[mi]); const h5 = reach(a.map((z) => Math.max(0, z)), 0.5); return { id: x.id, name: x.name, vals: a, half: h5 != null ? `${ds.hours[h5] >= 24 ? '翌' + (ds.hours[h5] - 24) : ds.hours[h5]}時台` : '—' }; })}
+                  note={kids.length > 12 ? `。上位12件（全${kids.length}件は「内訳」に）` : ''} />
+              </section>
+            )}
+            {sc.node[0] === 3 && onStockout && (
+              <div className="sobtn"><button onClick={() => onStockout(sc.node[1], sc.store >= 0 ? sc.store : null, sc.dates.length === 1 ? sc.dates[0] : null)}>最後に売れた時刻の日別推移（売り切れの疑い）</button></div>
+            )}
+          </>
+        )}
+
+        {vw === 'k' && (
+          <section className="ch gb">
+            <h4>何が売れているか<small>{LV[data.CL]} {kids.length}件・{hLabel(dsc.hours, ds.hours)}</small></h4>
+            <RankBars rows={kids} total={kTot} amount={fmt} onPick={(id, nm) => goTo([data.CL, id], nm)} />
+          </section>
+        )}
+
+        {vw === 'd' && (
+          <section className="ch gb">
+            <h4>どの日に売れたか<small>{hLabel(dsc.hours, ds.hours)}・{mi ? '金額' : '数量'}</small></h4>
+            {hlChip}
+            {peekOf('d') != null ? <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
+              : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{fmt(dv.reduce((a, x) => a + x, 0) / Math.max(1, dOn))}</b></> : '売上がありません'}</p>}
+            <Bars n={dIdx.length} value={(n) => data.byD[dIdx[n]][mi]} over={hk ? (n) => (hk.D?.[dIdx[n]]?.[mi]) || 0 : undefined} on={(n) => dSelN.has(n)}
+              tick={dTick} mark={wd} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
+              peek={peekOf('d')} onPeek={setPeek('d')} onNarrow={(lo, hi) => narrow('d', lo, hi)} label="日ごとの売上（左右の矢印で読む）" />
+            <p className="gbn"><span className="wk" aria-hidden="true"><i className="sa" />土<i className="su" />日</span></p>
+            <ShareTable keys={dIdx} label={(k) => ds.dates[k].label} src={serD} sel={new Set(dsc.dates)} mi={mi} unit={v.unit} onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
+            <div className="sobtn">
+              {onTrend && <button onClick={onTrend}>推移（週ごとの並び）</button>}
+              {onMatrix && <button onClick={() => onMatrix({ ...sc, dates: pdates, hours: tableHours })}>日×時間帯の表</button>}
+            </div>
+          </section>
+        )}
+      </Shell>
+    );
+  }
+
   return (
-    <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale}
-      foot={diff || keyMoved ? (
-        <div className="csf"><span><b>{diff ? '表と範囲が違います' : name}</b>{diff ? `${dText(ds, sc.dates)}・${hLabel(sc.hours, ds.hours)}` : 'を表で見る'}</span>
-          <button className="ok" onClick={apply}>{keyMoved ? '表で開く' : '表に反映'}</button></div>
-      ) : null}>
+    <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale} foot={foot}>
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
-      {sibOpen && (
-        <div className="sibp" role="listbox" aria-label={`同じ${LV[sc.node[0]]}`}>
-          <p>同じ{LV[sc.node[0]]}に切り替え（今の範囲の{mi ? '金額' : '数量'}）</p>
-          {!sibQ.data ? <p className="mut">集計中…</p> : (() => { const T = sibQ.data.reduce((a, b) => a + b.v, 0); return sibQ.data.map((s) => (
-            <button key={s.id} role="option" aria-selected={s.id === sc.node[1]} disabled={!s.v || s.id === sc.node[1]} onClick={() => goTo([sc.node[0], s.id])}>
-              <span>{ds.levels[sc.node[0]][s.id][0]}</span><b>{fmt(s.v)}</b><em>{T ? ((s.v / T) * 100).toFixed(s.v / T < 0.1 ? 1 : 0) + '%' : ''}</em>
-            </button>)); })()}
-        </div>
-      )}
+      {sibPanel}
       <Toc deps={[kidsOK, !!optD]} />
       <div className="kp">{kp.map(([l, x], i) => <div key={l} style={i === kp.length - 1 && span > 1 ? { gridColumn: `span ${span}` } : undefined}><span>{l}</span><b>{x}</b></div>)}</div>
 

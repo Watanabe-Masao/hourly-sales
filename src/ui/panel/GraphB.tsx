@@ -1,0 +1,144 @@
+// B（試し中）のグラフの部品。
+// 決まり
+//  ・1つのグラフは1つの問いに答える（見出しを問いの形に）。目盛りは1つだけ（累積の線と右の目盛りは置かない）
+//  ・棒は一色。色を変えるのは「選んでいる範囲の外」と「内訳で1つ選んだ分」だけ（薄い／ふつうの2段）
+//  ・数字はタップで読む。横になぞると、その範囲に絞る（日付の選び方と同じ。縦に動かし始めたらスクロール）
+//  ・文字はデータの色を着ない（名前・数字は文字の色。色は棒とマスだけ）
+import { useRef, useState, type ReactNode } from 'react';
+import { buzz } from '../useSwipe';
+
+/** 目盛りの上の端：1・2・2.5・5 × 10 のべきに切り上げる */
+export function niceMax(x: number): number {
+  if (!(x > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(x));
+  for (const m of [1, 2, 2.5, 5, 10]) if (x <= m * p) return m * p;
+  return 10 * p;
+}
+
+/**
+ * 一色の棒グラフ（時間ごと・日ごと）。
+ *  on(i)：選んでいる範囲の中か（外は薄く）／over：内訳で選んだ分（その分だけふつうの色、全体は薄く）
+ */
+export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, onPeek, onNarrow, label }: {
+  n: number; value: (i: number) => number; over?: (i: number) => number; on: (i: number) => boolean;
+  /** 横の目盛りの文字（空なら出さない） */ tick: (i: number) => string;
+  /** 棒の下の印（土＝'sa'、日＝'su'） */ mark?: (i: number) => '' | 'sa' | 'su';
+  /** 縦の目盛りの数字と単位 */ yfmt: (x: number) => string; unit: string;
+  /** いちばん大きい棒の上に出す数字 */ cap: (x: number) => string;
+  /** タップして読んでいる棒 */ peek: number | null; onPeek: (i: number | null) => void;
+  onNarrow: (lo: number, hi: number) => void;
+  label: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pv, setPv] = useState<[number, number] | null>(null); // なぞっている途中の範囲
+  const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
+  const vals = Array.from({ length: n }, (_, i) => Math.max(0, value(i)));
+  const top = niceMax(Math.max(0, ...vals));
+  let pk = -1;
+  vals.forEach((x, i) => { if (x > 0 && (pk < 0 || x > vals[pk])) pk = i; });
+  const at = (x: number) => { const r = box.current!.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor(((x - r.left) / r.width) * n))); };
+  const down = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    g.current = { i0: at(e.clientX), x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+  };
+  const move = (e: React.PointerEvent) => {
+    const s = g.current;
+    if (!s) return;
+    if (!s.on) {
+      const dx = Math.abs(e.clientX - s.x), dy = Math.abs(e.clientY - s.y);
+      if (dy > 10 && dy > dx) { g.current = null; return; } // 縦に動かし始めたらスクロール
+      if (dx < 8) return;
+      s.on = true;
+      try { box.current?.setPointerCapture(s.id); } catch { /* 取れなくても続ける */ }
+      buzz();
+    }
+    const i = at(e.clientX), lo = Math.min(s.i0, i), hi = Math.max(s.i0, i);
+    setPv((p) => (p && p[0] === lo && p[1] === hi ? p : [lo, hi]));
+  };
+  const end = (commit: boolean) => {
+    const s = g.current;
+    g.current = null;
+    if (commit && s) { if (s.on && pv) onNarrow(pv[0], pv[1]); else if (!s.on) onPeek(peek === s.i0 ? null : s.i0); }
+    setPv(null);
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (d) { e.preventDefault(); onPeek(Math.max(0, Math.min(n - 1, (peek ?? (d > 0 ? -1 : n)) + d))); }
+    else if (e.key === 'Enter' && peek != null) onNarrow(peek, peek);
+    else if (e.key === 'Escape' && peek != null) { e.stopPropagation(); onPeek(null); }
+  };
+  const lit = (i: number) => (pv ? i >= pv[0] && i <= pv[1] : on(i));
+  return (
+    <div className={'gbc' + (n > 31 ? ' dense' : '')}>
+      <div className="gbp">
+        <span className="gbu">{unit}</span>
+        {[1, 0.5, 0].map((u) => <span key={u} className="gbl" style={{ bottom: `${u * 100}%` }}><em>{yfmt(top * u)}</em></span>)}
+        <div className="gbb" ref={box} role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={peek ?? 0}
+          aria-valuetext={peek != null ? `${tick(peek) || peek + 1} ${cap(vals[peek])}` : '未選択（左右の矢印で読む、Enter でその範囲に絞る）'}
+          onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)} onKeyDown={key}>
+          {vals.map((x, i) => {
+            const o = over ? Math.max(0, Math.min(x, over(i))) : null;
+            return (
+              <span key={i} className={'b' + (lit(i) && o == null ? '' : ' soft') + (peek === i ? ' pk' : '')} style={{ height: `${(x / top) * 100}%` }}>
+                {o != null && x > 0 && <i className={lit(i) ? '' : 'soft'} style={{ height: `${(o / x) * 100}%` }} />}
+                {i === pk && o == null && <b className={i < 2 ? 'l' : i > n - 3 ? 'r' : ''}>{cap(x)}</b>}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+      <div className="gbx" aria-hidden="true">{vals.map((_, i) => <span key={i} className={mark?.(i) || ''}><em>{tick(i)}</em></span>)}</div>
+    </div>
+  );
+}
+
+/** 内訳：名前つきの横棒（多い順）。押すと中へ */
+export function RankBars({ rows, total, amount, onPick, max = 40 }: {
+  rows: { id: number; name: string; v: number }[]; total: number; amount: (x: number) => string; onPick: (id: number, name: string) => void; max?: number;
+}) {
+  const top = rows[0]?.v || 1, rest = rows.slice(max);
+  const pct = (x: number) => (total ? ((x / total) * 100).toFixed(x / total < 0.1 ? 1 : 0) + '%' : '—');
+  return (
+    <ul className="gbr">
+      {rows.slice(0, max).map((r) => (
+        <li key={r.id}>
+          <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name} ${pct(r.v)} ${amount(r.v)}。押すと中へ`}>
+            <span className="n">{r.name}</span>
+            <span className="t"><i style={{ width: `${Math.max(1, (r.v / top) * 100)}%` }} /></span>
+            <b>{pct(r.v)}</b>
+            <em>{amount(r.v)}</em>
+          </button>
+        </li>
+      ))}
+      {rest.length > 0 && <li className="more">ほか{rest.length}件　{pct(rest.reduce((a, r) => a + r.v, 0))}</li>}
+    </ul>
+  );
+}
+
+/**
+ * どれが早く売れるか：行＝項目、列＝時間帯。マスの濃さは、その行の中での多さ（行ごとに、いちばん売れる時間＝いちばん濃い）。
+ * 行ごとに基準をそろえるのは、売上の大きさではなく「いつ売れるか」の形を比べる図だから（大きさは「内訳」で見る）。
+ * 右に「半分に届く時刻」。行を押すと、上の棒にその分を重ねる
+ */
+export function HeatRows({ hours, rows, hl, onPick, note }: {
+  hours: number[]; rows: { id: number; name: string; vals: number[]; half: string }[]; hl: number | null; onPick: (id: number) => void; note?: ReactNode;
+}) {
+  const share = rows.map((r) => { const m = Math.max(0, ...r.vals) || 1; return r.vals.map((x) => Math.max(0, x) / m); });
+  const cols = `minmax(64px, 88px) repeat(${hours.length}, minmax(0, 1fr)) 44px`;
+  return (
+    <div className="gbh">
+      <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
+        <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>半分</span>
+      </div>
+      {rows.map((r, n) => (
+        <button key={r.id} className={'gbhr' + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
+          aria-label={`${r.name}：半分に届くのは${r.half}。押すと上の棒に重ねる`} onClick={() => onPick(r.id)}>
+          <span className="n">{r.name}</span>
+          {share[n].map((u, k) => <i key={k} style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />)}
+          <em>{r.half}</em>
+        </button>
+      ))}
+      <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）{note}</p>
+    </div>
+  );
+}
