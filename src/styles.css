@@ -785,3 +785,9 @@ button { font: inherit; color: inherit; }
 .gbm em small { display: block; font-size: 10px; }
 .gbm .more { padding: 8px 0; font-size: 12px; color: var(--mut); }
 .gbe { margin: 12px 0; }
+
+/* B：推移の比べ方（売上の差／構成比の差） */
+.gbq { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.gbq button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: none; color: var(--mut); font-size: 12px; cursor: pointer; }
+.gbq button[aria-pressed=true] { border-color: var(--co); background: color-mix(in srgb, var(--co) 14%, var(--zone)); color: var(--link); font-weight: 700; }
+.gbq span { flex: 1; min-width: 120px; font-size: 11px; color: var(--mut); }

@@ -74,3 +74,16 @@ describe('週ごとに足す', () => {
     expect(shapeTrend(rows, w, 0).tot).toEqual([3, 8]);
   });
 });
+
+describe('構成比の並び', () => {
+  it('その週の全体に占める割合。全体が 0 の週は 0', async () => {
+    const { shareOf } = await import('../lib/trend');
+    expect(shareOf([10, 30, 0], [100, 120, 0])).toEqual([0.1, 0.25, 0]);
+  });
+  it('全体が膨らんだ週でも、割合が同じなら動きなし（売上の差では伸びに見える）', async () => {
+    const { shareOf } = await import('../lib/trend');
+    const tot = [1000, 2000], kid = [100, 200]; // 全体も項目も2倍
+    expect(moveOf(kid)!.diff).toBe(100);
+    expect(moveOf(shareOf(kid, tot))!.diff).toBe(0);
+  });
+});

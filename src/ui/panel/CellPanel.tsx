@@ -28,7 +28,7 @@ import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
 import { KidsTime } from './KidsTime';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
-import { moveOf, shapeTrend, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
+import { moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { useVariant } from '../variant';
 
 /** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
@@ -82,6 +82,8 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   const weeks = useMemo(() => weekBlocks(ds.dates, pdates.length ? pdates[pdates.length - 1] : ds.dates.length - 1), [ds, pdates]);
   const tq = useSql(isB && view === 't' && weeks.length >= 2 ? [trendSql(ds, sc, weeks, cond)] : null, ([r]) => shapeTrend(r, weeks, mi), [weeks, mi]);
   const [mvTab, setMvTab] = useState<'up' | 'dn'>('up');
+  // 推移の見方：売上の差／構成比の差（全体の増減に左右されずに、中で何が伸びたかを見る）
+  const [mvKind, setMvKind] = useState<'amt' | 'share'>('amt');
   const [wPeek, setWPeek] = useState<number | null>(null);
 
   // 結果は、それを問い合わせたときの範囲と組にして持つ。今の範囲と違えば薄く出しておく
@@ -376,7 +378,18 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
           const t = tq.data;
           if (!t) return <section className="ch gb">{tq.error ? <p className="err">集計できませんでした：{tq.error}</p> : <p className="mut">集計中…</p>}</section>;
           const last = weeks.length - 1, m = moveOf(t.tot);
-          const rows = sc.node[0] < 3 ? [...t.kids.entries()].flatMap(([id, w]) => { const mv = moveOf(w); return mv && ds.levels[data.CL][id] ? [{ id, name: ds.levels[data.CL][id][0], w, m: mv }] : []; }) : [];
+          const share = mvKind === 'share';
+          const pt = (x: number) => (Math.abs(x) * 100).toFixed(1);
+          const sg = (x: number) => (x > 0 ? '＋' : x < 0 ? '−' : '±');
+          const rows = sc.node[0] < 3 ? [...t.kids.entries()].flatMap(([id, w0]) => {
+            if (!ds.levels[data.CL][id]) return [];
+            const w = share ? shareOf(w0, t.tot) : w0, mv = moveOf(w);
+            if (!mv || (share && Math.abs(mv.diff) < 0.0005)) return []; // 構成比は 0.05 ポイントに満たない動きを「動きなし」とする
+            const nm = ds.levels[data.CL][id][0];
+            return [share
+              ? { id, name: nm, w, m: mv, main: <b className={'mv ' + (mv.diff > 0 ? 'up' : 'dn')}>{sg(mv.diff)}{pt(mv.diff)}pt</b>, sub: `いま ${pt(mv.cur)}%`, say: `構成比 ${pt(mv.cur)}%、前の週より${sg(mv.diff)}${pt(mv.diff)}ポイント` }
+              : { id, name: nm, w, m: mv, main: <Rate m={mv} />, sub: `${sg(mv.diff)}${fmt(Math.abs(mv.diff))}`, say: `前の週より${sg(mv.diff)}${fmt(Math.abs(mv.diff))}` }];
+          }) : [];
           const ups = rows.filter((x) => x.m.diff > 0).sort((a, b) => b.m.diff - a.m.diff), dns = rows.filter((x) => x.m.diff < 0).sort((a, b) => a.m.diff - b.m.diff);
           const list = mvTab === 'up' ? ups : dns;
           const pk = wPeek != null && wPeek <= last ? wPeek : null;
@@ -393,14 +406,19 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
                   peek={pk} onPeek={setWPeek} onNarrow={(_lo, hi) => setWPeek(hi)} label="週ごとの売上（左右の矢印で読む）" />
                 <p className="gbn">{hLabel(dsc.hours, ds.hours)}・週の名前は最初の日・{weeks.length}週（7日に満たない最初の週は入れていません）</p>
               </section>
-              {rows.length > 1 && (
+              {sc.node[0] < 3 && t.kids.size > 1 && (
                 <section className="ch gb">
-                  <h4>何が伸びて、何が下がっているか<small>{LV[data.CL]}・直近の週と前の週の差</small></h4>
+                  <h4>何が伸びて、何が下がっているか<small>{LV[data.CL]}・直近の週と前の週</small></h4>
+                  <div className="gbq" role="group" aria-label="比べ方">
+                    <button aria-pressed={!share} onClick={() => setMvKind('amt')}>売上の差</button>
+                    <button aria-pressed={share} onClick={() => setMvKind('share')}>構成比の差</button>
+                    <span>{share ? `${name}の中での割合。全体の増減に左右されない` : `${mi ? '金額' : '数量'}そのものの増減`}</span>
+                  </div>
                   <div className="gbt" role="tablist" aria-label="動き">
                     <button role="tab" aria-selected={mvTab === 'up'} onClick={() => setMvTab('up')}>伸びている {ups.length}</button>
                     <button role="tab" aria-selected={mvTab === 'dn'} onClick={() => setMvTab('dn')}>下がっている {dns.length}</button>
                   </div>
-                  {list.length ? <MoveList rows={list} amount={fmt} onPick={(id, nm) => goTo([data.CL, id], nm)} /> : <p className="mut gbe">{mvTab === 'up' ? '前の週より伸びたものはありません' : '前の週より下がったものはありません'}</p>}
+                  {list.length ? <MoveList rows={list} onPick={(id, nm) => goTo([data.CL, id], nm)} /> : <p className="mut gbe">{mvTab === 'up' ? '前の週より伸びたものはありません' : '前の週より下がったものはありません'}</p>}
                 </section>
               )}
             </>

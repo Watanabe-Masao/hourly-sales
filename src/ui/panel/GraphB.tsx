@@ -153,23 +153,23 @@ export function Rate({ m }: { m: Move }) {
 }
 
 /**
- * 何が伸びて、何が下がっているか：項目ごとに、週ごとの小さな棒（いちばん右が直近の週）・前の週との比・差。
- * 並びは、差（金額や数量そのまま）の大きい順。率の順にしないのは、小さい商品の大きな率が上に来ないように。押すと中へ
+ * 何が伸びて、何が下がっているか：項目ごとに、週ごとの小さな棒（いちばん右が直近の週）・前の週からの動き（main）・添える数字（sub）。
+ * 棒は売上の差なら売上、構成比の差なら構成比。並びは呼ぶ側で決める（差の大きい順）。押すと中へ
  */
-export function MoveList({ rows, amount, onPick, max = 30 }: {
-  rows: { id: number; name: string; w: number[]; m: Move }[]; amount: (x: number) => string; onPick: (id: number, name: string) => void; max?: number;
+export function MoveList({ rows, onPick, max = 30 }: {
+  rows: { id: number; name: string; w: number[]; m: Move; main: ReactNode; sub: string; say: string }[]; onPick: (id: number, name: string) => void; max?: number;
 }) {
   return (
     <ul className="gbm">
       {rows.slice(0, max).map((r) => {
-        const top = Math.max(1, ...r.w), n = Math.abs(r.m.streak);
+        const top = Math.max(1e-9, ...r.w), n = Math.abs(r.m.streak);
         return (
           <li key={r.id}>
-            <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name}：前の週より${r.m.diff >= 0 ? '＋' : '−'}${amount(Math.abs(r.m.diff))}${n >= 2 ? `、${n}週続けて${r.m.diff > 0 ? '伸びている' : '下がっている'}` : ''}。押すと中へ`}>
+            <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name}：${r.say}${n >= 2 ? `、${n}週続けて${r.m.diff > 0 ? '伸びている' : '下がっている'}` : ''}。押すと中へ`}>
               <span className="n">{r.name}</span>
               <span className="sp" aria-hidden="true">{r.w.map((x, i) => <i key={i} style={{ height: `${Math.max(4, (Math.max(0, x) / top) * 100)}%` }} />)}</span>
-              <Rate m={r.m} />
-              <em>{r.m.diff >= 0 ? '＋' : '−'}{amount(Math.abs(r.m.diff))}<small>{n >= 2 ? `${n}週続けて` : '　'}</small></em>
+              {r.main}
+              <em>{r.sub}<small>{n >= 2 ? `${n}週続けて` : '　'}</small></em>
             </button>
           </li>
         );
