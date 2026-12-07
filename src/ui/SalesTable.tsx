@@ -120,7 +120,8 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
   };
   const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const ox = k != null && outH(k);
-    if (!c || (!c[0] && !c[1])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
+    // 数量・金額が 0 でも、値引があれば空欄にしない（値引だけの明細を見落とさない）
+    if (!c || (!c[0] && !c[1] && !c[2])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
     return (

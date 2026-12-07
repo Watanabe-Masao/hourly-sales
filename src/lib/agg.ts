@@ -25,7 +25,8 @@ export function metricVal(c: Cell, m: View['metric']): number | null {
   if (m === 'a') return c[1];
   if (m === 'd') return -c[2];
   if (m === 'l') return c.l ?? null;
-  return c[0] ? c[1] / c[0] : null;
+  // 単価＝金額÷数量。数量が 0 以下（返品で差し引きマイナスなど）のときは、単価として読めないので出さない
+  return c[0] > 0 ? c[1] / c[0] : null;
 }
 
 export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h >= v.h1 && h <= v.h2);
@@ -97,6 +98,24 @@ export function tableSql(ds: Dataset, v: View, sd?: number[]): string {
   const w = tableWhere(ds, v, sd);
   return `SELECT ${LCOL[rl]} AS id, ${sd ? 'd' : colExpr(ds, v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, ${SUMS}
     FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
+}
+
+/**
+ * 比べるための集計（前日・前週と比べる）。行ごとの合計と全体だけを返す（列には分けない）。
+ * 表の列の並べ方（日別・時間帯・店舗・推移）に左右されないよう、表の SQL とは別に持つ：
+ *  ・列が時間帯のとき、表の SQL は全時間を取って範囲の外を薄く出すが、比べるときは時間帯の範囲だけを足す
+ *  ・sd（店×SD＋日）の組だけを集計する。日の番号を、列のキー（時間帯・まとまり）として読まない
+ * 外した項目は入れない（表の合計と同じ）
+ */
+export function compareSql(ds: Dataset, v: View, sd: number[]): string {
+  const w = tableWhere(ds, v, sd);
+  if (v.axis === 'hour' && v.h1 != null && v.h2 != null) w.push(`h BETWEEN ${v.h1 | 0} AND ${v.h2 | 0}`);
+  return `SELECT ${LCOL[rowLevel(v)]} AS id, ${SUMS} FROM facts WHERE ${w.join(' AND ')} AND NOT ${exFlag(effectiveEx(ds, v))} GROUP BY 1`;
+}
+export function shapeCompare(res: { id: unknown; q: number; a: number; disc: number; dx: number }[]): { rows: Map<number, Cell>; tot: Cell } {
+  const rows = new Map<number, Cell>(), tot = zero();
+  for (const r of res) { const c: Cell = [Number(r.q), Number(r.a), Number(r.disc), Number(r.dx)]; rows.set(Number(r.id), addTo(rows.get(Number(r.id)) || zero(), c)); addTo(tot, c); }
+  return { rows, tot };
 }
 
 export type TableRow = { id: number; t: Cell; c: Map<number, Cell>; ex: 'own' | 'anc' | null };
