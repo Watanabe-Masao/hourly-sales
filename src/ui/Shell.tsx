@@ -8,6 +8,11 @@ export const SideCtx = createContext<{ side: boolean; anim?: boolean }>({ side: 
  * 枠の中に閉じ込めない（フォーカスを閉じ込めない・後ろをスクロールできなくしない・Escape で閉じない）
  */
 export const PageCtx = createContext(false);
+/**
+ * B：通常の画面の ‹ と × の役割を分ける。‹＝ひとつ戻る（端末の「戻る」と同じ）、×＝すべて閉じて表に戻る。
+ * 画面の中に出す選択（商品を選ぶなど）には渡さない（そちらの × は、その選択を閉じるだけ）
+ */
+export const PageNavCtx = createContext<{ back: () => void; exit: () => void } | null>(null);
 
 /** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
 export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
@@ -16,6 +21,7 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
   const pn = useRef<HTMLDivElement>(null);
   const sd = useContext(SideCtx);
   const page = useContext(PageCtx);
+  const nav = useContext(PageNavCtx);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -39,11 +45,11 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
     return (
       <section className="pg" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
         <div className="shh pgh">
-          {onBack && <button className="ib" aria-label="ひとつ戻る" onClick={onBack}>‹</button>}
+          {(onBack || nav) && <button className="ib" aria-label="ひとつ戻る" onClick={onBack ?? nav!.back}>‹</button>}
           <div className="tt">{title}<small>{sub}</small></div>
-          <button className="ib" onClick={onClose} aria-label="閉じて表に戻る">×</button>
+          <button className="ib" onClick={nav ? nav.exit : onClose} aria-label="閉じて表に戻る">×</button>
         </div>
-        <div className={'shb' + (busy ? ' busy' : '')}>{children}</div>
+        <PageNavCtx.Provider value={null}><div className={'shb' + (busy ? ' busy' : '')}>{children}</div></PageNavCtx.Provider>
         {foot}
       </section>
     );

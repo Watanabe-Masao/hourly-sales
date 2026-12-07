@@ -5,6 +5,8 @@ import { toast } from './toast';
 import { saveDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
 import { useApp } from '../state/store';
+import { useBack } from './useBack';
+import { BACK } from '../lib/back';
 
 export function ImportScreen({ onClose }: { onClose?: () => void }) {
   const setDs = useApp((s) => s.setDs);
@@ -15,6 +17,8 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
+  // B：端末の「戻る」で閉じる（読み込み中は閉じない。最初の画面では閉じる先がない）
+  useBack(!!onClose && !busy, () => onClose?.(), BACK.importer);
 
   async function go(files: File[]) {
     if (!files.length) return;

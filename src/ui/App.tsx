@@ -25,7 +25,10 @@ import { Search } from './Search';
 import { CondSheet } from './CondSheet';
 import { Steps } from './Steps';
 import { ScopePick } from './ScopePick';
-import { SideCtx, PageCtx } from './Shell';
+import { SideCtx, PageCtx, PageNavCtx } from './Shell';
+import { useVariant } from './variant';
+import { useBack } from './useBack';
+import { BACK } from '../lib/back';
 import { useTheme, type Theme } from './theme';
 import { TargetCtx, scopeView, viewScope, type Target } from './target';
 import { NOSEL, selCount } from '../lib/cond';
@@ -153,15 +156,52 @@ function Main({ onImport }: { onImport: () => void }) {
   const [stepsAnim, setStepsAnim] = useState(false);
   const [chk, setChk] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
+  // 動線の A/B（B＝新しい動線）
+  const ab = useVariant((s) => s.ab), setAb = useVariant((s) => s.set);
+  const isB = ab === 'b';
+  // B：見出しの 店・日付・時間帯 から直接開いた選択。見出しは表の指定なので、グラフなどを開いていても表を替える
+  // （開いている画面は、表の店・期間・時間帯に合わせ直る）。≡ から開いた選択は、今までどおり開いている画面の範囲を替える
+  const [fromHead, setFromHead] = useState(false);
+  const openHead = (k: 'store' | 'date' | 'hour') => {
+    const same = fromHead && (k === 'store' ? sheet === 'store' : cal === (k === 'date' ? 'd' : 'h'));
+    setSteps(false); setCond(false); setSheet(null); setCal(null); setMenu(false);
+    if (same) return; // 開いているものをもう一度押したら閉じる
+    setFromHead(true);
+    if (k === 'store') setSheet('store'); else setCal(k === 'date' ? 'd' : 'h');
+  };
+  const upLevel = () => set((s) => (s.flat != null ? { flat: null } : { path: s.path.slice(0, -1) }));
+  // B：端末の「戻る」で、手前に出ているものから1つずつ戻す（閉じる → ひとつ前の画面 → 上の階層）
+  useBack(menu, () => setMenu(false), BACK.menu);
+  useBack(!!peek, () => setPeek(null), BACK.peek);
+  useBack(srch, () => setSrch(false), BACK.search);
+  useBack(scope, () => setScope(false), BACK.scope);
+  useBack(!!cal, () => setCal(null), BACK.cal);
+  useBack(cond, () => setCond(false), BACK.cond);
+  useBack(!!sheet, () => setSheet(null), BACK.sheet);
+  useBack(steps, () => setSteps(false), BACK.steps);
+  useBack(chk, () => setChk(false), BACK.check);
+  useBack(ovs.length, pop, BACK.page);
+  useBack(v.path.length + (v.flat != null ? 1 : 0), upLevel, BACK.table);
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
 
+  // 見出しの文字（今の表の範囲）
+  const storeTxt = v.store < 0 ? '全店' : ds.stores[v.store] + '店', periodTxt = periodLabel(ds, v.period, v.from, v.to), hourTxt = hourLabel(v.h1, v.h2);
+  const restTxt = `${v.ex.length ? `・${v.ex.length}件除外` : ''}${selCount(v.sel) ? '・絞り込み' : ''}${data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}${v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}`;
   const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
   const tot = data?.tot;
 
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}</p></div>
+        <div className={'t1' + (isB ? ' hcw' : '')}><h1>店別 時間帯売上</h1>{isB ? (
+          // B：店・日付・時間帯は押してその場で替える（≡ を開かなくてよい）
+          <p className="hc">
+            <button aria-label={`店舗を替える（いま：${storeTxt}）`} aria-expanded={fromHead && sheet === 'store'} onClick={() => openHead('store')}>{storeTxt}<i aria-hidden="true">▾</i></button>
+            <button aria-label={`日付を替える（いま：${periodTxt}）`} aria-expanded={fromHead && cal === 'd'} onClick={() => openHead('date')}>{periodTxt}<i aria-hidden="true">▾</i></button>
+            <button aria-label={`時間帯を替える（いま：${hourTxt}）`} aria-expanded={fromHead && cal === 'h'} onClick={() => openHead('hour')}>{hourTxt}<i aria-hidden="true">▾</i></button>
+            {restTxt && <span>{restTxt.slice(1)}</span>}
+          </p>
+        ) : <p>{storeTxt}・{periodTxt}・{hourTxt}{restTxt}</p>}</div>
         {tot && <div className="kpi" tabIndex={0} role="group" aria-label="今の表の合計">
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={base ? base.ctot[1] : null} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={base ? base.ctot[0] : null} base={base?.tot[0]} />}</span>
@@ -170,7 +210,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>}
       </header>
       <nav className={'nav' + (pageOpen ? ' pgm' : '')}>
-        <button className="ib" aria-label="一つ上の階層へ" disabled={!v.path.length && v.flat == null} onClick={() => set((s) => (s.flat != null ? { flat: null } : { path: s.path.slice(0, -1) }))}>‹</button>
+        <button className="ib" aria-label="一つ上の階層へ" disabled={!v.path.length && v.flat == null} onClick={upLevel}>‹</button>
         <div className="crumb">{crumb.map((c, j) => (
           <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
         ))}</div>
@@ -184,7 +224,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <button className="ib stpo" aria-label="指定（①店舗 ②日付 ③時間帯 ④列 ⑤条件 ⑥表示）を開く" aria-expanded={steps} onClick={() => {
           // もう開いていれば閉じる（引き出しと、そこから開いた選択をまとめて）
           if (steps || sheet || cal || cond) { setSteps(false); setSheet(null); setCal(null); setCond(false); return; }
-          setStepsAnim(true); setSteps(true);
+          setFromHead(false); setStepsAnim(true); setSteps(true);
         }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
@@ -194,6 +234,8 @@ function Main({ onImport }: { onImport: () => void }) {
           <p className="mut">データ：{ds.dates[0]?.label}〜{ds.dates[ds.dates.length - 1]?.label}・{ds.stores.length}店・{ds.files.length}ファイル（{new Date(ds.importedAt).toLocaleString('ja-JP')} 読み込み）</p>
           <div className="menuth" role="group" aria-label="画面の明るさ"><span className="mut">画面の明るさ</span>
             {([['auto', '自動'], ['dark', '暗い'], ['light', '明るい']] as [Theme, string][]).map(([k, l]) => <button key={k} aria-pressed={theme.t === k} onClick={() => theme.set(k)}>{l}</button>)}</div>
+          <div className="menuth" role="group" aria-label="動線（試し中）"><span className="mut">動線（試し中）：新しい動線では、上の見出しの 店・日付・時間帯 を押してその場で替えられ、端末の「戻る」でひとつ前に戻れます</span>
+            {([['a', '今までどおり'], ['b', '新しい動線を試す']] as const).map(([k, l]) => <button key={k} aria-pressed={ab === k} onClick={() => { if (ab === k) return; setAb(k); setMenu(false); toast(k === 'b' ? '新しい動線にしました（「⋯」でいつでも戻せます）' : '今までどおりの動線に戻しました'); }}>{l}</button>)}</div>
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
           <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
           <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
@@ -235,10 +277,10 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} /><NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} /></> : <p className="mut pad">集計中…</p>}</main>
       </div>
-      <TargetCtx.Provider value={target}>
+      <TargetCtx.Provider value={fromHead && (sheet || cal) ? null : target}>
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
         {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
-          setStepsAnim(false);
+          setStepsAnim(false); setFromHead(false);
           if (k === 'trend') { setSteps(false); if (top?.k !== 'trend') push({ k: 'trend' }); return; }
         if (k === 'store' || k === 'axis' || k === 'show' || k === 'cmp') setSheet(k);
           else if (k === 'date') setCal('d');
@@ -255,6 +297,7 @@ function Main({ onImport }: { onImport: () => void }) {
       </SideCtx.Provider>
       </TargetCtx.Provider>
       <PageCtx.Provider value={true}>
+      <PageNavCtx.Provider value={isB ? { back: pop, exit: exitAll } : null}>
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
@@ -273,6 +316,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {top?.k === 'trend' && (
         <LoadGuard onClose={pop}><Trend key={ovs.length} onClose={pop} onBlock={(dates) => push({ k: 'cell', sc: { ...baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), dates } })} /></LoadGuard>
       )}
+      </PageNavCtx.Provider>
       </PageCtx.Provider>
       {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
       <div className="dock" aria-live="polite"><Hint /><Toast /></div>

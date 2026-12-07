@@ -1,0 +1,12 @@
+// 動線の A/B：A＝今までどおり、B＝新しい動線（試し中）。同じ本番の中で切り替えて、実機で触り比べる。端末ごとに覚えておく
+// 決まり：B で良いと決まったものは標準にして、A 側のコードを消す（二本立てを長く残さない）
+import { create } from 'zustand';
+
+export type Variant = 'a' | 'b';
+const KEY = 'hourly-sales.ui';
+const read = (): Variant => { try { return localStorage.getItem(KEY) === 'b' ? 'b' : 'a'; } catch { return 'a'; } };
+
+export const useVariant = create<{ ab: Variant; set: (ab: Variant) => void }>((set) => ({
+  ab: read(),
+  set: (ab) => { try { localStorage.setItem(KEY, ab); } catch { /* 保存できなくても今は変える */ } set({ ab }); },
+}));
