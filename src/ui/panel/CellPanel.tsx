@@ -21,6 +21,8 @@ import { chainOf, CMPC, OTHER } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
 import { useHintOnce } from '../hint';
+import { useBack } from '../useBack';
+import { BACK } from '../../lib/back';
 import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
 import { KidsTime } from './KidsTime';
@@ -146,6 +148,13 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     sel: dSelN, drag: dragD, line, lineVals: dIdx.map((k) => serD[k][mi]), rateCells: dIdx.map((k) => serD[k]), fmt, axis: yAxis,
   }) : null), [data, dSelN, dragD?.[0], dragD?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 見出しの ‹：見出しの項目の移動だけを戻す（B では、端末の「戻る」でも同じように戻る）
+  const back = () => {
+    if (!stack.length) return;
+    const n = stack[stack.length - 1];
+    setStack(stack.slice(0, -1)); setSc({ ...sc, node: n }); setOrig({ ...orig, node: n }); setHlRaw(null); setDp(null); setSibOpen(false);
+  };
+  useBack(stack.length, back, BACK.inPage);
   const titleId = useId();
   useHintOnce('cs');
   if (!data) {
@@ -164,11 +173,6 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
   const goTo = (n: Node, msg?: string) => {
     setStack((s) => [...s, sc.node]); setSc({ ...sc, node: n }); setOrig({ ...orig, node: n }); setHlRaw(null); setDp(null); setSibOpen(false);
     if (msg) toast(`${msg}へ（‹で戻る）`);
-  };
-  const back = () => {
-    if (!stack.length) return;
-    const n = stack[stack.length - 1];
-    setStack(stack.slice(0, -1)); setSc({ ...sc, node: n }); setOrig({ ...orig, node: n }); setHlRaw(null); setDp(null); setSibOpen(false);
   };
 
   // ---- 範囲：なぞる＝絞る、タップ＝読み出すだけ（「この時間に絞る」で絞れる）

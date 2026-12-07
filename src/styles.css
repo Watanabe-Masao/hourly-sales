@@ -659,3 +659,13 @@ button { font: inherit; color: inherit; }
 .trleg i.ln { height: 2px; background: var(--ink); vertical-align: 3px; }
 .trtb td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trtb thead th { font-size: 11px; white-space: nowrap; }
+
+/* B（新しい動線）：見出しの 店・日付・時間帯 を押して替える */
+.t1.hcw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.t1.hcw h1 { margin: 0; }
+.top .hc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; opacity: 1; }
+.hc button { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 11px; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.hc button[aria-expanded=true] { background: #fff; color: #1240e0; }
+.hc button i { font-style: normal; font-size: 10px; opacity: .8; }
+.hc button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hc span { font-size: 12px; opacity: .85; }
