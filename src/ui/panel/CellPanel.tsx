@@ -27,7 +27,8 @@ import { BACK } from '../../lib/back';
 import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
 import { KidsTime } from './KidsTime';
-import { Bars, HeatRows, RankBars } from './GraphB';
+import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
+import { moveOf, shapeTrend, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { useVariant } from '../variant';
 
 /** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
@@ -38,15 +39,14 @@ const nodeKey = (n: Node) => n.join(':');
 
 /** パネルの状態（重なり画面を離れて戻ったときに元どおりにするため） */
 export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; line: 'cum' | 'disc'; /** B：見ているグラフ（時間帯・内訳・日別） */ view?: GView };
-type GView = 'h' | 'k' | 'd';
+type GView = 'h' | 'k' | 'd' | 't';
 
-export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout, onMatrix, onTrend, memo, onMemo }: {
+export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, onClose, onExit, onStockout, onMatrix, memo, onMemo }: {
   init: Scope; pdates: number[]; tableHours: number[]; tableColors: Map<number, string>; tableLevel: number;
   /** ひとつ前の画面へ */ onClose: () => void;
   /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
   /** 商品のとき：売り切れの疑い（最後に売れた時刻の日別推移）へ */ onStockout?: (item: number, store: number | null, date: number | null) => void;
   /** 日×時間帯の表へ */ onMatrix?: (sc: Scope) => void;
-  /** B：推移（週ごとの並び）へ */ onTrend?: () => void;
   /** 前に離れたときの状態（戻ったら元どおりにする） */ memo?: PanelMemo;
   onMemo?: (m: PanelMemo) => void;
 }) {
@@ -78,13 +78,19 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     return siblings(ds, sc.node).map((id) => ({ id, v: m.get(id) || 0 })).sort((a, b) => b.v - a.v);
   });
 
+  // B の「推移」：選んだ期間の最後の日から、週（7日）ずつさかのぼって比べる（見ているときだけ問い合わせる）
+  const weeks = useMemo(() => weekBlocks(ds.dates, pdates.length ? pdates[pdates.length - 1] : ds.dates.length - 1), [ds, pdates]);
+  const tq = useSql(isB && view === 't' && weeks.length >= 2 ? [trendSql(ds, sc, weeks, cond)] : null, ([r]) => shapeTrend(r, weeks, mi), [weeks, mi]);
+  const [mvTab, setMvTab] = useState<'up' | 'dn'>('up');
+  const [wPeek, setWPeek] = useState<number | null>(null);
+
   // 結果は、それを問い合わせたときの範囲と組にして持つ。今の範囲と違えば薄く出しておく
   const data: PanelData | null = q.data?.d ?? null;
   const dsc = q.data?.sc ?? sc;
   const stale = q.loading || !q.fresh;
 
   // 範囲が変わったら、読み出し中の棒は消す
-  useEffect(() => { setDrag(null); }, [sc]);
+  useEffect(() => { setDrag(null); setWPeek(null); }, [sc]);
 
   const hIdx = useMemo(() => { const s = new Set(dsc.hours); return ds.hours.map((h, i) => (s.has(h) ? i : -1)).filter((i) => i >= 0); }, [ds, dsc.hours]);
   const hSel = useMemo(() => new Set(hIdx), [hIdx]);
@@ -289,8 +295,9 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     const kids = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], v: Math.max(0, sumAt(H, hIdx)[mi]), H })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v) : [];
     const kTot = kids.reduce((a, x) => a + x.v, 0);
     const hasD = dIdx.length > 1;
-    const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) ? 'h' : view;
-    const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日別']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : hasD));
+    const hasT = weeks.length >= 2;
+    const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) ? 'h' : view;
+    const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日別'], ['t', '推移']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : k === 'd' ? hasD : hasT));
     const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
     const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
     const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
@@ -360,11 +367,45 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
             <p className="gbn"><span className="wk" aria-hidden="true"><i className="sa" />土<i className="su" />日</span></p>
             <ShareTable keys={dIdx} label={(k) => ds.dates[k].label} src={serD} sel={new Set(dsc.dates)} mi={mi} unit={v.unit} onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
             <div className="sobtn">
-              {onTrend && <button onClick={onTrend}>推移（週ごとの並び）</button>}
               {onMatrix && <button onClick={() => onMatrix({ ...sc, dates: pdates, hours: tableHours })}>日×時間帯の表</button>}
             </div>
           </section>
         )}
+
+        {vw === 't' && (() => {
+          const t = tq.data;
+          if (!t) return <section className="ch gb">{tq.error ? <p className="err">集計できませんでした：{tq.error}</p> : <p className="mut">集計中…</p>}</section>;
+          const last = weeks.length - 1, m = moveOf(t.tot);
+          const rows = sc.node[0] < 3 ? [...t.kids.entries()].flatMap(([id, w]) => { const mv = moveOf(w); return mv && ds.levels[data.CL][id] ? [{ id, name: ds.levels[data.CL][id][0], w, m: mv }] : []; }) : [];
+          const ups = rows.filter((x) => x.m.diff > 0).sort((a, b) => b.m.diff - a.m.diff), dns = rows.filter((x) => x.m.diff < 0).sort((a, b) => a.m.diff - b.m.diff);
+          const list = mvTab === 'up' ? ups : dns;
+          const pk = wPeek != null && wPeek <= last ? wPeek : null;
+          const pm = pk != null && pk > 0 ? moveOf(t.tot.slice(0, pk + 1)) : null;
+          const run = (n: number, up: boolean) => (Math.abs(n) >= 2 ? `（${Math.abs(n)}週続けて${up ? '伸びている' : '下がっている'}）` : '');
+          return (
+            <>
+              <section className="ch gb">
+                <h4>{name}は伸びているか<small>週ごと（7日）・{mi ? '金額' : '数量'}</small></h4>
+                {pk != null
+                  ? <p className="gbs"><b>{weekLabel(weeks[pk])}</b>　{fmt(t.tot[pk])}{pm && <>・前の週より <Rate m={pm} /></>}</p>
+                  : <p className="gbs">直近の週（{weekLabel(weeks[last])}）<b>{fmt(t.tot[last])}</b>{m && <>・前の週より <Rate m={m} />{run(m.streak, m.diff > 0)}</>}</p>}
+                <Bars n={weeks.length} value={(i) => t.tot[i]} on={() => true} tick={(i) => weekLabel(weeks[i], true)} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
+                  peek={pk} onPeek={setWPeek} onNarrow={(_lo, hi) => setWPeek(hi)} label="週ごとの売上（左右の矢印で読む）" />
+                <p className="gbn">{hLabel(dsc.hours, ds.hours)}・週の名前は最初の日・{weeks.length}週（7日に満たない最初の週は入れていません）</p>
+              </section>
+              {rows.length > 1 && (
+                <section className="ch gb">
+                  <h4>何が伸びて、何が下がっているか<small>{LV[data.CL]}・直近の週と前の週の差</small></h4>
+                  <div className="gbt" role="tablist" aria-label="動き">
+                    <button role="tab" aria-selected={mvTab === 'up'} onClick={() => setMvTab('up')}>伸びている {ups.length}</button>
+                    <button role="tab" aria-selected={mvTab === 'dn'} onClick={() => setMvTab('dn')}>下がっている {dns.length}</button>
+                  </div>
+                  {list.length ? <MoveList rows={list} amount={fmt} onPick={(id, nm) => goTo([data.CL, id], nm)} /> : <p className="mut gbe">{mvTab === 'up' ? '前の週より伸びたものはありません' : '前の週より下がったものはありません'}</p>}
+                </section>
+              )}
+            </>
+          );
+        })()}
       </Shell>
     );
   }

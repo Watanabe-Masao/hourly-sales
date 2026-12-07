@@ -6,6 +6,7 @@
 //  ・文字はデータの色を着ない（名前・数字は文字の色。色は棒とマスだけ）
 import { useRef, useState, type ReactNode } from 'react';
 import { buzz } from '../useSwipe';
+import type { Move } from '../../lib/trend';
 
 /** 目盛りの上の端：1・2・2.5・5 × 10 のべきに切り上げる */
 export function niceMax(x: number): number {
@@ -140,5 +141,40 @@ export function HeatRows({ hours, rows, hl, onPick, note }: {
       ))}
       <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）{note}</p>
     </div>
+  );
+}
+
+/** 増減の文字：＋／− と数字で示し、色は補助（▲▼は使わない。帳票の▲＝マイナスと混ざらないよう） */
+export function Rate({ m }: { m: Move }) {
+  const cls = m.diff > 0 ? ' up' : m.diff < 0 ? ' dn' : '';
+  if (m.rate == null) return <b className={'mv' + cls}>{m.diff > 0 ? '新しく売れた' : '—'}</b>;
+  const p = Math.abs(m.rate * 100);
+  return <b className={'mv' + cls}>{m.diff > 0 ? '＋' : m.diff < 0 ? '−' : '±'}{p.toFixed(p < 10 ? 1 : 0)}%</b>;
+}
+
+/**
+ * 何が伸びて、何が下がっているか：項目ごとに、週ごとの小さな棒（いちばん右が直近の週）・前の週との比・差。
+ * 並びは、差（金額や数量そのまま）の大きい順。率の順にしないのは、小さい商品の大きな率が上に来ないように。押すと中へ
+ */
+export function MoveList({ rows, amount, onPick, max = 30 }: {
+  rows: { id: number; name: string; w: number[]; m: Move }[]; amount: (x: number) => string; onPick: (id: number, name: string) => void; max?: number;
+}) {
+  return (
+    <ul className="gbm">
+      {rows.slice(0, max).map((r) => {
+        const top = Math.max(1, ...r.w), n = Math.abs(r.m.streak);
+        return (
+          <li key={r.id}>
+            <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name}：前の週より${r.m.diff >= 0 ? '＋' : '−'}${amount(Math.abs(r.m.diff))}${n >= 2 ? `、${n}週続けて${r.m.diff > 0 ? '伸びている' : '下がっている'}` : ''}。押すと中へ`}>
+              <span className="n">{r.name}</span>
+              <span className="sp" aria-hidden="true">{r.w.map((x, i) => <i key={i} style={{ height: `${Math.max(4, (Math.max(0, x) / top) * 100)}%` }} />)}</span>
+              <Rate m={r.m} />
+              <em>{r.m.diff >= 0 ? '＋' : '−'}{amount(Math.abs(r.m.diff))}<small>{n >= 2 ? `${n}週続けて` : '　'}</small></em>
+            </button>
+          </li>
+        );
+      })}
+      {rows.length > max && <li className="more">ほか{rows.length - max}件</li>}
+    </ul>
   );
 }
