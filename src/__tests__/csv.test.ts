@@ -9,9 +9,11 @@ import { initialView } from '../state/store';
 // 実データは使わない。形だけ同じ架空のCSV
 const H1 = ['', '', '', '', '', '【取引時間】', '【取引時間】', '【取引時間】', '09:00', '09:00', '09:00', '10:00', '10:00', '10:00'];
 const H2 = ['', '', '', '', '', '数量', '金額', '値引（金額）', '数量', '金額', '値引（金額）', '数量', '金額', '値引（金額）'];
-const T = ['【期間】', '【部門】', '【ライン】', '【クラス】', '【商品】', '5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'];
 const row = (d: string, item: string, v: string[]) => [d, '000061:果物', '000601:柑橘', '601010:温州みかん', item, ...v];
-const csv = (rows: string[][]) => [H1, H2, T, ...rows].map((r) => r.map((x) => `"${x}"`).join(',')).join('\r\n');
+// 3行目の合計行は、明細の和から作る（本物の CSV と同じ。total を渡すと、その値にする）
+const n = (x: string) => (x.trim() ? Number(x.replace(/,/g, '')) : 0);
+const totalOf = (rows: string[][]) => ['【期間】', '【部門】', '【ライン】', '【クラス】', '【商品】', ...H1.slice(5).map((_, j) => String(rows.reduce((a, r) => a + n(r[5 + j] ?? ''), 0)))];
+const csv = (rows: string[][], total = totalOf(rows)) => [H1, H2, total, ...rows].map((r) => r.map((x) => `"${x}"`).join(',')).join('\r\n');
 
 describe('CSV の読み取り', () => {
   it('ダブルクォートとカンマを分けられる', () => {
@@ -25,6 +27,36 @@ describe('CSV の読み取り', () => {
     expect(r).toHaveLength(1);
     expect(r[0].label).toBe('12/31(水)');
     expect(r[0].hours).toEqual([{ h: 9, q: 2, a: 400, d: 0 }, { h: 10, q: 3, a: 600, d: -50 }]);
+  });
+  it('読めない数・小数は、黙って 0 にせず、行と列を添えてエラー', () => {
+    const v = (x: string) => ['5', '1,000', '-50', '2', x, '0', '3', '600', '-50'];
+    expect(() => parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', v('ABC'))], totalOf([])), '26', 'a.csv')).toThrow(/a\.csv 4行目・10列目（09:00 の金額）：数として読めません「ABC」/);
+    expect(() => parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', v('400.5'))], totalOf([])), '26')).toThrow(/数として読めません「400.5」/);
+    expect(() => parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', v('4,00'))], totalOf([])), '26')).toThrow(/数として読めません/);
+  });
+  it('空欄は 0（売れなかった時台）。カンマ区切り・マイナスは読む', async () => {
+    const { cellNum } = await import('../data/csv');
+    expect([cellNum(''), cellNum(' '), cellNum('1,234,567'), cellNum('-50'), cellNum('0')]).toEqual([0, 0, 1234567, -50, 0]);
+    expect([cellNum('1.8'), cellNum('不明'), cellNum('12,34')]).toEqual([null, null, null]);
+  });
+  it('日付として読めない明細の行は、飛ばさずエラー（暦に無い日・曜日が合わない日も）', () => {
+    const v = ['5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'];
+    expect(() => parseSalesCsv(csv([row('2026年02月31日(火)', '1:みかん', v)]), '26')).toThrow(/日付として読めません/);
+    expect(() => parseSalesCsv(csv([row('2025年12月31日(木)', '1:みかん', v)]), '26')).toThrow(/日付として読めません/);
+    expect(() => parseSalesCsv(csv([row('合計', '1:みかん', v)]), '26')).toThrow(/日付として読めません/);
+    expect(parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', v), ['', '', '']]), '26')).toHaveLength(1); // 空の行は飛ばす
+  });
+  it('合計行と明細の和が合わないとエラー（ファイルの途中が欠けた・余分な行）', () => {
+    const v = ['5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'];
+    const full = [row('2025年12月30日(火)', '1:みかん', v), row('2025年12月31日(水)', '1:みかん', v)];
+    expect(parseSalesCsv(csv(full), '26')).toHaveLength(2);
+    expect(() => parseSalesCsv(csv(full.slice(0, 1), totalOf(full)), '26', 'a.csv')).toThrow(/a\.csv：合計行（3行目）と明細の和が合いません（合計の数量：合計行 10・明細の和 5）/);
+  });
+  it('同じ時間帯の列が2つあればエラー。列が足りない行もエラー', () => {
+    const v = ['5', '1,000', '-50', '2', '400', '0', '3', '600', '-50'];
+    const dup = [H1.map((x) => (x === '10:00' ? '09:00' : x)), H2, totalOf([]), row('2025年12月31日(水)', '1:みかん', v)].map((r) => r.join(',')).join('\n');
+    expect(() => parseSalesCsv(dup, '26')).toThrow(/9時の列が2つあります/);
+    expect(() => parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', v.slice(0, 6))], totalOf([])), '26')).toThrow(/列が足りません/);
   });
   it('合計と時間帯の和が合わないとエラー', () => {
     expect(() => parseSalesCsv(csv([row('2025年12月31日(水)', '1:みかん', ['9', '1,000', '-50', '2', '400', '0', '3', '600', '-50'])]), '26')).toThrow(CsvError);
