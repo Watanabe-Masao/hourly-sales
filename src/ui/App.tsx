@@ -195,7 +195,9 @@ function Main({ onImport }: { onImport: () => void }) {
   useBack(steps, () => setSteps(false), BACK.steps);
   useBack(tset, () => setTset(false), BACK.steps);
   useBack(chk, () => setChk(false), BACK.check);
-  useBack(ovs.length, pop, BACK.page);
+  // B：下の切り替えで開いた見方は、表と同じ階層を見ている。戻るは「上の階層へ」が先で、いちばん上まで来たら表へ戻る
+  const tabRoot = isB && ovs.length === 1 && (ovs[0].k === 'so' || ((ovs[0].k === 'cell' || ovs[0].k === 'mx') && !!ovs[0].root));
+  useBack(ovs.length, pop, tabRoot ? BACK.tab : BACK.page);
   useBack(v.path.length + (v.flat != null ? 1 : 0), upLevel, BACK.table);
   // B：下の切り替え（見方）。表の今の階層・店・期間・時間帯のまま、見方だけを替える。もう一度押すと、その見方の最初に戻る
   const curNode: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;

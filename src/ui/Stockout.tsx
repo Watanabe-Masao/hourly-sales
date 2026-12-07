@@ -13,7 +13,7 @@ import { money } from '../lib/fmt';
 import { LastSale } from './LastSale';
 import { SoTrend, useItemTrend } from './SoTrend';
 
-export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't' };
+export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't'; /** B：まとめ方（0〜2＝部門・ライン・クラスごと、3＝単品ごと。未指定なら自動） */ lv?: number };
 
 export function Stockout({ init, onChange, onClose, onOpenCell }: {
   init: SoState; onChange: (s: SoState) => void; onClose: () => void; onOpenCell: (sc: Scope) => void;

@@ -2,6 +2,7 @@
 //  ・範囲（店・日付）は上の帯で替える。ここに店や日のボタンは置かない。全店のときは、店ごとに調べて1つの一覧にまとめる
 //  ・上の帯が1日なら「何時台で止まったか」、5日以上なら「何日で早く止まったか」。同じ一覧の形で出す
 //  ・行ごとに、止まった時刻（または日数）と、売り逃しの数と金額。売り逃しの金額の多い順
+//  ・まとめ方を選べる：カテゴリー（部門・ライン・クラス）ごとの合計か、単品ごとか。カテゴリーの行を押すと、その中へ入る（売り逃し分析）
 //  ・定義の文は「判定のしかた」に畳む。判定そのもの（lib/stockout.ts）は今までと同じ
 import { useId, useMemo, useState } from 'react';
 import { useSql } from '../data/useSql';
@@ -16,6 +17,7 @@ import { changeView } from './toast';
 import { LastSale } from './LastSale';
 import { useItemTrend } from './SoTrend';
 import { CloseTable, type SoState } from './Stockout';
+import { chainOf } from './SalesTable';
 
 type Base = { st: number; i: number; ex: number; yen: number; ref?: number };
 /** 1日のとき：止まった時台（L）・店全体の最終販売（C）・時台ごとの販売数 */
@@ -87,8 +89,26 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   const stTxt = v.store < 0 ? '全店' : ds.stores[v.store] + '店';
   const all = q.data?.rows ?? [], rows = all.slice(0, MAX);
   const sumEx = all.reduce((a, r) => a + r.ex, 0), sumYen = all.reduce((a, r) => a + r.yen, 0);
+  const nItems = new Set(all.map((r) => r.i)).size; // 全店のときは同じ商品が店ごとに行になるので、品数は商品で数える
   const C1 = day != null && sts.length === 1 ? q.data?.close.get(sts[0]) : undefined;
   const openKey = s.st != null && s.it != null ? `${s.st}:${s.it}` : '';
+  // まとめ方：開いている階層より下の、カテゴリー（部門・ライン・クラス）ごとの合計か、単品（商品）ごとか。
+  // 選んでいなければ、品数が少ないときは単品、多いときは1つ下のカテゴリーから（全体をつかんでから中へ入る）
+  const minLv = Math.min(v.path.length, 3);
+  const lv = s.lv != null && s.lv >= minLv && s.lv <= 3 ? s.lv : all.length <= 5 ? 3 : minLv;
+  const groups = useMemo(() => {
+    if (lv >= 3) return [];
+    const m = new Map<number, { id: number; items: Set<number>; ex: number; yen: number }>();
+    for (const r of all) {
+      let id = r.i;
+      for (let l = 3; l > lv; l--) id = ds.levels[l][id][1];
+      let g = m.get(id);
+      if (!g) m.set(id, (g = { id, items: new Set(), ex: 0, yen: 0 }));
+      g.items.add(r.i); g.ex += r.ex; g.yen += r.yen;
+    }
+    return [...m.values()].sort((a, b) => b.yen - a.yen);
+  }, [all, lv, ds]);
+  const crumb = [{ n: '全部門', path: [] as number[] }, ...v.path.map((id, l) => ({ n: ds.levels[l][id][0], path: v.path.slice(0, l + 1) }))];
   const graph = (r: Row) => onOpenCell({ node: [3, r.i], store: r.st, dates: pd, hours: ds.hours.slice() });
 
   // 最終販売を調べる（商品と店全体の最終販売を並べて、根拠を見る道具）。中身は今までと同じ
@@ -107,15 +127,44 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   }
 
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>売り逃していそうな商品</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}`} onClose={onClose} busy={q.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}`} onClose={onClose} busy={q.loading}>
+      {v.path.length > 0 && (
+        <div className="crumb sobcr" aria-label="見ている階層">{crumb.map((c, j) => (
+          <span key={j}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => { if (j < crumb.length - 1) { upd({ lv: undefined, st: null, it: null }); set({ path: c.path, flat: null }); } }}>{c.n}</button></span>
+        ))}</div>
+      )}
       {!ok && <p className="son">日付を1日か、5日以上の期間にすると出ます（ふだんの売れ方と比べるため）</p>}
       <SqlNote q={q} />
       {ok && q.data && (
         <>
           {C1 === null ? <p className="son">この日は、この店の販売記録がありません（データが無いので判断できません）</p> : (
-            <p className="gbk"><b>{all.length}品</b>{all.length > 0 && <>・あわせて約{Math.round(sumEx).toLocaleString()}点（約{money(sumYen, v.unit)}）</>}{C1 != null && <>・店は{hn(ds.hours[C1])}まで販売</>}</p>
+            <p className="gbk"><b>{nItems}品</b>{all.length > 0 && <>・あわせて約{Math.round(sumEx).toLocaleString()}点（約{money(sumYen, v.unit)}）</>}{C1 != null && <>・店は{hn(ds.hours[C1])}まで販売</>}</p>
           )}
           {C1 !== null && !all.length && <p className="son">早く売れなくなった売れ筋は、見つかりませんでした</p>}
+          {all.length > 0 && minLv < 3 && (
+            <div className="gbt sobl" role="tablist" aria-label="まとめ方">
+              {LV.map((n, l) => (l < minLv ? null : <button key={l} role="tab" aria-selected={lv === l} onClick={() => upd({ lv: l, st: null, it: null })}>{l === 3 ? '単品' : n}</button>))}
+            </div>
+          )}
+          {lv < 3 && groups.length > 0 && (
+            <ul className="gbr sobg" aria-label={`${LV[lv]}ごとの売り逃し`}>
+              {groups.map((g) => {
+                const name = ds.levels[lv][g.id][0];
+                return (
+                  <li key={g.id}>
+                    <button onClick={() => { upd({ lv: undefined, st: null, it: null }); changeView(`${name}の中へ`, () => set({ path: chainOf(ds, lv, g.id), flat: null })); }}
+                      aria-label={`${name}：${g.items.size}品、約${Math.round(g.ex)}点、約${money(g.yen, v.unit)}。押すと中へ`}>
+                      <span className="n">{name}</span>
+                      <span className="t"><i style={{ width: `${Math.max(1, (g.yen / (groups[0].yen || 1)) * 100)}%` }} /></span>
+                      <b>約{money(g.yen, v.unit)}</b>
+                      <em>{g.items.size}品・約{Math.round(g.ex).toLocaleString()}点</em>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {lv >= 3 && <>
           <ul className="sob">
             {rows.map((r) => {
               const key = `${r.st}:${r.i}`, on = openKey === key;
@@ -139,7 +188,8 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
               );
             })}
           </ul>
-          {all.length > rows.length && <p className="gbn">ほか{all.length - rows.length}品（売り逃しの金額の多い順に{rows.length}品を出しています）</p>}
+          {all.length > rows.length && <p className="gbn">ほか{all.length - rows.length}件（売り逃しの金額の多い順に{rows.length}件を出しています）</p>}
+          </>}
         </>
       )}
       <details className="sobd">

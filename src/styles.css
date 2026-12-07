@@ -824,3 +824,9 @@ button { font: inherit; color: inherit; }
 .sobd summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; }
 .sobd p { margin: 0 0 6px; line-height: 1.6; }
 .tsl.sobk { border-top: 0; color: var(--link); gap: 6px; margin-bottom: 6px; }
+
+/* B：売り逃しのまとめ方（カテゴリーごと／単品ごと）と、画面の中のパンくず */
+.sobl { margin: 6px 0 2px; }
+.gbr.sobg button { grid-template-columns: minmax(72px, 30%) minmax(0, 1fr) 76px 92px; }
+.gbr.sobg b { font-size: 12px; white-space: nowrap; }
+.crumb.sobcr { margin: -2px 0 4px; }
