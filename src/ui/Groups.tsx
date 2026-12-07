@@ -12,7 +12,7 @@ import { toast } from './toast';
 
 const MAXC = 40;
 
-export function Groups({ onClose }: { onClose: () => void }) {
+export function Groups({ onClose, onPickInTable }: { onClose: () => void; /** 表でチェックを出して、商品を選ぶ（スワイプしなくても始められるように） */ onPickInTable: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const unit = useApp((s) => s.v.unit);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,8 @@ export function Groups({ onClose }: { onClose: () => void }) {
 
   return (
     <Shell titleId="grt" title={<h2 id="grt">同じ単品をまとめる</h2>} sub="コードや産地がちがうだけの商品を、分析では1つの単品として扱う" onClose={onClose} busy={busy}>
-      <p className="grn">まとめた単品は、表・グラフ・売り切れのすべてで1つの商品として数えます。取り込んだデータは変えないので、いつでも解けます。表で商品の名前を<b>左へスワイプ</b>すると、好きな商品を選んでまとめられます。</p>
+      <p className="grn">まとめた単品は、表・グラフ・売り切れのすべてで1つの商品として数えます。取り込んだデータは変えないので、いつでも解けます。表で商品の名前を<b>左へスワイプ</b>するか、下のボタンから、好きな商品を選んでまとめられます。</p>
+      <div className="grb grt"><button disabled={busy} onClick={onPickInTable}>表で商品を選んでまとめる</button></div>
       {err && <p className="err" role="alert">{err}</p>}
 
       <section className="grs">

@@ -148,28 +148,6 @@ export function reach(arr: number[], t: number): number | null {
   return arr.length - 1;
 }
 
-/** ツリーマップの配置（squarify） */
-export type Tile<T> = T & { a: number; x: number; y: number; w: number; h: number };
-export function squarify<T extends { a: number }>(items: T[], x: number, y: number, w: number, h: number): Tile<T>[] {
-  const out: Tile<T>[] = [];
-  let rest = items.slice();
-  while (rest.length && w > 0 && h > 0) {
-    const sh = Math.min(w, h);
-    let row: T[] = [], best = Infinity, i = 0;
-    while (i < rest.length) {
-      const r = [...row, rest[i]], sm = r.reduce((s, b) => s + b.a, 0), mx = Math.max(...r.map((v) => v.a)), mn = Math.min(...r.map((v) => v.a));
-      const worst = Math.max((sh * sh * mx) / (sm * sm), (sm * sm) / (sh * sh * mn));
-      if (worst > best) break;
-      best = worst; row = r; i++;
-    }
-    const sm = row.reduce((s, b) => s + b.a, 0);
-    if (w >= h) { const cw = sm / h; let cy = y; row.forEach((v) => { const ch = v.a / cw; out.push({ ...v, x, y: cy, w: cw, h: ch }); cy += ch; }); x += cw; w -= cw; }
-    else { const rh = sm / w; let cx = x; row.forEach((v) => { const c2 = v.a / rh; out.push({ ...v, x: cx, y, w: c2, h: rh }); cx += c2; }); y += rh; h -= rh; }
-    rest = rest.slice(row.length);
-  }
-  return out;
-}
-
 /** 日×時台の合計（日×時間帯の表・プレビュー） */
 export function matrixSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
   const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];

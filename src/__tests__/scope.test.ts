@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Dataset } from '../data/importer';
-import { ancestors, coversNode, exWhere, reach, shapePanel, siblings, squarify, sumAt, ROOT, type Row } from '../lib/scope';
+import { ancestors, coversNode, exWhere, reach, shapePanel, siblings, sumAt, ROOT, type Row } from '../lib/scope';
 
 // 架空の階層：部門0（ライン0：クラス0：商品0,1）、部門1（ライン1：クラス1：商品2）
 const ds = {
@@ -47,10 +47,5 @@ describe('パネルの範囲', () => {
     expect(reach([10, 30, 40, 20], 0.5)).toBe(2);
     expect(reach([10, 30, 40, 20], 0.8)).toBe(2);
     expect(reach([0, 0], 0.5)).toBeNull();
-  });
-  it('ツリーマップの面積は値に比例し、全体を埋める', () => {
-    const t = squarify([{ a: 60 }, { a: 30 }, { a: 10 }], 0, 0, 10, 10);
-    expect(t).toHaveLength(3);
-    t.forEach((x, i) => expect(x.w * x.h).toBeCloseTo([60, 30, 10][i]));
   });
 });

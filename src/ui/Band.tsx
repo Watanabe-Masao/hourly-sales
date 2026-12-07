@@ -22,9 +22,8 @@ import { tapRow } from './a11y';
 // 店の色（構成の色・累積のオレンジ・値引の黄色とは別にする）
 const STC = ['#64748b', '#6f8cff', '#d946ef', '#ca8a04']; // 明るい画面でも暗い画面でも見える中間の明るさ
 
-export function Band({ data, colors, onTap, onPeek, onCell, rich }: {
+export function Band({ data, colors, onTap, onPeek, onCell }: {
   data: TableData; colors: Map<number, string>;
-  /** 店舗比較・商品の ABC／値引 のときだけ出す（B のグラフの先頭。ふだんの構成比と日ごとの柱は、下の内訳・日別のグラフと重なるので出さない） */ rich?: boolean;
   /** 行（項目）をタップ：中へ／商品ならグラフ */ onTap: (id: number) => void;
   onPeek: (id: number) => void;
   /** 列のマス（合計行）を開く */ onCell: (rowId: number | null, colKey: number | null) => void;
@@ -76,7 +75,8 @@ export function Band({ data, colors, onTap, onPeek, onCell, rich }: {
   }
   const showLegend = !(isItem && cv !== 'band');
 
-  if (band.length < 2 || (rich && !isStore && !isItem)) return <section className="cmp" ref={box} hidden />;
+  // 出すのは、店舗比較・商品の ABC／値引 のときだけ（グラフの画面の先頭）。ふだんの構成比と日ごとの柱は、下の内訳・日別のグラフと重なるので出さない
+  if (band.length < 2 || (!isStore && !isItem)) return <section className="cmp" ref={box} hidden />;
   return (
     <section className="cmp" ref={box}>
       {isItem && (
