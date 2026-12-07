@@ -23,11 +23,12 @@ function Link({ children, note, onClick, open }: { children: ReactNode; note?: s
 
 const SUBS: [View['sub'], string][] = [['none', 'なし'], ['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引'], ['l', '最終販売']];
 
-export function TableSettings({ page, onClose, onCond, onCheck }: {
+export function TableSettings({ page, onClose, onCond, onCheck, onGroups }: {
   /** グラフ・日×時間帯・売り切れを開いている間：その見方で効くもの（金額／数量・単位）だけを出す */ page: boolean;
   onClose: () => void;
   /** 絞り込み（部門〜商品を選ぶ）へ */ onCond: () => void;
   /** 集計から外す行を選ぶ */ onCheck: () => void;
+  /** 同じ単品をまとめる（まとめた単品・候補） */ onGroups: () => void;
 }) {
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
@@ -52,6 +53,7 @@ export function TableSettings({ page, onClose, onCond, onCheck }: {
       <Seg label="対比" items={[['off', 'なし'], ['day', '前日'], ['wk', '前週']] as [View['cmp'], string][]} value={v.cmp} onPick={(x) => set({ cmp: x })} />
       <Link note={selCount(v.sel) ? '選んでいます' : 'なし'} onClick={onCond}>絞り込み</Link>
       <Link onClick={onCheck}>集計から外す行を選ぶ</Link>
+      <Link onClick={onGroups}>同じ単品をまとめる</Link>
       <Link note="下の小さい数字・単位・最終販売" open={more} onClick={() => setMore(!more)}>細かい表示</Link>
       {more && (
         <div className="tsm">

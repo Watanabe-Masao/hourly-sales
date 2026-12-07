@@ -18,7 +18,7 @@ import { exKey, exNode } from '../lib/sql';
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, setChk, wrapRef }: {
+export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, setChk, mg, setMg, picked, onPick, wrapRef }: {
   /** 「○○ 計」を押したとき：見る範囲（全部門・野菜・果物…）を選び直す */
   onScope: () => void;
   data: TableData; color: Map<number, string>;
@@ -28,6 +28,8 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
   /** 長押し：行のプレビュー（null は「計」の行） */
   onPeek: (key: string | null) => void;
   chk: boolean; setChk: (on: boolean) => void;
+  /** 同じ単品をまとめる：チェックの表示・選んだ商品 */
+  mg: boolean; setMg: (on: boolean) => void; picked: ReadonlySet<number>; onPick: (id: number) => void;
   wrapRef: RefObject<HTMLElement | null>;
 }) {
   const ds = useApp((s) => s.ds)!;
@@ -40,6 +42,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
     buzz();
     set((s) => ({ ex: s.ex.includes(key) ? s.ex.filter((x) => x !== key) : [...s.ex, key] }));
   };
+  const pick = (id: number) => { buzz(); onPick(id); };
   const swipe = useSwipe(tbRef, {
     chk,
     setChk: (on) => {
@@ -47,11 +50,19 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
       if (on) toast('名前をタップでも外せます');
       else if (useApp.getState().v.ex.length) toast('外した行は左へスワイプで戻せます');
     },
+    mg,
+    setMg: (on) => {
+      // まとめられるのは商品の行だけ（部門・ライン・クラスの行では開かない）
+      if (on && lvl !== 3) { toast('まとめられるのは商品の行です。クラスの中まで進むか、行を「商品」にしてから、左へスワイプしてください'); return; }
+      setMg(on);
+      if (on) toast('まとめる商品を選んでください（右へスワイプで閉じる）');
+    },
     ownEx: (key) => useApp.getState().v.ex.includes(key),
     restore: (key) => changeView(`${nameOf(key)}を集計に戻しました`, () => set((s) => ({ ex: s.ex.filter((x) => x !== key) }))),
   });
   useEdgeCue(wrapRef, tbRef);
-  const lp = useLongPress(wrapRef, 'tbody tr[data-key], tbody tr.sum', (tr) => { if (!chk) onPeek(tr.dataset.key ?? null); });
+  const lp = useLongPress(wrapRef, 'tbody tr[data-key], tbody tr.sum', (tr) => { if (!chk && !mg) onPeek(tr.dataset.key ?? null); });
+  const gsize = useMemo(() => new Map((ds.groups ?? []).map((g) => [g.id, g.members.length])), [ds]);
   const swallowed = () => swipe.swallowed() || lp.fired();
 
   const sorted = useMemo(() => sortRows(ds, v, data.rows, base?.rows, base?.cur), [ds, v, data.rows, base]);
@@ -124,11 +135,12 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
   let ri = 0;
   return (
     <>
-      <table ref={tbRef} className={'tb' + (chk ? ' chk' : '')} onKeyDown={arrows} aria-label={`${LV[lvl]}ごとの売上。名前で Enter：中へ／矢印キーで数字へ、数字で Enter：グラフ`}>
+      <table ref={tbRef} className={'tb' + (chk ? ' chk' : '') + (mg ? ' mg' : '')} onKeyDown={arrows} aria-label={`${LV[lvl]}ごとの売上。名前で Enter：中へ／矢印キーで数字へ、数字で Enter：グラフ`}>
         <thead>
           <tr>
-            <th className="nm" onClick={() => !chk && sortBy('name')} {...sortAttr('name')}>
+            <th className="nm" onClick={() => !chk && !mg && sortBy('name')} {...sortAttr('name')}>
               {chk && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setChk(false); }}>完了</button>}
+              {mg && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setMg(false); }}>閉じる</button>}
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
             <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間の中央値' : `合計(${unitLabel(v)})`}{arrow('tot')}</th>
@@ -139,7 +151,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
         <tbody>
           <tr className="sum">
             <td className="nm pick" tabIndex={0} role="button" aria-label={`見る範囲を替える（いま：${v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'}）`}
-              onClick={() => { if (!swallowed() && !chk) onScope(); }} onKeyDown={keyPress(() => onScope())}>
+              onClick={() => { if (!swallowed() && !chk && !mg) onScope(); }} onKeyDown={keyPress(() => onScope())}>
               <span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
             {td(data.tot, null, null, false)}
             {diffTd(data.tot, null)}
@@ -149,12 +161,13 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
             const [name, , code] = ds.levels[lvl][r.id];
             const key = exKey(lvl, r.id);
             const rc = !r.ex ? color.get(r.id) : undefined;
+            const gn = lvl === 3 ? gsize.get(r.id) : undefined;
             return (
               <tr key={r.id} data-key={key} className={(lvl < 3 ? 'dr' : 'leaf') + (r.ex ? ' exr' : '')}>
                 <td className="nm" style={rc ? ({ '--rc': rc } as CSSProperties) : undefined}
-                  tabIndex={0} aria-label={`${name}${r.ex ? '（集計から外しています）' : ''}${chk ? '：Enter で外す・戻す' : lvl < 3 ? '：Enter で中へ' : '：Enter でグラフ'}`}
-                  onKeyDown={keyPress(() => { if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); })}
-                  onClick={() => { if (swallowed()) return; if (chk) { if (r.ex !== 'anc') toggle(key); return; } drill(r.id); }}>
+                  tabIndex={0} aria-label={`${name}${gn ? `（${gn}つの商品をまとめた単品）` : ''}${r.ex ? '（集計から外しています）' : ''}${chk ? '：Enter で外す・戻す' : mg ? '：Enter でまとめる商品に選ぶ・外す' : lvl < 3 ? '：Enter で中へ' : '：Enter でグラフ'}`}
+                  onKeyDown={keyPress(() => { if (chk) { if (r.ex !== 'anc') toggle(key); return; } if (mg) { pick(r.id); return; } drill(r.id); })}
+                  onClick={() => { if (swallowed()) return; if (chk) { if (r.ex !== 'anc') toggle(key); return; } if (mg) { pick(r.id); return; } drill(r.id); }}>
                   <span className="nw">
                     {chk && (
                       <button className="ck2" style={{ '--i': ri++ } as CSSProperties} aria-pressed={!r.ex} disabled={r.ex === 'anc'} aria-label={`${name}を集計に含める`}
@@ -162,8 +175,14 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
                         <svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></svg>
                       </button>
                     )}
-                    <span className="tx">{name}{lvl === 3 && code ? <small>{code}</small> : null}</span>
+                    <span className="tx">{name}{lvl === 3 && gn ? <small className="gmk" title={`${gn}つの商品をまとめた単品`}>まとめ {gn}</small> : lvl === 3 && code ? <small>{code}</small> : null}</span>
                     {r.ex && <i className="exg">除外</i>}
+                    {mg && lvl === 3 && (
+                      <button className="ck2 mk2" aria-pressed={picked.has(r.id)} aria-label={`${name}をまとめる商品に選ぶ`}
+                        onClick={(e) => { e.stopPropagation(); pick(r.id); }}>
+                        <svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></svg>
+                      </button>
+                    )}
                   </span>
                 </td>
                 {td(r.t, null, r.id, false)}

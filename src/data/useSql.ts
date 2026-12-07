@@ -5,6 +5,7 @@
 // （例：列が時間帯のとき、時間帯の範囲は SQL ではなく組み立てで効かせている）。
 import { useEffect, useRef, useState } from 'react';
 import { query } from './duck';
+import { useApp } from '../state/store';
 
 type Rows = Record<string, unknown>[][];
 export type SqlState<T> = { data: T | null; loading: boolean; error: string | null; /** 今の SQL の結果か（false なら前の結果を出している） */ fresh?: boolean };
@@ -16,7 +17,10 @@ export type SqlState<T> = { data: T | null; loading: boolean; error: string | nu
  */
 export function useSql<T>(sqls: string[] | null, shape: (rows: Rows) => T, deps: unknown[] = []): SqlState<T> {
   const key = sqls ? sqls.join('\n;\n') : '';
-  const [st, setSt] = useState<{ rows: Rows | null; key: string; loading: boolean; error: string | null }>({ rows: null, key: '', loading: !!sqls, error: null });
+  // 集計用の表が入れ替わったら（同じ単品をまとめた・解いた）、SQL が同じでも問い合わせ直す。
+  // 入れ替わる前の結果は出さない（商品の番号が変わるので、前の結果を今の名前で出すと食い違う）
+  const ver = useApp((s) => s.ds);
+  const [st, setSt] = useState<{ rows: Rows | null; key: string; ver: unknown; loading: boolean; error: string | null }>({ rows: null, key: '', ver: null, loading: !!sqls, error: null });
   const shapeRef = useRef(shape);
   shapeRef.current = shape;
   useEffect(() => {
@@ -24,16 +28,17 @@ export function useSql<T>(sqls: string[] | null, shape: (rows: Rows) => T, deps:
     let alive = true;
     setSt((s) => ({ ...s, loading: true, error: null }));
     Promise.all(sqls.map((q) => query(q)))
-      .then((res) => { if (alive) setSt({ rows: res as Rows, key, loading: false, error: null }); })
+      .then((res) => { if (alive) setSt({ rows: res as Rows, key, ver, loading: false, error: null }); })
       .catch((e: unknown) => { if (alive) setSt((s) => ({ ...s, loading: false, error: e instanceof Error ? e.message : String(e) })); });
     return () => { alive = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, ver]); // eslint-disable-line react-hooks/exhaustive-deps
   // 組み立ては「今の SQL の結果」に対してだけ行う。古い結果を今の条件で組み立て直すと食い違うので、
   // 読み込み中は前に組み立てたものをそのまま出す。問い合わせないとき（sqls が null）は何も出さない
-  const fresh = !!sqls && !!st.rows && st.key === key;
-  const last = useRef<{ rows: Rows | null; deps: unknown[]; data: T | null }>({ rows: null, deps: [], data: null });
+  const fresh = !!sqls && !!st.rows && st.key === key && st.ver === ver;
+  const last = useRef<{ rows: Rows | null; deps: unknown[]; data: T | null; ver: unknown }>({ rows: null, deps: [], data: null, ver });
+  if (last.current.ver !== ver) last.current = { rows: null, deps: [], data: null, ver };
   if (fresh && (last.current.rows !== st.rows || deps.length !== last.current.deps.length || deps.some((d, i) => !Object.is(d, last.current.deps[i])))) {
-    last.current = { rows: st.rows, deps, data: shapeRef.current(st.rows!) };
+    last.current = { rows: st.rows, deps, data: shapeRef.current(st.rows!), ver };
   }
-  return { data: sqls ? last.current.data : null, loading: st.loading, error: st.error, fresh };
+  return { data: sqls ? last.current.data : null, loading: st.loading || (!!sqls && st.ver !== ver), error: st.error, fresh };
 }

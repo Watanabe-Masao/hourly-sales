@@ -3,14 +3,14 @@ import { useRef, useState } from 'react';
 import { runImport } from '../data/importRun';
 import { toast } from './toast';
 import { saveDataset } from '../data/persist';
-import { loadIntoDuck } from '../data/duck';
+import { showData } from '../data/show';
 import { useApp } from '../state/store';
 import { useBack } from './useBack';
 import { BACK } from '../lib/back';
 
 export function ImportScreen({ onClose }: { onClose?: () => void }) {
-  const setDs = useApp((s) => s.setDs);
-  const prev = useApp((s) => s.ds);
+  // 足すのは、取り込んだままのデータ（まとめを当てる前）に対して
+  const prev = useApp((s) => s.raw);
   // 追加（前のデータに足す）か、置き換え（前のデータは消える）か
   const [mode, setMode] = useState<'add' | 'replace'>('add');
   const [msg, setMsg] = useState('');
@@ -28,10 +28,9 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
       const ds = await runImport(files, add ? prev! : null, setMsg);
       // 集計用の表を作って確かめ、端末へ保存できてから、表と画面を切り替える。どこかで失敗したら、前のまま（食い違いを作らない）
       setMsg('集計の準備をしています…');
-      await loadIntoDuck(ds, async () => {
+      await showData(ds, async () => {
         try { await saveDataset(ds); } catch (e) { throw new Error(`端末に保存できませんでした（空き容量を確かめてください）：${e instanceof Error ? e.message : e}`); }
       });
-      setDs(ds);
       // ブラウザに、保存したデータを勝手に消さないよう頼む（Safari などは使わないと消すことがある）
       navigator.storage?.persist?.().catch(() => undefined);
       onClose?.();

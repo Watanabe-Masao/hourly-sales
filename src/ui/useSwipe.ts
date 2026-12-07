@@ -1,15 +1,20 @@
 // 名前の列を横にスワイプ：
 //  ・右へ → 集計から外すチェックが現れる（チェックの表示）／チェック表示中に左へ → チェックを閉じる
-//  ・外した行を左へ → その行を集計に戻す
-// 指について名前が動き、しきい値を越えると色が変わって小さく震える。速く払ったときも決まる。
+//  ・左へ → 同じ単品をまとめるチェックが現れる（名前の右）／その表示中に右へ → 閉じる
+//  ・外した行を左へ → その行を集計に戻す（こちらが先）
+// 指について名前が動く。チェックの四角がすっかり見えたところ（SWTH）で色が付いて小さく震え、そこで離せば決まる。
+// 速く払ったときも決まる。前は 60px 引かないと決まらず、名前の列の幅に対して遠すぎた（ゆっくり引くと戻ってしまった）
 import { useEffect, useRef } from 'react';
 
-const SWMAX = 96, SWTH = 60;
+const SWMAX = 64, SWTH = 34;
 export const buzz = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* 振動できない端末は無視 */ } };
 
 type Opts = {
   chk: boolean;
   setChk: (on: boolean) => void;
+  /** 同じ単品をまとめるチェックの表示 */
+  mg: boolean;
+  setMg: (on: boolean) => void;
   /** 自分で外した行（左へスワイプで戻せる） */
   ownEx: (key: string) => boolean;
   restore: (key: string) => void;
@@ -24,11 +29,11 @@ export function useSwipe(tbRef: React.RefObject<HTMLTableElement | null>, opts: 
   useEffect(() => {
     const tb = tbRef.current;
     if (!tb) return;
-    type S = { x: number; y: number; on: boolean; row: boolean; dx: number; t: number; vx: number; lx: number; lt: number; armd: boolean; tr?: HTMLElement; key?: string };
+    type S = { x: number; y: number; on: boolean; row: boolean; /** 表のスワイプの向き：1＝右、-1＝左 */ dir: 1 | -1; dx: number; t: number; vx: number; lx: number; lt: number; armd: boolean; tr?: HTMLElement; key?: string };
     let sw: S | null = null;
     const rb = (v: number) => (v <= SWMAX ? v : SWMAX + (v - SWMAX) * 0.25);
     const setTable = (dx: number) => {
-      const arm = o.current.chk ? dx <= -SWTH : dx >= SWTH;
+      const arm = Math.abs(dx) >= SWTH;
       tb.style.setProperty('--sw', dx + 'px');
       tb.style.setProperty('--swo', Math.min(1, Math.abs(dx) / SWTH).toFixed(2));
       tb.style.setProperty('--swn', (dx / SWMAX).toFixed(2));
@@ -40,9 +45,9 @@ export function useSwipe(tbRef: React.RefObject<HTMLTableElement | null>, opts: 
       tr.classList.toggle('arm', dx <= -SWTH);
     };
     const endTable = (commit: boolean) => {
-      if (commit) { setTable(0); tb.classList.remove('swg', 'swr', 'arm'); return; }
+      if (commit) { setTable(0); tb.classList.remove('swg', 'swl', 'swr', 'arm'); return; }
       tb.classList.add('swr'); setTable(0);
-      setTimeout(() => tb.classList.remove('swg', 'swr', 'arm'), 180);
+      setTimeout(() => tb.classList.remove('swg', 'swl', 'swr', 'arm'), 180);
     };
 
     const down = (e: PointerEvent) => {
@@ -51,8 +56,8 @@ export function useSwipe(tbRef: React.RefObject<HTMLTableElement | null>, opts: 
       const tr = td.closest('tr') as HTMLElement;
       if (!tr.dataset.key) { sw = null; return; }
       const now = performance.now();
-      sw = { x: e.clientX, y: e.clientY, on: false, row: false, dx: 0, t: now, vx: 0, lx: e.clientX, lt: now, armd: false };
-      if (!o.current.chk && o.current.ownEx(tr.dataset.key)) { sw.tr = tr; sw.key = tr.dataset.key; }
+      sw = { x: e.clientX, y: e.clientY, on: false, row: false, dir: 1, dx: 0, t: now, vx: 0, lx: e.clientX, lt: now, armd: false };
+      if (!o.current.chk && !o.current.mg && o.current.ownEx(tr.dataset.key)) { sw.tr = tr; sw.key = tr.dataset.key; }
     };
     const move = (e: PointerEvent) => {
       if (!sw) return;
@@ -61,7 +66,11 @@ export function useSwipe(tbRef: React.RefObject<HTMLTableElement | null>, opts: 
         if (Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.7) { sw = null; return; }
         const horiz = Math.abs(dx) > 10 && Math.abs(dx) * 1.7 >= Math.abs(dy);
         if (horiz && sw.tr && dx < 0) { sw.on = true; sw.row = true; sw.tr.classList.remove('rwr'); sw.tr.classList.add('rwg'); }
-        else if (horiz && (o.current.chk ? dx < 0 : dx > 0)) { sw.on = true; tb.classList.remove('swr'); tb.classList.add('swg'); }
+        // 開いていなければ：右＝外すチェック、左＝まとめるチェック。開いていれば：開いたときと逆の向きで閉じる
+        else if (horiz && (o.current.chk ? dx < 0 : o.current.mg ? dx > 0 : true)) {
+          sw.on = true; sw.dir = dx > 0 ? 1 : -1;
+          tb.classList.remove('swr'); tb.classList.add('swg'); tb.classList.toggle('swl', sw.dir < 0);
+        }
         else return;
       }
       const now = performance.now();
@@ -71,8 +80,8 @@ export function useSwipe(tbRef: React.RefObject<HTMLTableElement | null>, opts: 
         const a = sw.dx <= -SWTH; if (a && !sw.armd) buzz(); sw.armd = a;
         setRow(sw.tr!, sw.dx); return;
       }
-      sw.dx = o.current.chk ? -rb(Math.max(0, -dx)) : rb(Math.max(0, dx));
-      const arm = o.current.chk ? sw.dx <= -SWTH : sw.dx >= SWTH;
+      sw.dx = sw.dir < 0 ? -rb(Math.max(0, -dx)) : rb(Math.max(0, dx));
+      const arm = Math.abs(sw.dx) >= SWTH;
       if (arm && !sw.armd) buzz(); sw.armd = arm;
       setTable(sw.dx);
     };
@@ -91,11 +100,15 @@ export function useSwipe(tbRef: React.RefObject<HTMLTableElement | null>, opts: 
         setTimeout(() => tr.classList.remove('rwg', 'rwr', 'arm'), 180);
         return;
       }
-      const chk = o.current.chk;
-      const fl = Math.abs(w.vx) > 0.5 && Math.abs(w.dx) >= 32 && (chk ? w.vx < 0 : w.vx > 0);
-      const go = fl || (chk ? w.dx <= -SWTH : w.dx >= SWTH);
+      const { chk, mg } = o.current;
+      const fl = Math.abs(w.vx) > 0.4 && Math.abs(w.dx) >= 18 && Math.sign(w.vx) === w.dir;
+      const go = fl || Math.abs(w.dx) >= SWTH;
       endTable(go);
-      if (go) o.current.setChk(!chk);
+      if (!go) return;
+      if (chk) o.current.setChk(false);
+      else if (mg) o.current.setMg(false);
+      else if (w.dir > 0) o.current.setChk(true);
+      else o.current.setMg(true);
     };
     const cancel = () => {
       if (sw?.on) {
