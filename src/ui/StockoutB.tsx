@@ -1,7 +1,8 @@
 // B（試し中）：売り切れの疑い。問いは1つ「売り逃していそうな商品はどれか」。
 //  ・範囲（店・日付）は上の帯で替える。ここに店や日のボタンは置かない。全店のときは、店ごとに調べて1つの一覧にまとめる
 //  ・上の帯が1日なら「何時台で止まったか」、5日以上なら「何日で早く止まったか」。同じ一覧の形で出す
-//  ・行ごとに、止まった時刻（または日数）と、売り逃しの数と金額。売り逃しの金額の多い順
+//  ・単品は、疑いのあるものだけを抜き出さない。カテゴリー（1つ下の階層）ごとに、その中の単品を売上の多い順に並べ、
+//    疑いのあるものに「何時台で止まる・売り逃し 約○点」を付ける（同じ棚の中で、止まったものと最後まで売れたものを見比べる）
 //  ・見方は2つ：「どこで」（カテゴリー・単品の一覧）と「いつ」（何時台に止まるものが多いか。日ごと・週ごとに並べる）
 //  ・まとめ方を選べる：カテゴリー（部門・ライン・クラス）ごとの合計か、単品ごとか。カテゴリーの行を押すと、その中へ入る（売り逃し分析）
 //  ・定義の文は「判定のしかた」に畳む。判定そのもの（lib/stockout.ts）は今までと同じ
@@ -21,16 +22,17 @@ import { CloseTable, type SoState } from './Stockout';
 import { chainOf } from './SalesTable';
 import { Bars } from './panel/GraphB';
 
-type Base = { st: number; i: number; ex: number; yen: number; ref?: number };
+/** 単品の行。q・a＝売上（数量・金額）。ex・yen＝売り逃しの数と金額（疑いが無ければ 0） */
+type Base = { st: number; i: number; q: number; a: number; ex: number; yen: number; ref?: number };
 /** 1日のとき：止まった時台（L）・店全体の最終販売（C）・時台ごとの販売数 */
-type DayRow = Base & { kind: 'day'; L: number; C: number; hq: number[]; q: number };
+type DayRow = Base & { kind: 'day'; L: number; C: number; hq: number[] };
 /** 期間のとき：早く止まった日・売れた日 */
 type SumRow = Base & { kind: 'sum'; days: number[]; sold: Set<number> };
 type Row = DayRow | SumRow;
 /** 日×商品（×店）の疑い：止まった時台（L）。「いつ」の分布の元 */
 type Hit = { st: number; d: number; i: number; L: number; ex: number; yen: number };
 
-const MAX = 40;
+const MAX = 120;
 
 export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   init: SoState; onChange: (s: SoState) => void; onClose: () => void; onOpenCell: (sc: Scope) => void;
@@ -69,9 +71,15 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
         const pm = new Map<number, number[]>();
         for (const r of prof) { const k = Number(r.k), x = hi.get(Number(r.x)); if (x == null) continue; let a = pm.get(k); if (!a) pm.set(k, (a = Array(NH).fill(0))); a[x] += Number(r.q); }
         const refN = new Map(nd.map((r) => [Number(r.k), Number(r.n)]));
-        for (const r of soCalc(dm, pm, C, ds.hours, Infinity, refN)) {
-          rows.push({ kind: 'day', st, i: r.i, ex: r.ex, yen: r.yen, ref: r.ref, L: r.L, C, hq: r.hq, q: r.q });
-          hits.push({ st, d: day, i: r.i, L: r.L, ex: r.ex, yen: r.yen });
+        const flag = new Map(soCalc(dm, pm, C, ds.hours, Infinity, refN).map((r) => [r.i, r]));
+        for (const r of flag.values()) hits.push({ st, d: day, i: r.i, L: r.L, ex: r.ex, yen: r.yen });
+        // その日に売れた単品すべて（疑いの無いものも並べる）
+        for (const [i, hs] of dm) {
+          let qq = 0, aa = 0, L = -1;
+          hs.forEach(([x, y], k) => { aa += y; if (x > 0) { qq += x; L = k; } });
+          if (qq <= 0 || L < 0) continue;
+          const f = flag.get(i);
+          rows.push({ kind: 'day', st, i, q: qq, a: aa, ex: f?.ex ?? 0, yen: f?.yen ?? 0, ref: f?.ref, L, C, hq: hs.map(([x]) => x) });
         }
       } else {
         const [c, r] = rs.slice(n * 2, n * 2 + 2);
@@ -79,31 +87,36 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
         c.forEach((z) => { const k = hi.get(Number(z.c)); if (k != null) cl.set(Number(z.d), k); });
         const days = new Map<number, Map<number, [number, number][]>>();
         const sold = new Map<number, Set<number>>();
+        const qt = new Map<number, number>(), at = new Map<number, number>();
         for (const z of r) {
           const d = Number(z.d), k = Number(z.k), x = hi.get(Number(z.x)); if (x == null) continue;
           let m = days.get(d); if (!m) days.set(d, (m = new Map()));
           let a = m.get(k); if (!a) m.set(k, (a = Array.from({ length: NH }, () => [0, 0] as [number, number])));
           a[x][0] += Number(z.q); a[x][1] += Number(z.a);
           if (Number(z.q) > 0) { let sd = sold.get(k); if (!sd) sold.set(k, (sd = new Set())); sd.add(d); }
+          qt.set(k, (qt.get(k) || 0) + Number(z.q)); at.set(k, (at.get(k) || 0) + Number(z.a));
         }
         const dd = soDaily(days, cl, ds.hours);
         const by = new Map<number, SumRow>();
         for (const x of dd.rows) {
           hits.push({ st, d: x.d, i: x.i, L: x.L, ex: x.ex, yen: x.yen });
           let g = by.get(x.i);
-          if (!g) by.set(x.i, (g = { kind: 'sum', st, i: x.i, ex: 0, yen: 0, ref: (dd.sold.get(x.i) || 1) - 1, days: [], sold: sold.get(x.i) ?? new Set() }));
+          if (!g) by.set(x.i, (g = { kind: 'sum', st, i: x.i, q: qt.get(x.i) || 0, a: at.get(x.i) || 0, ex: 0, yen: 0, ref: (dd.sold.get(x.i) || 1) - 1, days: [], sold: sold.get(x.i) ?? new Set() }));
           g.days.push(x.d); g.ex += x.ex; g.yen += x.yen;
         }
-        for (const g of by.values()) { g.days.sort((a, b) => a - b); rows.push(g); }
+        for (const g of by.values()) g.days.sort((a, b) => a - b);
+        // 期間に売れた単品すべて（疑いの無いものも並べる）
+        for (const [i, sd] of sold) rows.push(by.get(i) ?? { kind: 'sum', st, i, q: qt.get(i) || 0, a: at.get(i) || 0, ex: 0, yen: 0, days: [], sold: sd });
       }
     });
-    rows.sort((a, b) => b.yen - a.yen);
     return { rows, close, hits };
   });
 
   const scn = scope ? nodeName(ds, scope) : '全部門';
   const stTxt = v.store < 0 ? '全店' : ds.stores[v.store] + '店';
-  const all = q.data?.rows ?? [], rows = all.slice(0, MAX);
+  // items＝売れた単品すべて、all＝そのうち売り逃しの疑いのあるもの（金額の多い順）
+  const items = q.data?.rows;
+  const all = useMemo(() => (items ?? []).filter((r) => r.ex > 0).sort((a, b) => b.yen - a.yen), [items]);
   const sumEx = all.reduce((a, r) => a + r.ex, 0), sumYen = all.reduce((a, r) => a + r.yen, 0);
   const nItems = new Set(all.map((r) => r.i)).size; // 全店のときは同じ商品が店ごとに行になるので、品数は商品で数える
   const C1 = day != null && sts.length === 1 ? q.data?.close.get(sts[0]) : undefined;
@@ -147,6 +160,26 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   const [barPk, setBarPk] = useState<number | null>(null);
   const [cellPk, setCellPk] = useState<{ r: number; c: number } | null>(null);
   const hl2 = (k: number) => hn(ds.hours[k]);
+  // 単品の並び：1つ下の階層（カテゴリー）ごとに分け、カテゴリーも単品も売上の多い順。疑いだけに絞ることもできる
+  const only = s.only === true;
+  const nAll = useMemo(() => new Set((items ?? []).map((r) => r.i)).size, [items]);
+  const lineup = useMemo(() => {
+    const base = (only ? all : items ?? []).slice().sort((a, b) => b.a - a.a);
+    type G = { id: number | null; name: string; rows: Row[]; n: number; a: number; yen: number };
+    const m = new Map<number | null, G>();
+    for (const r of base) {
+      let id: number | null = null;
+      if (minLv < 3) { let x = r.i; for (let l = 3; l > minLv; l--) x = ds.levels[l][x][1]; id = x; }
+      let g = m.get(id);
+      if (!g) m.set(id, (g = { id, name: id != null ? ds.levels[minLv][id][0] : '', rows: [], n: 0, a: 0, yen: 0 }));
+      g.rows.push(r); g.n++; g.a += r.a; g.yen += r.yen;
+    }
+    const groups = [...m.values()].sort((a, b) => b.a - a.a);
+    // 出すのは MAX 件まで（カテゴリーの順に詰める）
+    let left = MAX;
+    const shown = groups.map((g) => { const rows = g.rows.slice(0, Math.max(0, left)); left -= rows.length; return { ...g, rows }; }).filter((g) => g.rows.length);
+    return { groups: shown, rest: base.length - shown.reduce((a2, g) => a2 + g.rows.length, 0) };
+  }, [items, all, only, minLv, ds]);
   const crumb = [{ n: '全部門', path: [] as number[] }, ...v.path.map((id, l) => ({ n: ds.levels[l][id][0], path: v.path.slice(0, l + 1) }))];
   const graph = (r: Row) => onOpenCell({ node: [3, r.i], store: r.st, dates: pd, hours: ds.hours.slice() });
 
@@ -177,10 +210,11 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
       {ok && q.data && (
         <>
           {C1 === null ? <p className="son">この日は、この店の販売記録がありません（データが無いので判断できません）</p> : (
-            <p className="gbk"><b>{nItems}品</b>{all.length > 0 && <>・あわせて約{Math.round(sumEx).toLocaleString()}点（約{money(sumYen, v.unit)}）</>}{C1 != null && <>・店は{hn(ds.hours[C1])}まで販売</>}</p>
+            <p className="gbk">売り逃しの疑い <b>{nItems}品</b>{all.length > 0 && <>・あわせて約{Math.round(sumEx).toLocaleString()}点（約{money(sumYen, v.unit)}）</>}{C1 != null && <>・店は{hn(ds.hours[C1])}まで販売</>}</p>
           )}
-          {C1 !== null && !all.length && <p className="son">早く売れなくなった売れ筋は、見つかりませんでした</p>}
-          {all.length > 0 && (
+          {C1 !== null && !(items?.length) && <p className="son">この範囲で売れた商品がありません</p>}
+          {vw === 'when' && !when && <p className="son">早く売れなくなった売れ筋は、見つかりませんでした</p>}
+          {(items?.length ?? 0) > 0 && (
             <div className="gbq sobv" role="group" aria-label="見方">
               <button aria-pressed={vw === 'list'} onClick={() => upd({ vw: 'list' })}>どこで</button>
               <button aria-pressed={vw === 'when'} onClick={() => upd({ vw: 'when' })}>いつ（何時台に止まるか）</button>
@@ -229,7 +263,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
               </>
             );
           })()}
-          {vw === 'list' && all.length > 0 && minLv < 3 && (
+          {vw === 'list' && (items?.length ?? 0) > 0 && minLv < 3 && (
             <div className="gbt sobl" role="tablist" aria-label="まとめ方">
               {LV.map((n, l) => (l < minLv ? null : <button key={l} role="tab" aria-selected={lv === l} onClick={() => upd({ lv: l, st: null, it: null })}>{l === 3 ? '単品' : n}</button>))}
             </div>
@@ -252,32 +286,52 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
               })}
             </ul>
           )}
-          {vw === 'list' && lv >= 3 && <>
-          <ul className="sob">
-            {rows.map((r) => {
-              const key = `${r.st}:${r.i}`, on = openKey === key;
-              const name = ds.levels[3][r.i][0], stn = sts.length > 1 ? `・${ds.stores[r.st]}店` : '';
-              return (
-                <li key={key} className={on ? 'on' : ''}>
-                  <button className="sobr" aria-expanded={on} onClick={() => upd(on ? { st: null, it: null } : { st: r.st, it: r.i })}>
-                    <span className="sobh">
-                      <span className="nm"><b>{name}</b>
-                        {r.kind === 'day'
-                          ? <span><em>{hn(ds.hours[r.L])}で止まる</em>{sts.length > 1 && <>・店は{hn(ds.hours[r.C])}まで</>}{stn}</span>
-                          : <span><em>売れた{r.sold.size}日のうち{r.days.length}日で早く止まる</em>{stn}</span>}
-                      </span>
-                      <span className="lo"><b>約{Math.round(r.ex).toLocaleString()}点</b><small>約{money(r.yen, v.unit)}</small></span>
-                    </span>
-                    {r.kind === 'day' ? <HourStrip hours={ds.hours} hq={r.hq} L={r.L} C={r.C} /> : <DayStrip ds={ds} dates={pd} bad={r.days} sold={r.sold} />}
-                  </button>
-                  {on && <Detail r={r} pd={pd} day={day} onGraph={() => graph(r)}
-                    onDay={(d) => changeView(`${ds.dates[d].label}にしました`, () => set({ period: `d:${d}` }))} />}
-                </li>
-              );
-            })}
-          </ul>
-          {all.length > rows.length && <p className="gbn">ほか{all.length - rows.length}件（売り逃しの金額の多い順に{rows.length}件を出しています）</p>}
-          </>}
+          {vw === 'list' && lv >= 3 && (
+            <>
+              <div className="gbq sobo" role="group" aria-label="並べる単品">
+                <button aria-pressed={!only} onClick={() => upd({ only: false, st: null, it: null })}>売れた単品すべて {nAll}</button>
+                <button aria-pressed={only} onClick={() => upd({ only: true, st: null, it: null })}>疑いだけ {nItems}</button>
+              </div>
+              {lineup.groups.map((g) => (
+                <section key={g.id ?? 'all'} className="sobsec">
+                  {g.id != null && (
+                    <h4 className="sobgh">
+                      <button onClick={() => { upd({ lv: undefined, st: null, it: null }); changeView(`${g.name}の中へ`, () => set({ path: chainOf(ds, minLv, g.id!), flat: null })); }}>{g.name} ›</button>
+                      <small>{g.n}品{g.yen > 0 ? `・売り逃し 約${money(g.yen, v.unit)}` : ''}</small>
+                    </h4>
+                  )}
+                  <p className="sobx soba" aria-hidden="true">{day != null
+                    ? <><span>{ds.hours[0]}時</span><span>帯＝時台ごとの販売（濃いほど多い）</span><span>{ds.hours[NH - 1] >= 24 ? `翌${ds.hours[NH - 1] - 24}` : ds.hours[NH - 1]}時</span></>
+                    : <><span>{ds.dates[pd[0]].label.replace(/\(.*$/, '')}</span><span>帯＝日ごと（赤＝早く止まった日）</span><span>{ds.dates[pd[pd.length - 1]].label.replace(/\(.*$/, '')}</span></>}</p>
+                  <ul className="sob cmpct">
+                    {g.rows.map((r) => {
+                      const key = `${r.st}:${r.i}`, on = openKey === key, bad = r.ex > 0;
+                      const name = ds.levels[3][r.i][0], stn = sts.length > 1 ? `・${ds.stores[r.st]}店` : '';
+                      const lost = bad ? <>・売り逃し 約{Math.round(r.ex).toLocaleString()}点（約{money(r.yen, v.unit)}）</> : null;
+                      return (
+                        <li key={key} className={(on ? 'on' : '') + (bad ? ' bad' : '')}>
+                          <button className="sobr" aria-expanded={on} onClick={() => upd(on ? { st: null, it: null } : { st: r.st, it: r.i })}>
+                            <span className="sobh">
+                              <span className="nm"><b>{name}</b>
+                                {r.kind === 'day'
+                                  ? <span>{bad ? <em>{hn(ds.hours[r.L])}で止まる</em> : <>{hn(ds.hours[r.L])}まで販売</>}{lost}{bad && sts.length > 1 && <>・店は{hn(ds.hours[r.C])}まで</>}{stn}</span>
+                                  : <span>{bad ? <em>売れた{r.sold.size}日のうち{r.days.length}日で早く止まる</em> : <>売れた{r.sold.size}日</>}{lost}{stn}</span>}
+                              </span>
+                              <span className="lo"><b>{Math.round(r.q).toLocaleString()}点</b><small>{money(r.a, v.unit)}</small></span>
+                            </span>
+                            {r.kind === 'day' ? <HourStrip hours={ds.hours} hq={r.hq} L={r.L} C={r.C} bad={bad} axis={false} /> : <DayStrip ds={ds} dates={pd} bad={r.days} sold={r.sold} axis={false} />}
+                          </button>
+                          {on && <Detail r={r} pd={pd} day={day} onGraph={() => graph(r)}
+                            onDay={(d) => changeView(`${ds.dates[d].label}にしました`, () => set({ period: `d:${d}` }))} />}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+              {lineup.rest > 0 && <p className="gbn">ほか{lineup.rest}件は出していません（売上の多い順に{MAX}件まで。カテゴリーの名前を押して中へ入ると、その中の単品が並びます）</p>}
+            </>
+          )}
         </>
       )}
       <details className="sobd">
@@ -291,27 +345,27 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
 }
 
 /** 1日の帯：売れた時台（濃いほど多い）・止まってから店全体の最終販売までの時台（赤）・それより後（うすい） */
-function HourStrip({ hours, hq, L, C }: { hours: number[]; hq: number[]; L: number; C: number }) {
+function HourStrip({ hours, hq, L, C, bad, axis = true }: { hours: number[]; hq: number[]; L: number; C: number; /** 売り逃しの疑いがある（止まってからの時台を赤く） */ bad: boolean; /** 帯の下に両端の時刻を出す */ axis?: boolean }) {
   const mx = Math.max(1, ...hq);
   const lb = (h: number) => (h >= 24 ? `翌${h - 24}時` : `${h}時`);
   return (
     <>
       <span className="sobs" aria-hidden="true">{hours.map((h, k) => (
-        k > C ? <i key={h} className="z" /> : k > L ? <i key={h} className="x" /> : hq[k] > 0 ? <i key={h} className="s" style={{ opacity: (0.3 + 0.7 * (hq[k] / mx)).toFixed(2) }} /> : <i key={h} />
+        k > C ? <i key={h} className="z" /> : k > L ? <i key={h} className={bad ? 'x' : ''} /> : hq[k] > 0 ? <i key={h} className="s" style={{ opacity: (0.3 + 0.7 * (hq[k] / mx)).toFixed(2) }} /> : <i key={h} />
       ))}</span>
-      <span className="sobx" aria-hidden="true"><span>{lb(hours[0])}</span><span>{lb(hours[hours.length - 1])}</span></span>
+      {axis && <span className="sobx" aria-hidden="true"><span>{lb(hours[0])}</span><span>{lb(hours[hours.length - 1])}</span></span>}
     </>
   );
 }
 
 /** 日ごとの帯：早く止まった日（赤）・ふつうに売れた日（青）・売れていない日（うすい） */
-function DayStrip({ ds, dates, bad, sold }: { ds: { dates: { label: string }[] }; dates: number[]; bad: number[]; sold: Set<number> }) {
+function DayStrip({ ds, dates, bad, sold, axis = true }: { ds: { dates: { label: string }[] }; dates: number[]; bad: number[]; sold: Set<number>; axis?: boolean }) {
   const b = new Set(bad);
   const lb = (d: number) => ds.dates[d].label.replace(/\(.*$/, '');
   return (
     <>
       <span className={'sobs' + (dates.length > 31 ? ' dense' : '')} aria-hidden="true">{dates.map((d) => <i key={d} className={b.has(d) ? 'bad' : sold.has(d) ? 's' : ''} />)}</span>
-      <span className="sobx" aria-hidden="true"><span>{lb(dates[0])}</span><span>{lb(dates[dates.length - 1])}</span></span>
+      {axis && <span className="sobx" aria-hidden="true"><span>{lb(dates[0])}</span><span>{lb(dates[dates.length - 1])}</span></span>}
     </>
   );
 }
