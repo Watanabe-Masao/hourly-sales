@@ -844,3 +844,19 @@ button { font: inherit; color: inherit; }
 .sgr .c:disabled { cursor: default; }
 .sgr .c i { display: block; width: 100%; height: 100%; border-radius: 2px; background: var(--gb1); }
 .sgr .c.on { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
+
+/* B：売り切れの単品の並び（カテゴリーごと。疑いのあるものに印） */
+.sobo { margin: 8px 0 0; }
+.sobsec { margin-top: 10px; }
+.sobgh { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; }
+.sobgh button { padding: 0; min-height: 32px; border: 0; background: none; color: var(--link); font-size: 14px; font-weight: 700; cursor: pointer; }
+.sobgh small { font-size: 11px; font-weight: 400; color: var(--mut); }
+.sobsec .sob { margin-top: 0; }
+.sob > li.bad { border-left: 3px solid var(--dn); }
+.sob.cmpct { gap: 4px; }
+.sob.cmpct .sobr { padding: 7px 10px 8px; }
+.sob.cmpct .sobs { margin-top: 5px; }
+.sob.cmpct .sobs i { height: 10px; }
+.sob.cmpct .sobh .nm > span { margin-top: 0; font-size: 11px; }
+.sob.cmpct .sobh .lo b { font-size: 13px; }
+.sobx.soba { margin: 0 0 4px; padding: 0 11px; }
