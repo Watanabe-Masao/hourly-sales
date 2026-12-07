@@ -51,6 +51,12 @@ export function moveOf(w: number[]): Move | null {
   return { cur, prev, diff, rate: prev > 0 ? cur / prev - 1 : null, streak };
 }
 
+/**
+ * 構成比（その週の全体に占める割合）の並び。全体が 0 の週は 0。
+ * 全体が増えた・減った分は割合に出ないので、年末のように全体が膨らむ週でも「中で何が伸びたか」を比べられる
+ */
+export const shareOf = (kid: number[], tot: number[]): number[] => kid.map((x, i) => (tot[i] > 0 ? Math.max(0, x) / tot[i] : 0));
+
 /** 項目と、その1つ下の階層ごとの、日ごとの合計（週に入る日すべて。時間帯・店・条件は今の範囲のまま） */
 export function trendSql(ds: Dataset, sc: Scope, weeks: Week[], c: Cond): string {
   const w = ['d IN ' + inList(weeks.flatMap((x) => x.dates)), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(sc.node), ...condWhere(ds, c, sc.node)];
