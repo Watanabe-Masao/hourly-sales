@@ -17,6 +17,7 @@ const CellPanel = lazy(() => import('./panel/CellPanel').then((m) => ({ default:
 const Trend = lazy(() => import('./panel/Trend').then((m) => ({ default: m.Trend })));
 import { Toast, toast, changeView } from './toast';
 import { Stockout, type SoState } from './Stockout';
+import { StockoutB } from './StockoutB';
 import { NextSteps } from './NextSteps';
 import { Matrix } from './Matrix';
 import { Peek, type PeekActions } from './Peek';
@@ -380,7 +381,12 @@ function Main({ onImport }: { onImport: () => void }) {
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
         </LoadGuard>
       )}
-      {top?.k === 'so' && (
+      {top?.k === 'so' && isB && (
+        <StockoutB key={ovs.length} init={top.st} onClose={pop}
+          onChange={(st) => saveTop({ k: 'so', st })}
+          onOpenCell={(sc) => push({ k: 'cell', sc })} />
+      )}
+      {top?.k === 'so' && !isB && (
         <Stockout key={ovs.length} init={top.st} onClose={pop}
           onChange={(st) => saveTop({ k: 'so', st })}
           onOpenCell={(sc) => push({ k: 'cell', sc })} />
