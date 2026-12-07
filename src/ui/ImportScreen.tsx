@@ -17,7 +17,7 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
-  // B：端末の「戻る」で閉じる（読み込み中は閉じない。最初の画面では閉じる先がない）
+  // 端末の「戻る」で閉じる（読み込み中は閉じない。最初の画面では閉じる先がない）
   useBack(!!onClose && !busy, () => onClose?.(), BACK.importer);
 
   async function go(files: File[]) {
