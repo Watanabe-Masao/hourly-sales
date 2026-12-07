@@ -2,6 +2,10 @@
 //  ・単位は週（暦の7日）。選んだ期間の最後の日から7日ずつさかのぼる。7日ずつなので、曜日の並びはいつも同じ
 //  ・データの最初の日より前にかかる週は入れない（日数の足りない週を、ほかの週と比べない）
 //  ・比べるのは前の週（前年のデータは無いため。入ったら、前年の同じ週と比べる形を足せる）
+//  ・前の週と比べるときは、両方の週に記録のある（店×曜日）だけを足して比べる。ある店のある日の記録が欠けているだけで、
+//    増えた・減った（構成比が動いた）ように見えるのを防ぐ。欠けのある週は、記録のある数を出し、「続けて伸びている」もそこで止める
+//  ・構成比は、全体が 0 以下の週・中にマイナス（返品などで差し引きマイナス）の項目がある週は「出せない」とする
+//    （マイナスを 0 に置きかえて割ると、100% を超える割合が出てしまうため。売上の金額はそのまま出す）
 import type { Dataset } from '../data/importer';
 import type { Cond } from './cond';
 import { condWhere, kidLevel, nodeWhere, type Scope } from './scope';
@@ -36,46 +40,104 @@ export function weekLabel(w: Week, short = false): string {
 export type Move = {
   cur: number; prev: number;
   /** 前の週との差（金額や数量そのまま） */ diff: number;
-  /** 前の週との比（前の週が 0 なら null） */ rate: number | null;
+  /** 前の週との比（前の週が 0 以下なら null） */ rate: number | null;
   /** 同じ向きが何週続いているか（直近の動きから数える。伸び＝正、下がり＝負、動きなし＝0） */ streak: number;
 };
 
-/** 週ごとの値（古い順）から、直近の週の動きを出す。2週に満たなければ null */
-export function moveOf(w: number[]): Move | null {
+/**
+ * 週ごとの値（古い順）から、直近の週の動きを出す。2週に満たなければ null。
+ *  ok：その週を、ほかの週と比べてよいか（記録の欠けた週・構成比を出せない週は false）。続いた週の数は、false の週で止める
+ *  pair：直近の週と前の週を、そろう分だけで足した値 [前の週, 直近の週]。渡せば、差と比はこれで出す
+ */
+export function moveOf(w: number[], ok?: boolean[], pair?: [number, number]): Move | null {
   const n = w.length;
   if (n < 2) return null;
-  const cur = w[n - 1], prev = w[n - 2], diff = cur - prev;
-  const sign = Math.sign(diff);
-  let streak = 0;
-  if (sign) for (let i = n - 1; i > 0 && Math.sign(w[i] - w[i - 1]) === sign; i--) streak += sign;
+  const [prev, cur] = pair ?? [w[n - 2], w[n - 1]], diff = cur - prev;
+  const sign = Math.sign(diff), good = (i: number) => !ok || ok[i];
+  let streak = sign;
+  if (sign && good(n - 1) && good(n - 2)) for (let i = n - 2; i > 0 && good(i - 1) && Math.sign(w[i] - w[i - 1]) === sign; i--) streak += sign;
   return { cur, prev, diff, rate: prev > 0 ? cur / prev - 1 : null, streak };
 }
 
 /**
- * 構成比（その週の全体に占める割合）の並び。全体が 0 の週は 0。
+ * 構成比（その週の全体に占める割合）の並び。割合として読めない週は null：
+ * 全体が 0 以下の週と、bad の週（中にマイナスの項目がある週）。マイナスを 0 に置きかえて割ることはしない。
  * 全体が増えた・減った分は割合に出ないので、年末のように全体が膨らむ週でも「中で何が伸びたか」を比べられる
  */
-export const shareOf = (kid: number[], tot: number[]): number[] => kid.map((x, i) => (tot[i] > 0 ? Math.max(0, x) / tot[i] : 0));
+export const shareOf = (kid: number[], tot: number[], bad?: boolean[]): (number | null)[] =>
+  kid.map((x, i) => (tot[i] > 0 && !bad?.[i] && x >= 0 ? x / tot[i] : null));
 
-/** 項目と、その1つ下の階層ごとの、日ごとの合計（週に入る日すべて。時間帯・店・条件は今の範囲のまま） */
+/** 項目と、その1つ下の階層ごとの、店・日ごとの合計（週に入る日すべて。時間帯・店・条件は今の範囲のまま） */
 export function trendSql(ds: Dataset, sc: Scope, weeks: Week[], c: Cond): string {
   const w = ['d IN ' + inList(weeks.flatMap((x) => x.dates)), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(sc.node), ...condWhere(ds, c, sc.node)];
-  return `SELECT ${LCOL[kidLevel(sc.node)]} AS k, d AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
+  return `SELECT ${LCOL[kidLevel(sc.node)]} AS k, d AS x, store AS s, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 
-/** 問い合わせの結果を、週ごとに足す。tot＝全体、kids＝1つ下の階層ごと（mi：0＝数量、1＝金額） */
-export function shapeTrend(rows: Record<string, unknown>[], weeks: Week[], mi: number): { tot: number[]; kids: Map<number, number[]> } {
-  const wk = new Map<number, number>();
-  weeks.forEach((w, i) => w.dates.forEach((d) => wk.set(d, i)));
+/** 記録のある（店・日）。項目や時間帯では絞らない（その店のその日の記録が、取り込んだデータにあるか） */
+export function haveSql(sc: Scope, weeks: Week[]): string {
+  return `SELECT DISTINCT d AS x, store AS s FROM facts WHERE ${['d IN ' + inList(weeks.flatMap((x) => x.dates)), ...storeW(sc.store)].join(' AND ')}`;
+}
+
+/** 前の週と、そろう分だけで比べたもの */
+export type Pair = {
+  /** 両方の週に記録のある（店×曜日）の数 */ n: number;
+  /** 全体 [前の週, その週] */ tot: [number, number];
+  /** 項目ごと [前の週, その週] */ kid: (id: number) => [number, number];
+  /** そろう分の中に、マイナスの項目がある（＝構成比を出せない） */ neg: boolean;
+};
+
+export type Trend = {
+  /** 週ごとの合計（記録のある分すべて）。全体と、1つ下の階層ごと */ tot: number[]; kids: Map<number, number[]>;
+  /** 週ごとの、記録のある（店×曜日）の数。full＝どの週にも欠けが無いときの数 */ have: number[]; full: number;
+  /** 欠けの無い週か */ ok: boolean[];
+  /** 中にマイナスの項目がある週（＝構成比を出せない週） */ neg: boolean[];
+  /** i 番目の週と、その前の週を、そろう分だけで比べる。i が 0 なら null */ pair: (i: number) => Pair | null;
+};
+
+/**
+ * 問い合わせの結果を、週ごとに足す（mi：0＝数量、1＝金額）。
+ * rows＝trendSql の結果、have＝haveSql の結果、dates＝取り込んだ日の並び（曜日をそろえるのに使う）
+ */
+export function shapeTrend(rows: Record<string, unknown>[], have: Record<string, unknown>[], weeks: Week[], dates: { ymd: string }[], mi: number): Trend {
+  const W = weeks.length;
+  // 日 → [何番目の週, 週の中の何日目（0〜6。7日ずつなので、同じ番号は同じ曜日）]
+  const at = new Map<number, [number, number]>();
+  weeks.forEach((w, i) => w.dates.forEach((d) => at.set(d, [i, dayNo(dates[d].ymd) - w.from])));
+  const sid = new Map<number, number>();
+  for (const r of have) { const s = Number(r.s); if (at.has(Number(r.x)) && !sid.has(s)) sid.set(s, sid.size); }
+  const C = Math.max(1, sid.size) * 7; // マス＝店×曜日
+  const cell = (r: Record<string, unknown>): [number, number] | null => {
+    const a = at.get(Number(r.x)), s = sid.get(Number(r.s));
+    return a && s != null ? [a[0], s * 7 + a[1]] : null;
+  };
+  const has = new Uint8Array(W * C);
+  for (const r of have) { const c = cell(r); if (c) has[c[0] * C + c[1]] = 1; }
+  const any = new Uint8Array(C);
+  for (let i = 0; i < W; i++) for (let c = 0; c < C; c++) if (has[i * C + c]) any[c] = 1;
+  const full = any.reduce((a, x) => a + x, 0);
+  const haveN = weeks.map((_, i) => { let n = 0; for (let c = 0; c < C; c++) n += has[i * C + c]; return n; });
+
   const tot = weeks.map(() => 0), kids = new Map<number, number[]>();
+  const cells = new Map<number, Float64Array>();
   for (const r of rows) {
-    const i = wk.get(Number(r.x));
-    if (i == null) continue;
+    const c = cell(r);
+    if (!c) continue;
     const v = Number(mi ? r.a : r.q) || 0, k = Number(r.k);
-    tot[i] += v;
-    let a = kids.get(k);
-    if (!a) kids.set(k, (a = weeks.map(() => 0)));
-    a[i] += v;
+    tot[c[0]] += v;
+    let a = kids.get(k), g = cells.get(k);
+    if (!a || !g) { kids.set(k, (a = weeks.map(() => 0))); cells.set(k, (g = new Float64Array(W * C))); }
+    a[c[0]] += v; g[c[0] * C + c[1]] += v;
   }
-  return { tot, kids };
+  const neg = weeks.map((_, i) => { for (const a of kids.values()) if (a[i] < 0) return true; return false; });
+  const pair = (i: number): Pair | null => {
+    if (i < 1 || i >= W) return null;
+    const both: number[] = [];
+    for (let c = 0; c < C; c++) if (has[(i - 1) * C + c] && has[i * C + c]) both.push(c);
+    const sum = (g: Float64Array): [number, number] => { let p = 0, q = 0; for (const c of both) { p += g[(i - 1) * C + c]; q += g[i * C + c]; } return [p, q]; };
+    const t: [number, number] = [0, 0];
+    let ng = false;
+    for (const g of cells.values()) { const [p, q] = sum(g); t[0] += p; t[1] += q; if (p < 0 || q < 0) ng = true; }
+    return { n: both.length, tot: t, kid: (id) => { const g = cells.get(id); return g ? sum(g) : [0, 0]; }, neg: ng };
+  };
+  return { tot, kids, have: haveN, full, ok: haveN.map((n) => n === full), neg, pair };
 }

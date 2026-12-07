@@ -192,7 +192,7 @@ export function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | n
   );
 }
 
-/** 期間まとめ：期間の中で疑いのあった日数（多い順）。たびたび早く止まる商品＝発注量そのものを見直す候補 */
+/** 期間まとめ：期間の中で疑いのあった日数（多い順）。日数の多い商品＝確かめる候補（理由までは、日数だけでは分からない） */
 function SoSumView({ pd, st, scope, onPick }: { pd: number[]; st: number; scope: Node | null; onPick: (it: number, d: number) => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
@@ -215,7 +215,7 @@ function SoSumView({ pd, st, scope, onPick }: { pd: number[]; st: number; scope:
   const top = (q.data ?? []).slice(0, 30), mx = Math.max(1, ...top.map((x) => x.days.length));
   return (
     <>
-      <p className="sohelp">{ds.stores[st]}店で、期間（{pd.length}日）のうち、店全体の最終販売より2時間以上早く売れなくなった日の数{q.data ? `（疑いのあった${q.data.length}商品${q.data.length > top.length ? `のうち、多い順に${top.length}件` : ''}）` : ''}。「参照」は推定に使えた、ほかの日の数。<b>日数が多い商品は、発注量そのものを見直す候補</b>。行をタップで、いちばん新しいその日の詳しい形へ。</p>
+      <p className="sohelp">{ds.stores[st]}店で、期間（{pd.length}日）のうち、店全体の最終販売より2時間以上早く売れなくなった日の数{q.data ? `（疑いのあった${q.data.length}商品${q.data.length > top.length ? `のうち、多い順に${top.length}件` : ''}）` : ''}。「参照」は推定に使えた、ほかの日の数。<b>日数が多い商品は、確かめる候補</b>（発注量が少ないのか、その日だけよく売れたのかは、日数だけでは分かりません）。行をタップで、いちばん新しいその日の詳しい形へ。</p>
       <SqlNote q={q} what="期間のまとめの集計" />
       {q.data && !top.length && <p className="son">期間の中で、店全体の最終販売より早く売れなくなった売れ筋はありませんでした</p>}
       {top.length > 0 && (
