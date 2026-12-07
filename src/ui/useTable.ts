@@ -35,5 +35,5 @@ export function useCompare(): SqlState<Base> & { off: boolean } {
     const m = (t: typeof tb) => new Map(t.rows.filter((x) => !x.ex).map((x) => [x.id, x.t]));
     return { rows: m(tb), tot: tb.tot, cur: m(tc), ctot: tc.tot, n: cp!.n, want: cp!.want, full: cp!.cur.length === cp!.have, from: cp!.from, to: cp!.to } as Base;
   }, [ds, v, cp]);
-  return { ...q, data: sqls ? q.data : null, off: v.cmp === 'off' || v.cmp === 'dow' };
+  return { ...q, data: sqls ? q.data : null, off: v.cmp === 'off' };
 }

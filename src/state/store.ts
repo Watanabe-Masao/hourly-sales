@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { Dataset } from '../data/importer';
 import { remapView, sanitizeView } from '../lib/remap';
 
-export type Axis = 'date' | 'hour' | 'store';
+export type Axis = 'date' | 'hour' | 'store' | 'trend'; // trend＝推移（同じ長さ・同じ曜日の並びの期間を、週の単位でさかのぼる）
 export type Metric = 'a' | 'q' | 'p' | 'd' | 'l'; // 金額・数量・単価・値引・最終販売（時台）
 export type View = {
   path: number[]; // 部門→ライン→クラス の番号
@@ -26,7 +26,7 @@ export type View = {
   hideEx: boolean; // 外した行を表から隠す
   cv: 'band' | 'abc' | 'disc'; // 商品のとき、構成比の場所に出すもの
   abc: 'A' | 'B' | 'C' | null; // ABC で表を絞る
-  cmp: 'off' | 'day' | 'prev' | 'wk' | 'dow'; // 比較（⑦）。prev は以前の版で保存した値のため残す
+  cmp: 'off' | 'day' | 'prev' | 'wk'; // 比較（⑦）。prev は以前の版で保存した値のため残す
 };
 
 export const initialView: View = {
