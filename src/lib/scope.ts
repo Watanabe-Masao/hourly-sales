@@ -59,7 +59,6 @@ export function exWhere(ds: Dataset, ex: string[], keep?: Node): string[] {
 /** 集計の条件（絞り込み＋除外）。どの集計にもこれで付ける */
 export const condWhere = (ds: Dataset, c: Cond, keep?: Node): string[] => [...selWhere(c.sel), ...exWhere(ds, c.ex, keep)];
 
-
 /** 内訳の階層（商品なら商品そのもの） */
 export const kidLevel = (n: Node) => Math.min(n[0] + 1, 3);
 
@@ -153,9 +152,6 @@ export function matrixSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
   const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT d, h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
-
-/** 店が開いていた日（その店の販売があった日） */
-export const openDaysSql = (st: number, dates: number[]) => `SELECT DISTINCT d FROM facts WHERE store = ${st | 0} AND d IN ${inList(dates)}`;
 
 /** 項目の中の商品ランキング（上位 limit 件と全件数） */
 export function itemRankSql(ds: Dataset, n: Node, sc: Scope, c: Cond, limit = 6) {

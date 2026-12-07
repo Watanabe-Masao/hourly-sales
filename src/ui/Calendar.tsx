@@ -1,4 +1,4 @@
-// 期間と時間帯を選ぶ：カレンダー（日ごとの売上の棒・休みの日）と、時間帯のスライダー（時間ごとの売上の棒）。
+// 期間と時間帯を選ぶ：カレンダー（日ごとの売上の棒・店の明細が無い日）と、時間帯のスライダー（時間ごとの売上の棒）。
 // 下で「決定」を押すまで表は変えない。決定したら「元に戻す」つきで知らせる。
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTarget } from './target';
@@ -6,7 +6,8 @@ import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { effectiveEx } from '../lib/agg';
 import { presets, periodDates, hourLabel } from '../lib/period';
-import { exWhere, nodeWhere, openDaysSql, type Node } from '../lib/scope';
+import { exWhere, nodeWhere, type Node } from '../lib/scope';
+import { DAY_LABEL, dayState } from '../lib/coverage';
 import { fmtInt } from '../lib/fmt';
 import { Shell } from './Shell';
 import { toast } from './toast';
@@ -59,8 +60,10 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   // 日ごと・時間ごとの売上（今の店・階層・除外で）
   const node: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
   const base = [...(v.store >= 0 ? [`store = ${v.store | 0}`] : []), ...(node ? nodeWhere(node) : []), ...selWhere(v.sel), ...exWhere(ds, effectiveEx(ds, v))];
-  const dq = useSql([`SELECT d, sum(a)::DOUBLE AS a FROM facts ${base.length ? 'WHERE ' + base.join(' AND ') : ''} GROUP BY 1`, ...(v.store >= 0 ? [openDaysSql(v.store, ds.dates.map((_, i) => i))] : [])],
-    ([r, o]) => ({ day: new Map(r.map((z) => [Number(z.d), Number(z.a)])), open: o ? new Set(o.map((z) => Number(z.d))) : null }));
+  const dq = useSql([`SELECT d, sum(a)::DOUBLE AS a FROM facts ${base.length ? 'WHERE ' + base.join(' AND ') : ''} GROUP BY 1`],
+    ([r]) => ({ day: new Map(r.map((z) => [Number(z.d), Number(z.a)])) }));
+  // 店の明細が無い日（記録なし・未取込）。休業かどうかは分からないので「休」とは言わない
+  const off = (i: number) => { const st = dayState(ds, v.store, i); return st === 'rec' ? null : DAY_LABEL[st]; };
   const hq = useSql([`SELECT h, sum(a)::DOUBLE AS a FROM facts WHERE ${['d BETWEEN ' + (a | 0) + ' AND ' + (b | 0), ...base].join(' AND ')} GROUP BY 1`],
     ([r]) => new Map(r.map((z) => [Number(z.h), Number(z.a)])));
   const dmax = Math.max(1, ...(dq.data ? [...dq.data.day.values()] : [1]));
@@ -99,7 +102,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
         <>
           <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
           <SqlNote q={dq} what="日ごとの売上の集計" />
-            <Days ds={ds} months={months} a={a} b={b} day={dq.data?.day ?? null} open={dq.data?.open ?? null} dmax={dmax} onPick={pickDays} />
+            <Days ds={ds} months={months} a={a} b={b} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} />
         </>
       ) : (
         <>
@@ -120,8 +123,8 @@ type Month = { key: string; m: number; lead: number; days: Map<number, number>; 
  *  ・「範囲を選ぶ」を押すと、はじめの日 → おわりの日 の2回のタップで範囲（なぞらなくても選べるように。なぞる操作だけに頼らない）
  *  ・Shift を押しながら選ぶと、はじめの日からそこまでの範囲（キーボード・マウス用）
  */
-function Days({ ds, months, a, b, day, open, dmax, onPick }: {
-  ds: Dataset; months: Month[]; a: number; b: number; day: Map<number, number> | null; open: Set<number> | null; dmax: number; onPick: (lo: number, hi: number) => void;
+function Days({ ds, months, a, b, day, off: offOf, dmax, onPick }: {
+  ds: Dataset; months: Month[]; a: number; b: number; day: Map<number, number> | null; off: (i: number) => string | null; dmax: number; onPick: (lo: number, hi: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pv, setPv] = useState<[number, number] | null>(null); // なぞっている途中の範囲
@@ -191,13 +194,13 @@ function Days({ ds, months, a, b, day, open, dmax, onPick }: {
               {Array.from({ length: mo.max }, (_, k) => {
                 const d = k + 1, i = mo.days.get(d), w = (mo.lead + k) % 7;
                 if (i == null) return <button key={d} className="d" disabled><b>{d}</b></button>;
-                const off = !!open && !open.has(i), inr = i >= lo && i <= hi;
+                const offL = offOf(i), off = !!offL, inr = i >= lo && i <= hi;
                 const val = day?.get(i) || 0;
                 const cls = ['d', w === 0 ? 'su' : w === 6 ? 'sa' : '', inr ? 'in' : '', i === lo ? 'st' : '', i === hi ? 'en' : ''].filter(Boolean).join(' ');
                 return (
-                  <button key={d} data-i={i} className={cls} aria-disabled={off || undefined} aria-pressed={inr} aria-label={`${ds.dates[i].label}${off ? ' 休み' : ` ${fmtInt(val / 1000)}千円`}`}
+                  <button key={d} data-i={i} className={cls} aria-disabled={off || undefined} aria-pressed={inr} aria-label={`${ds.dates[i].label}${off ? ` ${offL}` : ` ${fmtInt(val / 1000)}千円`}`}
                     onClick={(e) => { if (dragged.current || off) return; tap(i, e.shiftKey); }}>
-                    <b>{d}</b>{off ? <small>休</small> : <i style={{ width: `${Math.round(6 + (18 * val) / dmax)}px` }} />}
+                    <b>{d}</b>{off ? <small>{offL === '記録なし' ? 'なし' : '未'}</small> : <i style={{ width: `${Math.round(6 + (18 * val) / dmax)}px` }} />}
                   </button>
                 );
               })}

@@ -25,6 +25,8 @@ import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
 import { HeatDrill, discRow } from './HeatDrill';
 import { discAmt, discPct, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
+import { dayState, dayStates } from '../../lib/coverage';
+import { SD } from '../../lib/compare';
 
 /** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
 type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
@@ -75,7 +77,12 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 
   // B の「推移」：選んだ期間の最後の日から、週（7日）ずつさかのぼって比べる（見ているときだけ問い合わせる）
   const weeks = useMemo(() => weekBlocks(ds.dates, pdates.length ? pdates[pdates.length - 1] : ds.dates.length - 1), [ds, pdates]);
-  const tq = useSql(view === 't' && weeks.length >= 2 ? [trendSql(ds, sc, weeks, cond), haveSql(sc, weeks)] : null, ([r, h]) => shapeTrend(r, h, weeks, ds.dates, mi), [weeks, mi]);
+  const tq = useSql(view === 't' && weeks.length >= 2 ? [trendSql(ds, sc, weeks, cond), haveSql(sc, weeks)] : null, ([r, h]) => {
+    // あるはずの店×日：取り込んだ期間に入るもの（記録が無い日も、欠けとして数える）
+    const cov = dayStates(ds).covered, ex: { x: number; s: number }[] = [];
+    for (const w of weeks) for (const d of w.dates) for (let s = 0; s < ds.stores.length; s++) if ((sc.store < 0 || sc.store === s) && cov.has(s * SD + d)) ex.push({ x: d, s });
+    return shapeTrend(r, h, weeks, ds.dates, mi, ex);
+  }, [weeks, mi]);
   const [mvTab, setMvTab] = useState<'up' | 'dn'>('up');
   // 推移の見方：売上の差／構成比の差（全体の増減に左右されずに、中で何が伸びたかを見る）
   const [mvKind, setMvKind] = useState<'amt' | 'share'>('amt');
@@ -238,7 +245,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const r5 = reach(hv, 0.5), r8 = reach(hv, 0.8);
   let pkH = -1; hv.forEach((x, i) => { if (x > 0 && (pkH < 0 || x > hv[pkH])) pkH = i; });
   const dv = dIdx.map((k) => Math.max(0, serD[k][mi]));
-  const dOn = dv.filter((x) => x > 0).length;
+  // 1日平均の分母：店の明細がある日（記録のある日）。その項目が売れなかった日も入れる（売れた日だけで割ると、たまにしか売れない項目の平均が高く出る。R06）
+  const dRec = dIdx.filter((k) => dayState(ds, sc.store, k) === 'rec');
+  const dSum = dRec.reduce((a, k) => a + serD[k][mi], 0);
   let pkD = -1; dv.forEach((x, i) => { if (x > 0 && (pkD < 0 || x > dv[pkD])) pkD = i; });
   const wd = (n: number) => { const w = new Date(ds.dates[dIdx[n]].ymd.replace(/\//g, '-') + 'T00:00:00').getDay(); return w === 6 ? 'sa' as const : w === 0 ? 'su' as const : '' as const; };
   // 選んでいる範囲（なぞって絞った・表で時間帯を絞っている）の売上を、グラフのすぐ上に出す
@@ -303,7 +312,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
           {hlChip}
           {dragD ? <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
             : dPart ? <p className="gbs sel"><span><b>{dText(ds, dsc.dates)}</b>の売上　<b>{money(dIn[1], v.unit)}</b>・{fmtInt(dIn[0])}点・期間の{pctOf(dIn, dAll)}</span>{dMoved && <button className="rs" onClick={() => setSc({ ...sc, dates: orig.dates })}>元に戻す</button>}</p>
-            : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{fmt(dv.reduce((a, x) => a + x, 0) / Math.max(1, dOn))}</b></> : '売上がありません'}</p>}
+            : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{dRec.length ? fmt(dSum / dRec.length) : '—'}</b><small>（記録のある{dRec.length}日で割る）</small></> : '売上がありません'}</p>}
           <Bars n={dIdx.length} value={(n) => data.byD[dIdx[n]][mi]} over={hk ? (n) => (hk.D?.[dIdx[n]]?.[mi]) || 0 : undefined} on={(n) => dSelN.has(n)}
             tick={dTick} mark={wd} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
             peek={peekOf('d')} onPeek={setPeek('d')} onNarrow={(lo, hi) => narrow('d', lo, hi)} onRange={(r) => setDrag(r ? { k: 'd', lo: r[0], hi: r[1] } : null)} label="日ごとの売上（左右の矢印で読む）" />
@@ -374,7 +383,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
         // 前の週と比べるのは、両方の週に記録のある（店×曜日）だけ。欠けのある週は数を出し、「続けて」もそこで止める（lib/trend.ts）
         const last = weeks.length - 1, lp = t.pair(last), m = moveOf(t.tot, t.ok, lp?.tot);
         const gap = !t.ok[last] || !t.ok[last - 1];
-        const cov = (i: number) => (t.full === 7 ? `記録のある日 ${t.have[i]}/7` : `記録のある店×日 ${t.have[i]}/${t.full}`);
+        const cov = (i: number) => (sc.store >= 0 ? `記録のある日 ${t.have[i]}/${t.exp[i]}` : `記録のある店×日 ${t.have[i]}/${t.exp[i]}`);
         const share = mvKind === 'share';
         // 構成比を出せない：そろう分の全体が 0 以下、または中にマイナス（返品などで差し引きマイナス）の項目がある
         const noShare = !lp || lp.neg || lp.tot[0] <= 0 || lp.tot[1] <= 0;
@@ -408,7 +417,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
                 : <p className="gbs">直近の週（{weekLabel(weeks[last])}）<b>{fmt(t.tot[last])}</b>{!t.ok[last] && <small>（{cov(last)}）</small>}{m && <>・前の週より <Rate m={m} />{gap && <small>（そろう分で比較）</small>}{run(m.streak, m.diff > 0)}</>}</p>}
               <Bars n={weeks.length} value={(i) => t.tot[i]} on={(i) => t.ok[i]} tick={(i) => weekLabel(weeks[i], true)} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
                 peek={pk} onPeek={setWPeek} onNarrow={(_lo, hi) => setWPeek(hi)} label="週ごとの売上（左右の矢印で読む）" />
-              <p className="gbn">{hLabel(dsc.hours, ds.hours)}・週の名前は最初の日・{weeks.length}週（7日に満たない最初の週は入れていません）{t.ok.some((x) => !x) && '・うすい棒＝記録の無い日がある週（休みなど。棒はある分の合計。前の週との比は、両方の週にそろう分だけで出す）'}</p>
+              <p className="gbn">{hLabel(dsc.hours, ds.hours)}・週の名前は最初の日・{weeks.length}週（7日に満たない最初の週は入れていません）{t.ok.some((x) => !x) && '・うすい棒＝記録の無い日がある週（記録なし・未取込。棒はある分の合計。前の週との比は、両方の週にそろう分だけで出す）'}</p>
             </section>
             {sc.node[0] < 3 && t.kids.size > 1 && (
               <section className="ch gb">
@@ -422,7 +431,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
                   <button role="tab" aria-selected={mvTab === 'up'} onClick={() => setMvTab('up')}>伸びている {ups.length}</button>
                   <button role="tab" aria-selected={mvTab === 'dn'} onClick={() => setMvTab('dn')}>下がっている {dns.length}</button>
                 </div>
-                {gap && lp && <p className="gbn">記録の無い日（休みなど）があるため、直近の週と前の週は、両方にそろう分（店×曜日 {lp.n}/{t.full}）だけで比べています。</p>}
+                {gap && lp && <p className="gbn">記録の無い日（記録なし・未取込）があるため、直近の週と前の週は、両方にそろう分（店×曜日 {lp.n}）だけで比べています。</p>}
                 {share && noShare
                   ? <p className="mut gbe">構成比は出していません（算出対象外）：直近の週か前の週に、差し引きでマイナスになる項目（返品など）があり、割合として読めないためです。「売上の差」は見られます。</p>
                   : list.length ? <MoveList rows={list} onPick={(id, nm) => goTo([data.CL, id], nm)} /> : <p className="mut gbe">{mvTab === 'up' ? '前の週より伸びたものはありません' : '前の週より下がったものはありません'}</p>}

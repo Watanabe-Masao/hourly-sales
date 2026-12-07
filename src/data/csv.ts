@@ -78,7 +78,7 @@ export class CsvError extends Error {}
  *  ・3行目の合計行（【期間】）と、明細の和が合わない（どの列でも。ファイルの途中が欠けた・余分な行が混じった、を見つける）
  * 空の行は飛ばす
  */
-export function parseSalesCsv(text: string, store: string, file = ''): Rec[] {
+export function parseSalesCsv(text: string, store: string, file = '', /** 時間帯の列（読んだ時台を入れて返す） */ hoursOut?: number[]): Rec[] {
   const rows = splitCsv(text.replace(/^\uFEFF/, ''));
   if (rows.length < 3) throw new CsvError(`${file}: 行が足りません`);
   const [h1, h2] = rows;
@@ -91,6 +91,7 @@ export function parseSalesCsv(text: string, store: string, file = ''): Rec[] {
     }
   }
   if (!cols.length) throw new CsvError(`${file}: 時間帯の列が見つかりません`);
+  hoursOut?.push(...cols.map((c) => c.h));
   const W = cols[cols.length - 1].i + 3; // 読む列の数（最後の時間帯の値引まで）
   const label = (i: number) => (i < 8 ? `合計の${['数量', '金額', '値引'][i - 5]}` : `${h1[i - ((i - 5) % 3)] || ''} の${['数量', '金額', '値引'][(i - 5) % 3]}`);
   const read = (row: string[], i: number, r: number) => {

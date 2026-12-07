@@ -4,6 +4,7 @@ import { unzipSync } from 'fflate';
 /** 展開後の大きさの上限 */
 const MAX_FILE = 200e6, MAX_TOTAL = 600e6;
 import { parseSalesCsv, type Rec } from './csv';
+import { coversOf, inCovers, type Cover, type ImportAudit } from '../lib/coverage';
 
 export type Dataset = {
   stores: string[]; // 店コード
@@ -18,6 +19,8 @@ export type Dataset = {
   hours: number[]; // データにある時間帯（開始時刻）
   importedAt: string;
   files: string[];
+  /** 取り込んだファイルごとの取得範囲（店・期間）。前の版で保存したデータには無い（lib/coverage.ts） */
+  cover?: import('../lib/coverage').Cover[];
   /** 同じ単品をまとめたときの目印（集計に使うデータにだけ付く。保存するデータには無い。lib/groups.ts） */
   groups?: import('../lib/groups').GroupInfo[];
 };
@@ -53,9 +56,32 @@ export function storeOf(path: string): string {
   return pre;
 }
 
-export async function readFiles(files: File[], onProgress?: (msg: string) => void): Promise<{ recs: Rec[]; names: string[] }> {
+/**
+ * 1ファイル分の取得範囲を作る：ファイルにあった最初の日〜最後の日。
+ * ファイル名が「店コード_年月.csv」（26_2601.csv＝2026年1月）で、明細がその月の中なら、始まりはその月の1日にする
+ * （月の初めに明細の無い日があっても、その月のファイルは取り込んでいるので「未取込」ではなく「記録なし」。正月休みなど）。
+ * 終わりはファイルにあった最後の日のまま（月の途中で出したファイルの、まだ来ていない日を「記録なし」にしない）
+ */
+export function coverOf(rs: Rec[], store: string, file: string, hours: number[]): Cover | null {
+  if (!rs.length) return null;
+  let from = rs[0].ymd, to = rs[0].ymd;
+  for (const r of rs) { if (r.ymd < from) from = r.ymd; if (r.ymd > to) to = r.ymd; }
+  const m = file.match(/_(\d{2})(\d{2})\.csv$/i);
+  if (m) { const ym = `20${m[1]}-${m[2]}`; if (from.startsWith(ym) && to.startsWith(ym)) from = `${ym}-01`; }
+  return { store, from, to, file, h0: Math.min(...hours), h1: Math.max(...hours) };
+}
+
+export async function readFiles(files: File[], onProgress?: (msg: string) => void): Promise<{ recs: Rec[]; names: string[]; cover: Cover[] }> {
   const recs: Rec[] = [];
   const names: string[] = [];
+  const cover: Cover[] = [];
+  const one = (text: string, path: string, label: string) => {
+    const st = storeOf(path), hs: number[] = [];
+    const rs = parseSalesCsv(text, st, label, hs);
+    for (const r of rs) recs.push(r);
+    const c = coverOf(rs, st, path, hs);
+    if (c) cover.push(c);
+  };
   const dec = decoder();
   for (const f of files) {
     const buf = new Uint8Array(await f.arrayBuffer());
@@ -72,7 +98,7 @@ export async function readFiles(files: File[], onProgress?: (msg: string) => voi
       for (const k of keys) {
         onProgress?.(`${k} を読み込み中…`);
         await tick();
-        for (const r of parseSalesCsv(dec.decode(ent[k]), storeOf(k), k)) recs.push(r);
+        one(dec.decode(ent[k]), k, k);
         delete ent[k];
         names.push(k);
       }
@@ -80,11 +106,11 @@ export async function readFiles(files: File[], onProgress?: (msg: string) => voi
       onProgress?.(`${f.name} を読み込み中…`);
       await tick();
       const path = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
-      for (const r of parseSalesCsv(dec.decode(buf), storeOf(path), f.name)) recs.push(r);
+      one(dec.decode(buf), path, f.name);
       names.push(path);
     }
   }
-  return { recs, names };
+  return { recs, names, cover };
 }
 
 /**
@@ -108,7 +134,7 @@ export function relabel(ds: Dataset): Dataset {
 }
 
 /** 明細を番号付きの表にする。同じ店・日・商品が複数ファイルにあれば後のもので上書き */
-export function buildDataset(recs: Rec[], names: string[]): Dataset {
+export function buildDataset(recs: Rec[], names: string[], cover?: Cover[]): Dataset {
   const stores = [...new Set(recs.map((r) => r.store))].sort();
   const dmap = new Map<string, string>();
   recs.forEach((r) => dmap.set(r.ymd, r.label));
@@ -151,7 +177,7 @@ export function buildDataset(recs: Rec[], names: string[]): Dataset {
   if (hs.length) for (let h = hs[0]; h <= hs[hs.length - 1]; h++) hours.push(h);
   return {
     stores, dates: (() => { const ls = dateLabels(ymds); return ymds.map((y, i) => ({ ymd: y, label: ls[i] })); })(), levels, facts: f, hours,
-    importedAt: new Date().toISOString(), files: names,
+    importedAt: new Date().toISOString(), files: names, ...(cover ? { cover } : {}),
   };
 }
 
@@ -172,7 +198,29 @@ export function datasetToRecs(ds: Dataset): Rec[] {
   return [...m.values()];
 }
 
-/** 前のデータに新しい明細を足す。同じ店・日・商品は新しいほうで上書き */
-export function appendDataset(prev: Dataset, recs: Rec[], names: string[]): Dataset {
-  return buildDataset([...datasetToRecs(prev), ...recs], [...prev.files, ...names]);
+/**
+ * 前のデータに新しいファイルを足す。新しいファイルが含む期間（店ごと・最初の日〜最後の日）の前のデータは、すべて捨てて入れ替える
+ * （商品ごとの上書きにすると、訂正した CSV で消えた商品が、前のデータから残ってしまう）。
+ * 差し替えた店×日の数と、その前後の金額を返す（取り込みの記録。画面で知らせる）
+ */
+export function appendWithAudit(prev: Dataset, recs: Rec[], names: string[], cover: Cover[]): { ds: Dataset; audit: ImportAudit } {
+  const hit = inCovers(cover);
+  const old = datasetToRecs(prev);
+  const keep: Rec[] = [], gone = new Set<string>();
+  let before = 0;
+  for (const r of old) {
+    if (hit(r.store, r.ymd)) { gone.add(r.store + '|' + r.ymd); for (const x of r.hours) before += x.a; }
+    else keep.push(r);
+  }
+  const now = new Set<string>();
+  let after = 0;
+  for (const r of recs) { const k = r.store + '|' + r.ymd; if (gone.has(k)) for (const x of r.hours) after += x.a; now.add(k); }
+  let addedDays = 0;
+  for (const k of now) if (!gone.has(k)) addedDays++;
+  // 前の取得範囲は、そのまま残す（新しい範囲と重なっていても、店×日の状態は明細と範囲の和で決まる）
+  const prevCover = coversOf(prev);
+  return { ds: buildDataset([...keep, ...recs], [...prev.files, ...names], [...prevCover, ...cover]), audit: { replacedDays: gone.size, before, after, addedDays } };
+}
+export function appendDataset(prev: Dataset, recs: Rec[], names: string[], cover: Cover[] = []): Dataset {
+  return appendWithAudit(prev, recs, names, cover).ds;
 }
