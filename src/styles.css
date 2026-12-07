@@ -830,3 +830,17 @@ button { font: inherit; color: inherit; }
 .gbr.sobg button { grid-template-columns: minmax(72px, 30%) minmax(0, 1fr) 76px 92px; }
 .gbr.sobg b { font-size: 12px; white-space: nowrap; }
 .crumb.sobcr { margin: -2px 0 4px; }
+
+/* B：売り逃しの「いつ」。行＝日や週、列＝止まった時台。濃いほど件数が多い（青の1色・全体で共通の濃さ） */
+.sobv { margin: 6px 0 2px; }
+.sgp { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: 6px; }
+.sgp .nar { margin-left: auto; }
+.sgp b { white-space: nowrap; }
+.sgr { display: grid; align-items: center; gap: 2px 1px; font-size: 11px; color: var(--mut); }
+.sgr .h { text-align: center; font-size: 10px; }
+.sgr .l { padding-right: 6px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sgr .t { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sgr .c { height: 22px; min-width: 0; padding: 0; border: 0; border-radius: 2px; background: var(--grid); cursor: pointer; }
+.sgr .c:disabled { cursor: default; }
+.sgr .c i { display: block; width: 100%; height: 100%; border-radius: 2px; background: var(--gb1); }
+.sgr .c.on { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); position: relative; z-index: 1; }

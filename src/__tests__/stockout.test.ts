@@ -66,3 +66,32 @@ describe('売り切れの期間まとめ', () => {
     expect(r[0].ref).toBe(3);
   });
 });
+
+import { soDaily, stopCounts } from '../lib/stockout';
+describe('止まった時台の分布', () => {
+  const stop = (q: number, at: number): [number, number][] => Array.from({ length: 5 }, (_, k) => (k <= at ? [q, q * 10] : [0, 0]) as [number, number]);
+  const full = (q: number): [number, number][] => Array.from({ length: 5 }, () => [q, q * 10] as [number, number]);
+  // 時台 0..4、店全体の最終販売はいつも 4。商品1は 0日目に時台2で、1日目に時台1で止まる。商品2は 0日目だけ時台2で止まる
+  const days = new Map([
+    [0, new Map([[1, stop(10, 2)], [2, stop(10, 2)]])],
+    [1, new Map([[1, stop(10, 1)], [2, full(10)]])],
+    [2, new Map([[1, full(10)], [2, full(10)]])],
+    [3, new Map([[1, full(10)], [2, full(10)]])],
+  ]);
+  const close = new Map([[0, 4], [1, 4], [2, 4], [3, 4]]);
+
+  it('日×商品のまま、止まった時台を返す（期間まとめと同じ判定）', () => {
+    const { rows } = soDaily(days, close, [9, 10, 11, 12, 13]);
+    expect(rows.map((r) => [r.d, r.i, r.L]).sort()).toEqual([[0, 1, 2], [0, 2, 2], [1, 1, 1]]);
+    expect(soSummary(days, close, [9, 10, 11, 12, 13]).map((x) => [x.i, x.days])).toEqual([[1, [0, 1]], [2, [0]]]);
+  });
+
+  it('日ごと・まとめて（週など）に、時台ごとの件数を数える', () => {
+    const { rows } = soDaily(days, close, [9, 10, 11, 12, 13]);
+    const byDay = stopCounts(rows, 5, (d) => d);
+    expect(byDay.get(0)).toEqual([0, 0, 2, 0, 0]);
+    expect(byDay.get(1)).toEqual([0, 1, 0, 0, 0]);
+    expect(byDay.has(2)).toBe(false);
+    expect(stopCounts(rows, 5, () => 0).get(0)).toEqual([0, 1, 2, 0, 0]);
+  });
+});

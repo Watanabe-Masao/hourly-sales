@@ -2,13 +2,14 @@
 //  ・範囲（店・日付）は上の帯で替える。ここに店や日のボタンは置かない。全店のときは、店ごとに調べて1つの一覧にまとめる
 //  ・上の帯が1日なら「何時台で止まったか」、5日以上なら「何日で早く止まったか」。同じ一覧の形で出す
 //  ・行ごとに、止まった時刻（または日数）と、売り逃しの数と金額。売り逃しの金額の多い順
+//  ・見方は2つ：「どこで」（カテゴリー・単品の一覧）と「いつ」（何時台に止まるものが多いか。日ごと・週ごとに並べる）
 //  ・まとめ方を選べる：カテゴリー（部門・ライン・クラス）ごとの合計か、単品ごとか。カテゴリーの行を押すと、その中へ入る（売り逃し分析）
 //  ・定義の文は「判定のしかた」に畳む。判定そのもの（lib/stockout.ts）は今までと同じ
 import { useId, useMemo, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
 import { viewDays, hn, periodLabel } from '../lib/period';
-import { closeSql, hourIndex, itemDaysSql, itemHoursSql, periodItemHoursSql, refDates, soCalc, soSummary, trendDates } from '../lib/stockout';
+import { closeSql, hourIndex, itemDaysSql, itemHoursSql, periodItemHoursSql, refDates, soCalc, soDaily, stopCounts, trendDates } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { money } from '../lib/fmt';
 import { Shell } from './Shell';
@@ -18,6 +19,7 @@ import { LastSale } from './LastSale';
 import { useItemTrend } from './SoTrend';
 import { CloseTable, type SoState } from './Stockout';
 import { chainOf } from './SalesTable';
+import { Bars } from './panel/GraphB';
 
 type Base = { st: number; i: number; ex: number; yen: number; ref?: number };
 /** 1日のとき：止まった時台（L）・店全体の最終販売（C）・時台ごとの販売数 */
@@ -25,6 +27,8 @@ type DayRow = Base & { kind: 'day'; L: number; C: number; hq: number[]; q: numbe
 /** 期間のとき：早く止まった日・売れた日 */
 type SumRow = Base & { kind: 'sum'; days: number[]; sold: Set<number> };
 type Row = DayRow | SumRow;
+/** 日×商品（×店）の疑い：止まった時台（L）。「いつ」の分布の元 */
+type Hit = { st: number; d: number; i: number; L: number; ex: number; yen: number };
 
 const MAX = 40;
 
@@ -52,6 +56,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
     : sts.flatMap((st) => [closeSql(st, pd), periodItemHoursSql(ds, st, pd, scope, cond)]);
   const q = useSql(sqls, (rs) => {
     const rows: Row[] = [];
+    const hits: Hit[] = [];
     const close = new Map<number, number | null>(); // 1日のとき：店ごとの、店全体の最終販売
     sts.forEach((st, n) => {
       if (day != null) {
@@ -64,7 +69,10 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
         const pm = new Map<number, number[]>();
         for (const r of prof) { const k = Number(r.k), x = hi.get(Number(r.x)); if (x == null) continue; let a = pm.get(k); if (!a) pm.set(k, (a = Array(NH).fill(0))); a[x] += Number(r.q); }
         const refN = new Map(nd.map((r) => [Number(r.k), Number(r.n)]));
-        for (const r of soCalc(dm, pm, C, ds.hours, Infinity, refN)) rows.push({ kind: 'day', st, i: r.i, ex: r.ex, yen: r.yen, ref: r.ref, L: r.L, C, hq: r.hq, q: r.q });
+        for (const r of soCalc(dm, pm, C, ds.hours, Infinity, refN)) {
+          rows.push({ kind: 'day', st, i: r.i, ex: r.ex, yen: r.yen, ref: r.ref, L: r.L, C, hq: r.hq, q: r.q });
+          hits.push({ st, d: day, i: r.i, L: r.L, ex: r.ex, yen: r.yen });
+        }
       } else {
         const [c, r] = rs.slice(n * 2, n * 2 + 2);
         const cl = new Map<number, number>();
@@ -78,11 +86,19 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
           a[x][0] += Number(z.q); a[x][1] += Number(z.a);
           if (Number(z.q) > 0) { let sd = sold.get(k); if (!sd) sold.set(k, (sd = new Set())); sd.add(d); }
         }
-        for (const x of soSummary(days, cl, ds.hours)) rows.push({ kind: 'sum', st, i: x.i, ex: x.ex, yen: x.yen, ref: x.ref, days: x.days, sold: sold.get(x.i) ?? new Set() });
+        const dd = soDaily(days, cl, ds.hours);
+        const by = new Map<number, SumRow>();
+        for (const x of dd.rows) {
+          hits.push({ st, d: x.d, i: x.i, L: x.L, ex: x.ex, yen: x.yen });
+          let g = by.get(x.i);
+          if (!g) by.set(x.i, (g = { kind: 'sum', st, i: x.i, ex: 0, yen: 0, ref: (dd.sold.get(x.i) || 1) - 1, days: [], sold: sold.get(x.i) ?? new Set() }));
+          g.days.push(x.d); g.ex += x.ex; g.yen += x.yen;
+        }
+        for (const g of by.values()) { g.days.sort((a, b) => a - b); rows.push(g); }
       }
     });
     rows.sort((a, b) => b.yen - a.yen);
-    return { rows, close };
+    return { rows, close, hits };
   });
 
   const scn = scope ? nodeName(ds, scope) : '全部門';
@@ -108,6 +124,29 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
     }
     return [...m.values()].sort((a, b) => b.yen - a.yen);
   }, [all, lv, ds]);
+  // 「いつ」：何時台に止まるものが多いか。日ごと・週ごと（期間の最後の日から7日ずつ）に並べる
+  const vw = s.vw === 'when' ? 'when' : 'list';
+  const hits = q.data?.hits ?? [];
+  const wg = s.wg ?? (pd.length > 14 ? 'w' : 'd');
+  const when = useMemo(() => {
+    if (!hits.length) return null;
+    const no = (d: number) => { const y = ds.dates[d].ymd; return Date.UTC(+y.slice(0, 4), +y.slice(5, 7) - 1, +y.slice(8, 10)) / 86400000; };
+    const lo = Math.min(...hits.map((h) => h.L)), hi2 = Math.max(...hits.map((h) => h.L));
+    const cols = Array.from({ length: hi2 - lo + 1 }, (_, k) => lo + k);
+    const last = no(pd[pd.length - 1]);
+    const wk = (d: number) => Math.floor((last - no(d)) / 7);
+    const tot = stopCounts(hits, NH, () => 0).get(0)!;
+    const by = stopCounts(hits, NH, wg === 'w' ? wk : (d) => d);
+    const md = (d: number) => ds.dates[d].label.replace(/\(.*$/, '');
+    const groups = wg === 'w'
+      ? [...new Set(pd.map(wk))].sort((a, b) => b - a).map((k) => { const ds2 = pd.filter((d) => wk(d) === k); return { key: k, label: `${md(ds2[0])}〜${md(ds2[ds2.length - 1])}`, dates: ds2 }; })
+      : pd.map((d) => ({ key: d, label: ds.dates[d].label, dates: [d] }));
+    const rows = groups.map((g) => { const c = by.get(g.key) ?? Array(NH).fill(0); return { ...g, counts: cols.map((k) => c[k]), total: cols.reduce((a, k) => a + c[k], 0) }; });
+    return { cols, tot, rows, mx: Math.max(1, ...rows.flatMap((r) => r.counts)) };
+  }, [hits, wg, pd, ds, NH]);
+  const [barPk, setBarPk] = useState<number | null>(null);
+  const [cellPk, setCellPk] = useState<{ r: number; c: number } | null>(null);
+  const hl2 = (k: number) => hn(ds.hours[k]);
   const crumb = [{ n: '全部門', path: [] as number[] }, ...v.path.map((id, l) => ({ n: ds.levels[l][id][0], path: v.path.slice(0, l + 1) }))];
   const graph = (r: Row) => onOpenCell({ node: [3, r.i], store: r.st, dates: pd, hours: ds.hours.slice() });
 
@@ -127,7 +166,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   }
 
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}`} onClose={onClose} busy={q.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{vw === 'when' && all.length > 0 ? 'いつ売り逃していそうか' : lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}`} onClose={onClose} busy={q.loading}>
       {v.path.length > 0 && (
         <div className="crumb sobcr" aria-label="見ている階層">{crumb.map((c, j) => (
           <span key={j}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => { if (j < crumb.length - 1) { upd({ lv: undefined, st: null, it: null }); set({ path: c.path, flat: null }); } }}>{c.n}</button></span>
@@ -141,12 +180,61 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
             <p className="gbk"><b>{nItems}品</b>{all.length > 0 && <>・あわせて約{Math.round(sumEx).toLocaleString()}点（約{money(sumYen, v.unit)}）</>}{C1 != null && <>・店は{hn(ds.hours[C1])}まで販売</>}</p>
           )}
           {C1 !== null && !all.length && <p className="son">早く売れなくなった売れ筋は、見つかりませんでした</p>}
-          {all.length > 0 && minLv < 3 && (
+          {all.length > 0 && (
+            <div className="gbq sobv" role="group" aria-label="見方">
+              <button aria-pressed={vw === 'list'} onClick={() => upd({ vw: 'list' })}>どこで</button>
+              <button aria-pressed={vw === 'when'} onClick={() => upd({ vw: 'when' })}>いつ（何時台に止まるか）</button>
+            </div>
+          )}
+          {vw === 'when' && when && (() => {
+            const n = when.cols.length, total = when.cols.reduce((a, k) => a + when.tot[k], 0);
+            let pk = 0; when.cols.forEach((k, j) => { if (when.tot[k] > when.tot[when.cols[pk]]) pk = j; });
+            const bp = barPk != null && barPk < n ? barPk : null;
+            const cp = cellPk && when.rows[cellPk.r] && cellPk.c < n ? cellPk : null;
+            const cr = cp ? when.rows[cp.r] : null;
+            const jump = (dates: number[]) => { upd({ vw: 'list', st: null, it: null }); changeView(dates.length === 1 ? `${ds.dates[dates[0]].label}にしました` : `${cr!.label}にしました`, () => set(dates.length === 1 ? { period: `d:${dates[0]}` } : { period: 'custom', from: dates[0], to: dates[dates.length - 1] })); };
+            return (
+              <>
+                <section className="ch gb">
+                  <h4>何時台に止まるものが多いか<small>{day != null ? '品数' : '延べの件数（商品×日）'}</small></h4>
+                  <p className="gbs">{bp != null
+                    ? <><b>{hl2(when.cols[bp])}</b>で止まる　{when.tot[when.cols[bp]]}件（全体の{total ? Math.round((when.tot[when.cols[bp]] / total) * 100) : 0}%）</>
+                    : <>いちばん多いのは <b>{hl2(when.cols[pk])}</b>（{when.tot[when.cols[pk]]}件・全体の{total ? Math.round((when.tot[when.cols[pk]] / total) * 100) : 0}%）</>}</p>
+                  <Bars n={n} value={(j) => when.tot[when.cols[j]]} on={() => true} tick={(j) => (n > 10 && j % 2 ? '' : String(ds.hours[when.cols[j]] >= 24 ? ds.hours[when.cols[j]] - 24 : ds.hours[when.cols[j]]))}
+                    yfmt={(x) => Math.round(x).toLocaleString()} unit="件" cap={(x) => String(Math.round(x))} peek={bp} onPeek={setBarPk} onNarrow={(_a, b) => setBarPk(b)} label="止まった時台ごとの件数（左右の矢印で読む）" />
+                </section>
+                {day == null && (
+                  <section className="ch gb">
+                    <h4>{wg === 'w' ? '週ごと' : '日ごと'}に並べる<small>濃いほど、その時台に止まるものが多い</small></h4>
+                    <div className="gbt sobl" role="tablist" aria-label="並べ方">
+                      <button role="tab" aria-selected={wg === 'd'} onClick={() => { setCellPk(null); upd({ wg: 'd' }); }}>日ごと</button>
+                      <button role="tab" aria-selected={wg === 'w'} onClick={() => { setCellPk(null); upd({ wg: 'w' }); }}>週ごと</button>
+                    </div>
+                    <p className="gbs sgp" aria-live="polite">{cr && cp ? <><b>{cr.label}</b>・{hl2(when.cols[cp.c])}で止まる　{cr.counts[cp.c]}件（この{wg === 'w' ? '週' : '日'}の計 {cr.total}件）<button className="nar" onClick={() => jump(cr.dates)}>{wg === 'w' ? 'この週を見る' : 'この日を見る'}</button></> : '　'}</p>
+                    <div className="sgr" style={{ gridTemplateColumns: `minmax(64px, 26%) repeat(${n}, minmax(0, 1fr)) 36px` }}>
+                      <span className="h" /><>{when.cols.map((k, j) => <span key={k} className="h">{n > 10 && j % 2 ? '' : ds.hours[k] >= 24 ? ds.hours[k] - 24 : ds.hours[k]}</span>)}</><span className="h">計</span>
+                      {when.rows.map((r, ri) => (
+                        <div key={r.key} className="row" style={{ display: 'contents' }}>
+                          <span className="l">{r.label}</span>
+                          {r.counts.map((c, ci) => (
+                            <button key={ci} className={'c' + (cp && cp.r === ri && cp.c === ci ? ' on' : '')} disabled={!c} aria-label={`${r.label} ${hl2(when.cols[ci])} ${c}件`}
+                              onClick={() => setCellPk(cp && cp.r === ri && cp.c === ci ? null : { r: ri, c: ci })}>{c > 0 && <i style={{ opacity: (0.12 + 0.88 * (c / when.mx)).toFixed(2) }} />}</button>
+                          ))}
+                          <span className="t">{r.total || ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            );
+          })()}
+          {vw === 'list' && all.length > 0 && minLv < 3 && (
             <div className="gbt sobl" role="tablist" aria-label="まとめ方">
               {LV.map((n, l) => (l < minLv ? null : <button key={l} role="tab" aria-selected={lv === l} onClick={() => upd({ lv: l, st: null, it: null })}>{l === 3 ? '単品' : n}</button>))}
             </div>
           )}
-          {lv < 3 && groups.length > 0 && (
+          {vw === 'list' && lv < 3 && groups.length > 0 && (
             <ul className="gbr sobg" aria-label={`${LV[lv]}ごとの売り逃し`}>
               {groups.map((g) => {
                 const name = ds.levels[lv][g.id][0];
@@ -164,7 +252,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
               })}
             </ul>
           )}
-          {lv >= 3 && <>
+          {vw === 'list' && lv >= 3 && <>
           <ul className="sob">
             {rows.map((r) => {
               const key = `${r.st}:${r.i}`, on = openKey === key;

@@ -92,6 +92,25 @@ export type SoSum = { i: number; days: number[]; ex: number; yen: number; ref: n
  * day: 日 → 商品 → 時台ごとの [数量, 金額]、close: 日 → 店全体の最終販売の時台（位置）
  */
 export function soSummary(days: Map<number, Map<number, [number, number][]>>, close: Map<number, number>, hours: number[]): SoSum[] {
+  const { rows, sold } = soDaily(days, close, hours);
+  const out = new Map<number, SoSum>();
+  for (const r of rows) {
+    let s = out.get(r.i);
+    if (!s) out.set(r.i, (s = { i: r.i, days: [], ex: 0, yen: 0, ref: (sold.get(r.i) || 1) - 1 }));
+    s.days.push(r.d); s.ex += r.ex; s.yen += r.yen;
+  }
+  for (const s of out.values()) s.days.sort((a, b) => a - b);
+  return [...out.values()].sort((a, b) => b.days.length - a.days.length || b.yen - a.yen);
+}
+
+/** 日ごと・商品ごとの疑い：止まった時台（L）・店全体の最終販売（C）・売り逃しの数と金額 */
+export type SoDay = { d: number; i: number; L: number; C: number; ex: number; yen: number };
+
+/**
+ * 期間の日ごとに soCalc を（件数で切らずに）回した結果を、日×商品のまま返す（期間まとめ・止まる時刻の分布の元）。
+ * 参照日はその日を除く期間のほかの日。sold：商品 → 販売のあった日の数
+ */
+export function soDaily(days: Map<number, Map<number, [number, number][]>>, close: Map<number, number>, hours: number[]): { rows: SoDay[]; sold: Map<number, number> } {
   const NH = hours.length;
   const tot = new Map<number, number[]>(), sold = new Map<number, number>();
   for (const m of days.values()) for (const [i, hs] of m) {
@@ -99,18 +118,28 @@ export function soSummary(days: Map<number, Map<number, [number, number][]>>, cl
     hs.forEach(([q], k) => { a![k] += q; });
     if (hs.some(([q]) => q > 0)) sold.set(i, (sold.get(i) || 0) + 1);
   }
-  const out = new Map<number, SoSum>();
+  const rows: SoDay[] = [];
   for (const [d, m] of days) {
     const C = close.get(d);
     if (C == null) continue;
     const prof = new Map<number, number[]>();
     for (const [i, hs] of m) prof.set(i, tot.get(i)!.map((x, k) => x - hs[k][0]));
-    for (const r of soCalc(m, prof, C, hours, Infinity)) {
-      let s = out.get(r.i);
-      if (!s) out.set(r.i, (s = { i: r.i, days: [], ex: 0, yen: 0, ref: (sold.get(r.i) || 1) - 1 }));
-      s.days.push(d); s.ex += r.ex; s.yen += r.yen;
-    }
+    for (const r of soCalc(m, prof, C, hours, Infinity)) rows.push({ d, i: r.i, L: r.L, C, ex: r.ex, yen: r.yen });
   }
-  for (const s of out.values()) s.days.sort((a, b) => a - b);
-  return [...out.values()].sort((a, b) => b.days.length - a.days.length || b.yen - a.yen);
+  return { rows, sold };
+}
+
+/**
+ * 止まった時台の分布：まとまり（日・週など）ごとに、時台ごとの件数を数える。
+ * key(d)：その日が入るまとまりの番号。返すのは、まとまり → 時台（位置）ごとの件数
+ */
+export function stopCounts(rows: { d: number; L: number }[], nHours: number, key: (d: number) => number): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  for (const r of rows) {
+    const k = key(r.d);
+    let a = out.get(k);
+    if (!a) out.set(k, (a = Array(nHours).fill(0)));
+    if (r.L >= 0 && r.L < nHours) a[r.L]++;
+  }
+  return out;
 }
