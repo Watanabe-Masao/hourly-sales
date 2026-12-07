@@ -23,7 +23,8 @@ import { useHintOnce } from '../hint';
 import { useBack } from '../useBack';
 import { BACK } from '../../lib/back';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
-import { HeatDrill } from './HeatDrill';
+import { HeatDrill, discRow } from './HeatDrill';
+import { discAmt, discPct, pctTxt, peakAmt, peakRate } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 
 /** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
@@ -34,7 +35,7 @@ const nodeKey = (n: Node) => n.join(':');
 
 /** パネルの状態（重なり画面を離れて戻ったときに元どおりにするため） */
 export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; /** 見ているグラフ（時間帯・内訳・日別・推移） */ view?: GView };
-type GView = 'h' | 'k' | 'd' | 't';
+type GView = 'h' | 'k' | 'd' | 't' | 'v';
 
 export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockout, onMatrix, memo, onMemo }: {
   init: Scope; pdates: number[]; tableHours: number[];
@@ -56,6 +57,8 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const [dp, setDp] = useState<Node[] | null>(memo?.dp ?? null);
   // グラフを1つずつ切り替えて見る
   const [view, setView] = useState<GView>(memo?.view ?? 'h');
+  // 値引のグラフ：時間帯ごとか、日ごとか
+  const [vAx, setVAx] = useState<'h' | 'd'>('h');
   const memoRef = useRef(onMemo);
   memoRef.current = onMemo;
   useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, view }); }, [sc, orig, stack, hl, dp, view]);
@@ -226,8 +229,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const kTot = kids.reduce((a, x) => a + x.v, 0);
   const hasD = dIdx.length > 1;
   const hasT = weeks.length >= 2;
-  const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) ? 'h' : view;
-  const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日別'], ['t', '推移']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : k === 'd' ? hasD : hasT));
+  const hasV = discAmt(data.cell) > 0;
+  const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) || (view === 'v' && !hasV) ? 'h' : view;
+  const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日別'], ['t', '推移'], ['v', '値引']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : k === 'd' ? hasD : k === 't' ? hasT : hasV));
   const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
   const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
   const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
@@ -311,6 +315,56 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
           </div>
         </section>
       )}
+
+      {vw === 'v' && (() => {
+        // いつ値引きしているか（時間帯か日ごと）。行を選んでいれば、その項目の値引率を出す
+        const day = vAx === 'd' && hasD;
+        const cells: Cell[] = day ? dIdx.map((k) => serD[k]) : serH;
+        const sel = day ? dSelN : hSel;
+        const inC = sumAt(cells, [...sel]);
+        const lab = (i: number) => (day ? ds.dates[dIdx[i]].label : hn(ds.hours[i]));
+        const pr = peakRate(cells), pa = peakAmt(cells);
+        const dg = day ? dragD : dragH, k: 'h' | 'd' = day ? 'd' : 'h';
+        const part = day ? dPart : hPart, moved = day ? dMoved : hMoved;
+        const line = (cl: Cell) => <>値引率 <b>{pctTxt(discPct(cl))}</b>・値引 <b>{money(discAmt(cl), v.unit)}</b>（売上 {money(cl[1], v.unit)}）</>;
+        const dk = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], H, v: discAmt(sumAt(H, hIdx)) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v) : [];
+        return (
+          <>
+            <section className="ch gb">
+              <h4>いつ値引きしているか<small>{day ? hLabel(dsc.hours, ds.hours) : dText(ds, dsc.dates)}・値引率</small></h4>
+              {hasD && (
+                <div className="gbq" role="group" aria-label="並べ方">
+                  <button aria-pressed={!day} onClick={() => { setDrag(null); setVAx('h'); }}>時間帯ごと</button>
+                  <button aria-pressed={day} onClick={() => { setDrag(null); setVAx('d'); }}>日ごと</button>
+                </div>
+              )}
+              {hk && (
+                <div className="hlb"><i className="gbsw" /><b>{hlName}</b>の値引率を出しています
+                  <button onClick={() => goTo([data.CL, hlOk!], hlName)}>中へ ›</button>
+                  <button onClick={() => setHl(null)}>解除</button></div>
+              )}
+              {dg ? <p className="gbs sel"><span><b>{dg[0] === dg[1] ? lab(dg[0]) : `${lab(dg[0])}〜${lab(dg[1])}`}</b>　{line(sumAt(cells, range(dg[0], dg[1])))}</span>{peekBtn(k)}</p>
+                : part ? <p className="gbs sel"><span><b>{day ? dText(ds, dsc.dates) : hLabel(dsc.hours, ds.hours)}</b>　{line(inC)}</span>{moved && <button className="rs" onClick={() => setSc(day ? { ...sc, dates: orig.dates } : { ...sc, hours: orig.hours })}>元に戻す</button>}</p>
+                : <p className="gbs">{pr >= 0 ? <>値引率がいちばん高い <b>{lab(pr)}</b> {pctTxt(discPct(cells[pr]))}{pa >= 0 && <>・値引がいちばん多い <b>{lab(pa)}</b> {money(discAmt(cells[pa]), v.unit)}</>}・全体 <b>{pctTxt(discPct(inC))}</b></> : '値引はありません'}</p>}
+              <Bars n={cells.length} value={(i) => discPct(cells[i]) ?? 0} on={(i) => sel.has(i)}
+                tick={day ? dTick : (i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} mark={day ? wd : undefined}
+                yfmt={(x) => String(Math.round(x * 10) / 10)} unit="%" cap={(x) => x.toFixed(x < 10 ? 1 : 0)}
+                peek={peekOf(k)} onPeek={setPeek(k)} onNarrow={(lo, hi) => narrow(k, lo, hi)} onRange={(r) => setDrag(r ? { k, lo: r[0], hi: r[1] } : null)}
+                label={day ? '日ごとの値引率（左右の矢印で読む）' : '時間ごとの値引率（左右の矢印で読む）'} />
+              <p className="gbn">値引率＝値引（税抜）÷（売上＋値引）。売上の少ない{day ? '日' : '時台'}は率が跳ねやすいので、「いちばん高い」は、売上がほかの{day ? '日' : '時台'}の平均の3割に満たないものを外して選んでいます。</p>
+            </section>
+            {dk.length > 0 && (
+              <section className="ch gb">
+                <h4>どこで値引きしているか<small>{LV[data.CL]}・値引の多い順</small></h4>
+                <HeatRows hours={ds.hours} hl={hlOk} onPick={(id) => setHl(hlOk === id ? null : id)} amount={(x) => money(x, v.unit)} marks={false} tail="値引率"
+                  expand={data.CL < 3 ? (id) => <HeatDrill disc node={[data.CL, id]} sc={dsc} cond={cond} mi={mi} amount={(x) => money(x, v.unit)} /> : undefined}
+                  rows={dk.slice(0, 12).map((x) => discRow(x, (a) => money(a, v.unit), undefined, hIdx))}
+                  legend={<>濃いほど、その行の中で値引の多い時間（行ごとに、いちばん多い時間がいちばん濃い）。右は値引率。行を選ぶと、上の棒がその項目になり、下にその中の内訳が出ます{dk.length > 12 ? `。値引の多い順に12件（全${dk.length}件）` : ''}。</>} />
+              </section>
+            )}
+          </>
+        );
+      })()}
 
       {vw === 't' && (() => {
         const t = tq.data;

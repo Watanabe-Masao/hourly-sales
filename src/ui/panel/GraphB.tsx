@@ -136,14 +136,17 @@ export function RankBars({ rows, total, amount, onPick, max = 40 }: {
  * 行ごとに基準をそろえるのは、売上の大きさではなく「いつ売れるか」の形を比べる図だから（大きさは「内訳」で見る）。
  * 右に「半分に届く時刻」。行を押すと、上の棒にその分を重ねる
  */
-export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head = true, idle }: {
+export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head = true, idle, tail = '半分', legend, marks: showMarks = true }: {
   hours: number[];
   /** vals：濃さの元（金額か数量）。q・a：時台ごとの数量と金額（なぞったときに読む） */
-  rows: { id: number; name: string; /** 名前の右に出す一言（内訳のときの金額と割合） */ sub?: string; vals: number[]; q: number[]; a: number[]; half: string }[];
+  rows: { id: number; name: string; /** 名前の右に出す一言（内訳のときの金額と割合） */ sub?: string; vals: number[]; q: number[]; a: number[]; half: string; /** なぞったときに読む文字（無ければ、金額と点数） */ say?: (k: number) => ReactNode }[];
   hl: number | null; onPick: (id: number) => void; note?: ReactNode; amount: (a: number) => string;
   /** 選んだ行のすぐ下に出すもの（その中の内訳。ドリルダウン） */ expand?: (id: number) => ReactNode;
   /** 時台の見出しと、下の説明を出す（内訳として中に出すときは出さない） */ head?: boolean;
   /** 何も読んでいないときに、読み出しの行に出す文字 */ idle?: string;
+  /** 右の列の見出し（half に入れた文字の名前） */ tail?: string;
+  /** 下の説明を入れ替える（値引など、売上でないものを出すとき） */ legend?: ReactNode;
+  /** 30・50・80% と × の印を出す */ marks?: boolean;
 }) {
   const uid = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -185,25 +188,25 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
   return (
     <div className="gbh">
       <p className="gbs gbhp" aria-live="polite">{pr && pk
-        ? <><b>{pr.name}</b>・{hl2(hours[pk.k])}　<b>{amount(pr.a[pk.k] || 0)}</b>・{Math.round(pr.q[pk.k] || 0).toLocaleString()}点</>
+        ? <><b>{pr.name}</b>・{hl2(hours[pk.k])}　{pr.say ? pr.say(pk.k) : <><b>{amount(pr.a[pk.k] || 0)}</b>・{Math.round(pr.q[pk.k] || 0).toLocaleString()}点</>}</>
         : idle ?? '　'}</p>
       <div ref={box} className="gbhb" onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
         {head && (
           <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
-            <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>半分</span>
+            <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>{tail}</span>
           </div>
         )}
         {rows.map((r, n) => (
           <div key={r.id} className="gbhw">
           <button className={'gbhr' + (head ? '' : ' st') + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
             aria-expanded={expand ? hl === r.id : undefined}
-            aria-label={`${r.name}：半分に届くのは${r.half}。押すと${expand ? 'その中の内訳を下に出す' : '選ぶ'}`}
+            aria-label={`${r.name}：${tail === '半分' ? '半分に届くのは' : tail + ' '}${r.half}。押すと${expand ? 'その中の内訳を下に出す' : '選ぶ'}`}
             onClick={(e) => { if (scrubbed.current) return; read(e.clientX, e.clientY); onPick(r.id); }}>
             <span className="n"><span>{r.name}</span>{r.sub && <small>{r.sub}</small>}</span>
             {share[n].map((u, k) => (
               <span key={k} data-c={`${n}:${k}`} data-u={uid} className={'c' + (pk && pk.r === n && pk.k === k ? ' gbread' : '')}>
-                <span className="bx"><i style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />{marks[n].last === k && <b>×</b>}</span>
-                <u>{marks[n].at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>
+                <span className="bx"><i style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />{showMarks && marks[n].last === k && <b>×</b>}</span>
+                {showMarks && <u>{marks[n].at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>}
               </span>
             ))}
             <em>{r.half}</em>
@@ -212,7 +215,7 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
           </div>
         ))}
       </div>
-      {head && <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台{note}</p>}
+      {head && <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>{legend ?? <>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台{note}</>}</p>}
     </div>
   );
 }
