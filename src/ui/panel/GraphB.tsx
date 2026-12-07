@@ -4,9 +4,22 @@
 //  ・棒は一色。色を変えるのは「選んでいる範囲の外」と「内訳で1つ選んだ分」だけ（薄い／ふつうの2段）
 //  ・数字はタップで読む。横になぞると、その範囲に絞る（日付の選び方と同じ。縦に動かし始めたらスクロール）
 //  ・文字はデータの色を着ない（名前・数字は文字の色。色は棒とマスだけ）
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { buzz } from '../useSwipe';
 import type { Move } from '../../lib/trend';
+import { reach } from '../../lib/scope';
+
+/**
+ * 帯に付ける印：売上の30%・50%・80%に届く時台（at：位置 → 届いた割合。同じ時台に2つ届くこともある）と、最後に売れた時台（last。無ければ -1）
+ */
+export function marksOf(vals: number[]): { at: Map<number, number[]>; last: number } {
+  const v = vals.map((x) => Math.max(0, x));
+  const at = new Map<number, number[]>();
+  for (const p of [30, 50, 80]) { const k = reach(v, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
+  let last = -1;
+  v.forEach((x, k) => { if (x > 0) last = k; });
+  return { at, last };
+}
 
 /** 目盛りの上の端：1・2・2.5・5 × 10 のべきに切り上げる */
 export function niceMax(x: number): number {
@@ -20,7 +33,7 @@ export function niceMax(x: number): number {
  * 一色の棒グラフ（時間ごと・日ごと）。
  *  on(i)：選んでいる範囲の中か（外は薄く）／over：内訳で選んだ分（その分だけふつうの色、全体は薄く）
  */
-export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, onPeek, onNarrow, label }: {
+export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, onPeek, onNarrow, onRange, label }: {
   n: number; value: (i: number) => number; over?: (i: number) => number; on: (i: number) => boolean;
   /** 横の目盛りの文字（空なら出さない） */ tick: (i: number) => string;
   /** 棒の下の印（土＝'sa'、日＝'su'） */ mark?: (i: number) => '' | 'sa' | 'su';
@@ -28,6 +41,7 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
   /** いちばん大きい棒の上に出す数字 */ cap: (x: number) => string;
   /** タップして読んでいる棒 */ peek: number | null; onPeek: (i: number | null) => void;
   onNarrow: (lo: number, hi: number) => void;
+  /** なぞっている途中の範囲（離したら null）。なぞりながら、その範囲の合計を読めるように */ onRange?: (r: [number, number] | null) => void;
   label: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -54,11 +68,12 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
       buzz();
     }
     const i = at(e.clientX), lo = Math.min(s.i0, i), hi = Math.max(s.i0, i);
-    setPv((p) => (p && p[0] === lo && p[1] === hi ? p : [lo, hi]));
+    if (!pv || pv[0] !== lo || pv[1] !== hi) { setPv([lo, hi]); onRange?.([lo, hi]); }
   };
   const end = (commit: boolean) => {
     const s = g.current;
     g.current = null;
+    if (s?.on) onRange?.(null);
     if (commit && s) { if (s.on && pv) onNarrow(pv[0], pv[1]); else if (!s.on) onPeek(peek === s.i0 ? null : s.i0); }
     setPv(null);
   };
@@ -121,25 +136,83 @@ export function RankBars({ rows, total, amount, onPick, max = 40 }: {
  * 行ごとに基準をそろえるのは、売上の大きさではなく「いつ売れるか」の形を比べる図だから（大きさは「内訳」で見る）。
  * 右に「半分に届く時刻」。行を押すと、上の棒にその分を重ねる
  */
-export function HeatRows({ hours, rows, hl, onPick, note }: {
-  hours: number[]; rows: { id: number; name: string; vals: number[]; half: string }[]; hl: number | null; onPick: (id: number) => void; note?: ReactNode;
+export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head = true, idle }: {
+  hours: number[];
+  /** vals：濃さの元（金額か数量）。q・a：時台ごとの数量と金額（なぞったときに読む） */
+  rows: { id: number; name: string; /** 名前の右に出す一言（内訳のときの金額と割合） */ sub?: string; vals: number[]; q: number[]; a: number[]; half: string }[];
+  hl: number | null; onPick: (id: number) => void; note?: ReactNode; amount: (a: number) => string;
+  /** 選んだ行のすぐ下に出すもの（その中の内訳。ドリルダウン） */ expand?: (id: number) => ReactNode;
+  /** 時台の見出しと、下の説明を出す（内訳として中に出すときは出さない） */ head?: boolean;
+  /** 何も読んでいないときに、読み出しの行に出す文字 */ idle?: string;
 }) {
+  const uid = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // なぞって読んでいるマス（行・時台）。指を離しても、最後に読んだマスを出しておく
+  const [pk, setPk] = useState<{ r: number; k: number } | null>(null);
+  const g = useRef<{ x: number; y: number; on: boolean; id: number } | null>(null);
+  const scrubbed = useRef(false);
   const share = rows.map((r) => { const m = Math.max(0, ...r.vals) || 1; return r.vals.map((x) => Math.max(0, x) / m); });
+  const marks = rows.map((r) => marksOf(r.vals));
   const cols = `minmax(64px, 88px) repeat(${hours.length}, minmax(0, 1fr)) 44px`;
+  const at = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-c]');
+    // 中に出した内訳のマスは、内訳のほうで読む（自分の行のマスだけを読む）
+    if (!el || el.dataset.u !== uid) return null;
+    const [r, k] = el.dataset.c!.split(':').map(Number);
+    return { r, k };
+  };
+  const read = (x: number, y: number) => { const p = at(x, y); if (p) setPk((o) => (o && o.r === p.r && o.k === p.k ? o : p)); };
+  const down = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    g.current = { x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+    scrubbed.current = false;
+  };
+  const move = (e: React.PointerEvent) => {
+    const s = g.current;
+    if (!s) return;
+    if (!s.on) {
+      const dx = Math.abs(e.clientX - s.x), dy = Math.abs(e.clientY - s.y);
+      if (dy > 10 && dy > dx) { g.current = null; return; } // 縦に動かし始めたらスクロール
+      if (dx < 6) return;
+      s.on = true; scrubbed.current = true;
+      try { box.current?.setPointerCapture(s.id); } catch { /* 取れなくても続ける */ }
+    }
+    read(e.clientX, e.clientY);
+  };
+  const end = () => { g.current = null; setTimeout(() => { scrubbed.current = false; }, 60); };
+  const pr = pk && rows[pk.r] && pk.k < hours.length ? rows[pk.r] : null;
+  const hl2 = (h: number) => (h >= 24 ? `翌${h - 24}時台` : `${h}時台`);
   return (
     <div className="gbh">
-      <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
-        <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>半分</span>
+      <p className="gbs gbhp" aria-live="polite">{pr && pk
+        ? <><b>{pr.name}</b>・{hl2(hours[pk.k])}　<b>{amount(pr.a[pk.k] || 0)}</b>・{Math.round(pr.q[pk.k] || 0).toLocaleString()}点</>
+        : idle ?? '　'}</p>
+      <div ref={box} className="gbhb" onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+        {head && (
+          <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
+            <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>半分</span>
+          </div>
+        )}
+        {rows.map((r, n) => (
+          <div key={r.id} className="gbhw">
+          <button className={'gbhr' + (head ? '' : ' st') + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
+            aria-expanded={expand ? hl === r.id : undefined}
+            aria-label={`${r.name}：半分に届くのは${r.half}。押すと${expand ? 'その中の内訳を下に出す' : '選ぶ'}`}
+            onClick={(e) => { if (scrubbed.current) return; read(e.clientX, e.clientY); onPick(r.id); }}>
+            <span className="n"><span>{r.name}</span>{r.sub && <small>{r.sub}</small>}</span>
+            {share[n].map((u, k) => (
+              <span key={k} data-c={`${n}:${k}`} data-u={uid} className={'c' + (pk && pk.r === n && pk.k === k ? ' gbread' : '')}>
+                <span className="bx"><i style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />{marks[n].last === k && <b>×</b>}</span>
+                <u>{marks[n].at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>
+              </span>
+            ))}
+            <em>{r.half}</em>
+          </button>
+          {expand && hl === r.id && expand(r.id)}
+          </div>
+        ))}
       </div>
-      {rows.map((r, n) => (
-        <button key={r.id} className={'gbhr' + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
-          aria-label={`${r.name}：半分に届くのは${r.half}。押すと上の棒に重ねる`} onClick={() => onPick(r.id)}>
-          <span className="n">{r.name}</span>
-          {share[n].map((u, k) => <i key={k} style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />)}
-          <em>{r.half}</em>
-        </button>
-      ))}
-      <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）{note}</p>
+      {head && <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台{note}</p>}
     </div>
   );
 }

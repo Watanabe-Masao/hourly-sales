@@ -1,0 +1,42 @@
+// B：濃淡の行を選ぶと、その下に、その中の内訳（1つ下の階層）を同じ形・同じ時台の並びで出す。
+// 内訳の行を選ぶと、さらにその下へ（部門 → ライン → クラス → 商品 のドリルダウン）。商品まで来たら、それより下は無い
+import { useState } from 'react';
+import { useSql } from '../../data/useSql';
+import { useApp, LV } from '../../state/store';
+import type { Cond } from '../../lib/cond';
+import { byKid, kidLevel, nodeHoursSql, nodeName, reach, type Node, type Row, type Scope } from '../../lib/scope';
+import { HeatRows } from './GraphB';
+
+const MAX = 15;
+
+/** 半分に届く時台の名前 */
+export function halfOf(vals: number[], hours: number[]): string {
+  const k = reach(vals.map((z) => Math.max(0, z)), 0.5);
+  return k != null ? `${hours[k] >= 24 ? '翌' + (hours[k] - 24) : hours[k]}時台` : '—';
+}
+
+export function HeatDrill({ node, sc, cond, mi, amount, depth = 1 }: {
+  node: Node; sc: Scope; cond: Cond; /** 0＝数量、1＝金額 */ mi: number; amount: (a: number) => string; depth?: number;
+}) {
+  const ds = useApp((s) => s.ds)!;
+  const q = useSql([nodeHoursSql(ds, node, sc, cond)], ([r]) => byKid(ds, r as unknown as Row[], 'h'));
+  const [sel, setSel] = useState<number | null>(null);
+  const CL = kidLevel(node);
+  if (q.error) return <p className="err gbhl">集計できませんでした：{q.error}</p>;
+  if (!q.data) return <p className="mut gbhl">集計中…</p>;
+  const kids = [...q.data.entries()].flatMap(([id, H]) => {
+    const v = H.reduce((a, z) => a + Math.max(0, z[mi]), 0);
+    return v > 0 && ds.levels[CL][id] ? [{ id, name: ds.levels[CL][id][0], H, v }] : [];
+  }).sort((a, b) => b.v - a.v);
+  if (!kids.length) return <p className="mut gbhl">この中に売上がありません</p>;
+  const tot = kids.reduce((a, x) => a + x.v, 0);
+  const sub = (v: number) => `${mi === 1 ? amount(v) : Math.round(v).toLocaleString() + '点'}・${Math.round((v / tot) * 100)}%`;
+  return (
+    <div className={'gbhx d' + Math.min(depth, 3)}>
+      <HeatRows head={false} hours={ds.hours} hl={sel} onPick={(id) => setSel(sel === id ? null : id)} amount={amount}
+        idle={`${nodeName(ds, node)}の中・${LV[CL]} ${kids.length}件${kids.length > MAX ? `（多い順に${MAX}件）` : ''}`}
+        rows={kids.slice(0, MAX).map((x) => { const a = x.H.map((z) => z[mi]); return { id: x.id, name: x.name, sub: sub(x.v), vals: a, q: x.H.map((z) => z[0]), a: x.H.map((z) => z[1]), half: halfOf(a, ds.hours) }; })}
+        expand={CL < 3 ? (id) => <HeatDrill node={[CL, id]} sc={sc} cond={cond} mi={mi} amount={amount} depth={depth + 1} /> : undefined} />
+    </div>
+  );
+}
