@@ -685,3 +685,11 @@ button { font: inherit; color: inherit; }
 .vtabs button { min-height: 56px; border: 0; background: none; color: var(--mut); font-size: 11px; cursor: pointer; display: grid; place-content: center; justify-items: center; gap: 2px; }
 .vtabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .vtabs button[aria-current] { color: var(--link); font-weight: 700; }
+
+/* B：日付の選び方（月を縦に続ける・タップで1日・横になぞると範囲）。横の動きはなぞる操作に使い、縦はスクロールに残す */
+.calb { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.calb .cal { margin-top: 14px; }
+.shb .calt { margin: 0 0 2px; font-size: 14px; color: var(--ink); }
+.calb .calg .d { min-height: 48px; }
+.calb .calg .d[aria-disabled] { opacity: .35; }
+.calh { margin: 8px 0 0; min-height: 1.5em; }
