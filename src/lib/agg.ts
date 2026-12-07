@@ -4,7 +4,7 @@ import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
 import { SD } from './compare';
 import { selWhere } from './cond';
-import { viewDays } from './period';
+import { viewDays, trendBlocks } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
 /** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
@@ -24,6 +24,12 @@ export function metricVal(c: Cell, m: View['metric']): number | null {
 
 export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h >= v.h1 && h <= v.h2);
 export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour' ? 'h' : 'store');
+/** 列の式。推移は、日をまとまり（何まとまり前か）に読み替える */
+export function colExpr(ds: Dataset, v: View): string {
+  if (v.axis !== 'trend') return colKeyOf(v);
+  const bs = trendBlocks(ds, v);
+  return `CASE ${bs.map((b) => `WHEN d IN ${inList(b.dates)} THEN ${b.k | 0}`).join(' ')} ELSE -1 END`;
+}
 
 /** 集計から外す項目が、この項目自身かその上の階層にあるか（'own'＝自分を外した、'anc'＝上の階層ごと外れている） */
 export function exState(ds: Dataset, ex: string[], l: number, id: number): 'own' | 'anc' | null {
@@ -67,7 +73,7 @@ export function exFlag(ex: string[]): string {
 /** 表の集計の条件（期間・店・開いている階層・絞り込み・時間帯）。最終販売の集計も同じ条件で取る */
 export function tableWhere(ds: Dataset, v: View, sd?: number[]): string[] {
   const w: string[] = [];
-  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(viewDays(ds, v)));
+  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(v.axis === 'trend' ? trendBlocks(ds, v).flatMap((b) => b.dates) : viewDays(ds, v)));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   w.push(...selWhere(v.sel));
@@ -83,7 +89,7 @@ export function tableWhere(ds: Dataset, v: View, sd?: number[]): string[] {
 export function tableSql(ds: Dataset, v: View, sd?: number[]): string {
   const rl = rowLevel(v);
   const w = tableWhere(ds, v, sd);
-  return `SELECT ${LCOL[rl]} AS id, ${colKeyOf(v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, ${SUMS}
+  return `SELECT ${LCOL[rl]} AS id, ${sd ? 'd' : colExpr(ds, v)} AS k, ${exFlag(effectiveEx(ds, v))} AS x, ${SUMS}
     FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3`;
 }
 
@@ -106,7 +112,8 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
     const cell: Cell = [r.q, r.a, r.disc, r.dx];
     let row = rows.get(id);
     if (!row) rows.set(id, (row = { id, t: zero(), c: new Map(), ex: ex.length ? exState(ds, ex, rl, id) : null }));
-    const inRange = v.axis !== 'hour' || hourIn(v, k);
+    // 合計の列：時間帯の列は時間帯の範囲だけ、推移の列は今の期間（0）だけ
+    const inRange = v.axis === 'hour' ? hourIn(v, k) : v.axis === 'trend' ? k === 0 : true;
     if (!xr || row.ex) {
       row.c.set(k, addTo(row.c.get(k) || zero(), cell));
       if (inRange) addTo(row.t, cell);
@@ -118,6 +125,7 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
   let colKeys: number[];
   if (v.axis === 'date') colKeys = viewDays(ds, v);
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
+  else if (v.axis === 'trend') colKeys = trendBlocks(ds, v).map((b) => b.k);
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
   return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys };
 }

@@ -60,21 +60,33 @@ export function hLabel(hs: number[], all: number[]) {
   return hourLabel(hs[0], hs[hs.length - 1]);
 }
 
-/** 同曜日推移で並べる週の数の上限（量が増えても列が増えすぎないように） */
-export const DOW_MAX = 13;
+/** 推移で並べる期間の数の上限（量が増えても列が増えすぎないように） */
+export const TREND_MAX = 13;
+
+/** 表などで使う日（選んだ期間の日） */
+export function viewDays(ds: Dataset, v: { period: string; from: number; to: number }): number[] {
+  return periodDates(ds, v.period, v.from, v.to);
+}
 
 /**
- * 表などで使う日。比較が「同曜日推移」なら、選んだ期間の最後の日と同じ曜日の日を、その日までさかのぼって並べる（古い順・最大 DOW_MAX 週）。
- * それ以外は選んだ期間の日
+ * 推移（④列）：選んだ期間と同じ長さ・同じ曜日の並びのまとまりを、週の単位でさかのぼる。
+ * 例：1/25〜1/31（7日）→ 1/18〜1/24、1/11〜1/17 …。1日なら同じ曜日の日、10日なら14日ずつ前。
+ * 返すのは [何まとまり前（0＝今の期間）, その日の番号] の並び。古い順。データの始まりより前にかかるまとまりは出さない（最大 TREND_MAX）
  */
-export function viewDays(ds: Dataset, v: { period: string; from: number; to: number; cmp?: string }): number[] {
+export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: number }): { k: number; dates: number[] }[] {
   const d = periodDates(ds, v.period, v.from, v.to);
-  if (v.cmp !== 'dow' || !d.length) return d;
-  const end = ds.dates[d[d.length - 1]].ymd, t = Date.parse(end);
-  const out: number[] = [];
-  for (let i = ds.dates.length - 1; i >= 0 && out.length < DOW_MAX; i--) {
-    const x = Date.parse(ds.dates[i].ymd);
-    if (x <= t && Math.round((t - x) / 864e5) % 7 === 0) out.push(i);
+  if (!d.length) return [];
+  const a = Date.parse(ds.dates[d[0]].ymd), b = Date.parse(ds.dates[d[d.length - 1]].ymd);
+  const span = Math.round((b - a) / 864e5) + 1, step = Math.ceil(span / 7) * 7;
+  const idx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
+  const out: { k: number; dates: number[] }[] = [];
+  const first = Date.parse(ds.dates[0].ymd);
+  for (let k = 0; out.length < TREND_MAX && k < 60; k++) {
+    // データの始まりより前にかかるまとまりは、日数が足りず比べられないので出さない
+    if (k > 0 && a - k * step * 864e5 < first) break;
+    const dates: number[] = [];
+    for (let j = 0; j < span; j++) { const i = idx.get(new Date(a + (j - k * step) * 864e5).toISOString().slice(0, 10)); if (i != null) dates.push(i); }
+    if (dates.length) out.push({ k, dates });
   }
   return out.reverse();
 }

@@ -34,14 +34,20 @@ describe('日付の表示', () => {
   });
 });
 
-import { viewDays, DOW_MAX } from '../lib/period';
-describe('同曜日推移で並べる日', () => {
+import { trendBlocks, TREND_MAX } from '../lib/period';
+describe('推移のまとまり', () => {
   const ds = { dates: Array.from({ length: 120 }, (_, i) => { const d = new Date(Date.UTC(2025, 9, 1 + i)); return { ymd: d.toISOString().slice(0, 10), label: '' }; }) } as never;
-  it('期間の最後の日と同じ曜日を、さかのぼって古い順に（上限あり）', () => {
-    const r = viewDays(ds, { period: 'custom', from: 100, to: 110, cmp: 'dow' });
-    expect(r[r.length - 1]).toBe(110);
-    expect(r.every((x, i) => i === 0 || x - r[i - 1] === 7)).toBe(true);
-    expect(r.length).toBe(DOW_MAX);
-    expect(viewDays(ds, { period: 'custom', from: 3, to: 10, cmp: 'off' }).length).toBe(8);
+  it('7日の期間なら、7日ずつ前の同じ曜日の並び。古い順・上限あり', () => {
+    const r = trendBlocks(ds, { period: 'custom', from: 104, to: 110 });
+    expect(r[r.length - 1]).toEqual({ k: 0, dates: [104, 105, 106, 107, 108, 109, 110] });
+    expect(r[r.length - 2]).toEqual({ k: 1, dates: [97, 98, 99, 100, 101, 102, 103] });
+    expect(r.length).toBe(TREND_MAX);
+  });
+  it('1日なら同じ曜日の日、10日なら14日ずつ前。データの始まりより前にかかるまとまりは出さない', () => {
+    expect(trendBlocks(ds, { period: 'custom', from: 20, to: 20 }).map((b) => b.dates[0])).toEqual([6, 13, 20]);
+    const r = trendBlocks(ds, { period: 'custom', from: 30, to: 39 });
+    expect(r.map((b) => b.dates[0])).toEqual([2, 16, 30]);
+    expect(r[0].dates.length).toBe(10);
+    expect(trendBlocks(ds, { period: 'custom', from: 5, to: 11 }).map((b) => b.dates.length)).toEqual([7]);
   });
 });

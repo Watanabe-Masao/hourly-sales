@@ -654,3 +654,8 @@ button { font: inherit; color: inherit; }
 .tb td small.sub2 { display: flex; justify-content: space-between; gap: 10px; }
 .tb td small.sub2 span:only-child { margin-left: auto; }
 .opts button:disabled { opacity: .35; cursor: default; }
+.trleg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--mut); padding: 4px 2px; }
+.trleg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.trleg i.ln { height: 2px; background: var(--ink); vertical-align: 3px; }
+.trtb td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trtb thead th { font-size: 11px; white-space: nowrap; }

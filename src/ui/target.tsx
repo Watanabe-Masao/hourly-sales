@@ -32,7 +32,7 @@ export function scopeView(ds: Dataset, v: View, sc: Scope): View {
 
 /** 指定の形 → 画面の範囲 */
 export function viewScope(ds: Dataset, vv: View): Scope {
-  const dates = vv.cmp === 'dow' ? viewDays(ds, vv) : periodDates(ds, vv.period, vv.from, vv.to);
+  const dates = periodDates(ds, vv.period, vv.from, vv.to);
   const hours = vv.h1 == null || vv.h2 == null ? ds.hours : ds.hours.filter((h) => h >= vv.h1! && h <= vv.h2!);
   const it = vv.sel[3]?.length === 1 && vv.path.length === 3 ? vv.sel[3][0] : null;
   const node = it != null ? ([3, it] as [number, number]) : vv.path.length ? ([vv.path.length - 1, vv.path[vv.path.length - 1]] as [number, number]) : ROOT;

@@ -2,7 +2,7 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { loadIntoDuck } from '../data/duck';
-import { periodLabel, hourLabel, viewDays, dText } from '../lib/period';
+import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money, fmtInt, rateTxt, DISC_DEF } from '../lib/fmt';
@@ -14,6 +14,7 @@ import { Calendar, type CalTab } from './Calendar';
 import type { PanelMemo } from './panel/CellPanel';
 // グラフ（ECharts）は開いたときに読み込む（最初の表示を軽くする）
 const CellPanel = lazy(() => import('./panel/CellPanel').then((m) => ({ default: m.CellPanel })));
+const Trend = lazy(() => import('./panel/Trend').then((m) => ({ default: m.Trend })));
 import { Toast, toast, changeView } from './toast';
 import { Stockout, type SoState } from './Stockout';
 import { NextSteps } from './NextSteps';
@@ -38,7 +39,7 @@ import { Delta } from './Delta';
 import { CMP_LABEL } from '../lib/compare';
 
 /** 重なり画面（積み重ねて、閉じると元へ戻る）。離れたときの状態も持つ */
-type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope; mode?: 'day' | 'wd' };
+type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope; mode?: 'day' | 'wd' } | { k: 'trend' };
 
 export function App() {
   const ds = useApp((s) => s.ds);
@@ -86,7 +87,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const saveTop = (o: Ov) => setOvs((x) => x.map((p, i) => (i === x.length - 1 && p.k === o.k ? o : p)));
   const exitAll = () => setOvs([]);
   const top = ovs[ovs.length - 1];
-  const pageOpen = top?.k === 'cell' || top?.k === 'so' || top?.k === 'mx';
+  const pageOpen = top?.k === 'cell' || top?.k === 'so' || top?.k === 'mx' || top?.k === 'trend';
   // グラフと内訳・日×時間帯を開いている間、指定（≡）はその画面の今の範囲を出し、変えるとその画面に反映する
   // （店・日付・時間帯・条件の開いている項目）。列・表示・比較などは表のまま
   const pageSc = top?.k === 'cell' ? top.memo?.sc ?? top.sc : top?.k === 'mx' ? top.sc : null;
@@ -122,7 +123,7 @@ function Main({ onImport }: { onImport: () => void }) {
     push({ k: 'cell', sc: {
       node,
       store: colKey != null && v.axis === 'store' ? colKey : v.store,
-      dates: colKey != null && v.axis === 'date' ? [colKey] : pdates,
+      dates: colKey != null && v.axis === 'date' ? [colKey] : colKey != null && v.axis === 'trend' ? trendBlocks(ds, v).find((b) => b.k === colKey)?.dates ?? pdates : pdates,
       hours: colKey != null && v.axis === 'hour' ? [colKey] : tableHours,
     } });
   };
@@ -160,7 +161,7 @@ function Main({ onImport }: { onImport: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{v.cmp === 'dow' ? dText(ds, pdates) : periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' && v.cmp !== 'dow' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}</p></div>
+        <div className="t1"><h1>店別 時間帯売上</h1><p>{v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・{periodLabel(ds, v.period, v.from, v.to)}・{hourLabel(v.h1, v.h2)}{v.ex.length ? `・${v.ex.length}件除外` : ''}{selCount(v.sel) ? '・絞り込み' : ''}{data && abcActive(v, data.level) ? `・ABCの${v.abc}` : ''}{v.cmp !== 'off' ? `・${v.cmp === 'prev' ? '前の期間' : v.cmp === 'day' ? '前日' : '前週'}比` : ''}</p></div>
         {tot && <div className="kpi" tabIndex={0} role="group" aria-label="今の表の合計">
           <span>金額 <b>{money(tot[1], v.unit)}</b>{!bq.off && <Delta cur={base ? base.ctot[1] : null} base={base?.tot[1]} />}</span>
           <span>数量 <b>{fmtInt(tot[0])}</b>{!bq.off && <Delta cur={base ? base.ctot[0] : null} base={base?.tot[0]} />}</span>
@@ -204,7 +205,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
-      {v.cmp !== 'off' && v.cmp !== 'dow' && (
+      {v.cmp !== 'off' && (
         <div className="exb cmpbar">
           <span>{bq.loading && !base ? '比べる期間を集計中…' : bq.error ? `比べる期間を集計できませんでした：${bq.error}` : base
             ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{!base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}）　金額の差 <b>{base.ctot[1] - base.tot[1] >= 0 ? '＋' : '−'}{money(Math.abs(base.ctot[1] - base.tot[1]), v.unit)}</b>。「差」の見出しで落ちた順・伸びた順</>
@@ -238,7 +239,8 @@ function Main({ onImport }: { onImport: () => void }) {
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
         {steps && !sheet && !cal && !cond && <Steps onClose={() => setSteps(false)} onOpen={(k) => {
           setStepsAnim(false);
-          if (k === 'store' || k === 'axis' || k === 'show' || k === 'cmp') setSheet(k);
+          if (k === 'trend') { setSteps(false); if (top?.k !== 'trend') push({ k: 'trend' }); return; }
+        if (k === 'store' || k === 'axis' || k === 'show' || k === 'cmp') setSheet(k);
           else if (k === 'date') setCal('d');
           else if (k === 'hour') setCal('h');
           else setCond(true);
@@ -267,6 +269,9 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       {top?.k === 'mx' && (
         <Matrix key={ovs.length + ':' + gen} sc={top.sc} mode0={top.mode} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
+      )}
+      {top?.k === 'trend' && (
+        <LoadGuard onClose={pop}><Trend key={ovs.length} onClose={pop} onBlock={(dates) => push({ k: 'cell', sc: { ...baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), dates } })} /></LoadGuard>
       )}
       </PageCtx.Provider>
       {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
