@@ -310,6 +310,12 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     const dOn = dv.filter((x) => x > 0).length;
     let pkD = -1; dv.forEach((x, i) => { if (x > 0 && (pkD < 0 || x > dv[pkD])) pkD = i; });
     const wd = (n: number) => { const w = new Date(ds.dates[dIdx[n]].ymd.replace(/\//g, '-') + 'T00:00:00').getDay(); return w === 6 ? 'sa' as const : w === 0 ? 'su' as const : '' as const; };
+    // 選んでいる範囲（なぞって絞った・表で時間帯を絞っている）の売上を、グラフのすぐ上に出す
+    const hAll = sumAt(serH, ds.hours.map((_, i) => i)), hIn = sumAt(serH, hIdx);
+    const hPart = hIdx.length < ds.hours.length, hMoved = !sameArr(sc.hours, orig.hours);
+    const dAll = sumAt(serD, dIdx), dIn = sumAt(serD, dsc.dates);
+    const dPart = dsc.dates.length < dIdx.length, dMoved = !sameArr(sc.dates, orig.dates);
+    const pctOf = (a: Cell, b: Cell) => (b[mi] ? `${((a[mi] / b[mi]) * 100).toFixed(a[mi] / b[mi] < 0.1 ? 1 : 0)}%` : '—');
     const hlChip = hk && (
       <div className="hlb"><i className="gbsw" /><b>{hlName}</b>の分を重ねています
         <button onClick={() => goTo([data.CL, hlOk!], hlName)}>中へ ›</button>
@@ -329,18 +335,20 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
             <section className="ch gb">
               <h4>何時に売れるか<small>{dText(ds, dsc.dates)}・{mi ? '金額' : '数量'}</small></h4>
               {hlChip}
-              {peekOf('h') != null ? <Readout c={rdH.c} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
+              {dragH ? <Readout c={rdH.c} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
+                : hPart ? <p className="gbs sel"><span><b>{hLabel(dsc.hours, ds.hours)}</b>の売上　<b>{money(hIn[1], v.unit)}</b>・{fmtInt(hIn[0])}点・1日の{pctOf(hIn, hAll)}</span>{hMoved && <button className="rs" onClick={() => setSc({ ...sc, hours: orig.hours })}>元に戻す</button>}</p>
                 : <p className="gbs">{pkH >= 0 ? <>いちばん売れる <b>{hn(ds.hours[pkH])}</b>{r5 != null && <>・半分に届く <b>{hn(ds.hours[r5])}</b></>}{r8 != null && <>・8割 <b>{hn(ds.hours[r8])}</b></>}</> : '売上がありません'}</p>}
               <Bars n={ds.hours.length} value={(i) => data.byH[i][mi]} over={hk ? (i) => hk.H[i][mi] : undefined} on={(i) => hSel.has(i)}
                 tick={(i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
-                peek={peekOf('h')} onPeek={setPeek('h')} onNarrow={(lo, hi) => narrow('h', lo, hi)} label="時間ごとの売上（左右の矢印で読む）" />
+                peek={peekOf('h')} onPeek={setPeek('h')} onNarrow={(lo, hi) => narrow('h', lo, hi)} onRange={(r) => setDrag(r ? { k: 'h', lo: r[0], hi: r[1] } : null)} label="時間ごとの売上（左右の矢印で読む）" />
               <ShareTable keys={ds.hours.map((_, i) => i)} label={(i) => ds.hours[i] + '時'} src={serH} sel={hSel} ox={ox} mi={mi} unit={v.unit} onPick={(i) => narrow('h', i, i)} />
             </section>
             {kids.length > 1 && (
               <section className="ch gb">
                 <h4>どれが早く売れるか<small>{LV[data.CL]}・{mi ? '金額' : '数量'}の多い順</small></h4>
                 <HeatRows hours={ds.hours} hl={hlOk} onPick={(id) => setHl(hlOk === id ? null : id)}
-                  rows={kids.slice(0, 12).map((x) => { const a = x.H.map((z) => z[mi]); const h5 = reach(a.map((z) => Math.max(0, z)), 0.5); return { id: x.id, name: x.name, vals: a, half: h5 != null ? `${ds.hours[h5] >= 24 ? '翌' + (ds.hours[h5] - 24) : ds.hours[h5]}時台` : '—' }; })}
+                  amount={(x) => money(x, v.unit)}
+                  rows={kids.slice(0, 12).map((x) => { const a = x.H.map((z) => z[mi]); const h5 = reach(a.map((z) => Math.max(0, z)), 0.5); return { id: x.id, name: x.name, vals: a, q: x.H.map((z) => z[0]), a: x.H.map((z) => z[1]), half: h5 != null ? `${ds.hours[h5] >= 24 ? '翌' + (ds.hours[h5] - 24) : ds.hours[h5]}時台` : '—' }; })}
                   note={kids.length > 12 ? `。上位12件（全${kids.length}件は「内訳」に）` : ''} />
               </section>
             )}
@@ -361,11 +369,12 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
           <section className="ch gb">
             <h4>どの日に売れたか<small>{hLabel(dsc.hours, ds.hours)}・{mi ? '金額' : '数量'}</small></h4>
             {hlChip}
-            {peekOf('d') != null ? <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
+            {dragD ? <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
+              : dPart ? <p className="gbs sel"><span><b>{dText(ds, dsc.dates)}</b>の売上　<b>{money(dIn[1], v.unit)}</b>・{fmtInt(dIn[0])}点・期間の{pctOf(dIn, dAll)}</span>{dMoved && <button className="rs" onClick={() => setSc({ ...sc, dates: orig.dates })}>元に戻す</button>}</p>
               : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{fmt(dv.reduce((a, x) => a + x, 0) / Math.max(1, dOn))}</b></> : '売上がありません'}</p>}
             <Bars n={dIdx.length} value={(n) => data.byD[dIdx[n]][mi]} over={hk ? (n) => (hk.D?.[dIdx[n]]?.[mi]) || 0 : undefined} on={(n) => dSelN.has(n)}
               tick={dTick} mark={wd} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
-              peek={peekOf('d')} onPeek={setPeek('d')} onNarrow={(lo, hi) => narrow('d', lo, hi)} label="日ごとの売上（左右の矢印で読む）" />
+              peek={peekOf('d')} onPeek={setPeek('d')} onNarrow={(lo, hi) => narrow('d', lo, hi)} onRange={(r) => setDrag(r ? { k: 'd', lo: r[0], hi: r[1] } : null)} label="日ごとの売上（左右の矢印で読む）" />
             <p className="gbn"><span className="wk" aria-hidden="true"><i className="sa" />土<i className="su" />日</span></p>
             <ShareTable keys={dIdx} label={(k) => ds.dates[k].label} src={serD} sel={new Set(dsc.dates)} mi={mi} unit={v.unit} onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
             <div className="sobtn">

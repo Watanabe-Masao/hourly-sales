@@ -860,3 +860,33 @@ button { font: inherit; color: inherit; }
 .sob.cmpct .sobh .nm > span { margin-top: 0; font-size: 11px; }
 .sob.cmpct .sobh .lo b { font-size: 13px; }
 .sobx.soba { margin: 0 0 4px; padding: 0 11px; }
+
+/* B：グラフで選んだ範囲の売上（グラフのすぐ上）と、濃淡をなぞって読むマス */
+.gbs.sel { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.gbs.sel > span { flex: 1; min-width: 0; }
+.gbs.sel b { font-weight: 700; }
+.gbs.sel .rs { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 16px; background: none; color: var(--link); font-size: 12px; cursor: pointer; }
+.gbhp { min-height: 20px; color: var(--ink); }
+.gbhb { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.gbhr .c { display: block; height: 22px; border-radius: 2px; }
+.gbhr .c i { height: 100%; }
+.gbhr .c.pk { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
+
+/* B：帯の印。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台（濃淡の行と、売り切れの単品の帯で同じ） */
+.gbhr { align-items: start; }
+.gbhr .n, .gbhr em { line-height: 16px; }
+.gbhr .c { display: flex; flex-direction: column; height: auto; }
+.gbhr .c .bx, .sobs.mk .bx { position: relative; display: block; height: 16px; }
+.gbhr .c .bx i, .sobs.mk .bx i { position: absolute; inset: 0; height: auto; border-radius: 2px; }
+.gbhr .c .bx b, .sobs.mk .bx b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 12px/1 "Inter", sans-serif; color: var(--ink); text-shadow: 0 0 2px var(--zone), 0 0 2px var(--zone); }
+.gbhr .c u, .sobs.mk u { display: block; min-height: 11px; text-decoration: none; text-align: center; }
+.gbhr .c u s, .sobs.mk u s { display: block; text-decoration: none; font: 700 9px/11px "Inter", sans-serif; color: var(--mut); font-variant-numeric: tabular-nums; }
+.gbhr .c.pk { box-shadow: none; }
+.gbhr .c.pk .bx { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); z-index: 1; }
+.sobs.mk { align-items: flex-start; }
+.sobs.mk .c { flex: 1; min-width: 0; }
+.sobs.mk .bx { height: 12px; }
+.sobs.mk .bx i { background: var(--grid); }
+.sobs.mk .bx i.s { background: var(--gb1); }
+.sobs.mk .bx i.x { background: color-mix(in srgb, var(--dn) 42%, var(--zone)); }
+.sobs.mk .bx i.z { background: transparent; }

@@ -20,7 +20,7 @@ import { LastSale } from './LastSale';
 import { useItemTrend } from './SoTrend';
 import { CloseTable, type SoState } from './Stockout';
 import { chainOf } from './SalesTable';
-import { Bars } from './panel/GraphB';
+import { Bars, marksOf } from './panel/GraphB';
 
 /** 単品の行。q・a＝売上（数量・金額）。ex・yen＝売り逃しの数と金額（疑いが無ければ 0） */
 type Base = { st: number; i: number; q: number; a: number; ex: number; yen: number; ref?: number };
@@ -301,7 +301,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
                     </h4>
                   )}
                   <p className="sobx soba" aria-hidden="true">{day != null
-                    ? <><span>{ds.hours[0]}時</span><span>帯＝時台ごとの販売（濃いほど多い）</span><span>{ds.hours[NH - 1] >= 24 ? `翌${ds.hours[NH - 1] - 24}` : ds.hours[NH - 1]}時</span></>
+                    ? <><span>{ds.hours[0]}時</span><span>数字＝販売数の30・50・80%に届く時台　×＝最後に売れた時台</span><span>{ds.hours[NH - 1] >= 24 ? `翌${ds.hours[NH - 1] - 24}` : ds.hours[NH - 1]}時</span></>
                     : <><span>{ds.dates[pd[0]].label.replace(/\(.*$/, '')}</span><span>帯＝日ごと（赤＝早く止まった日）</span><span>{ds.dates[pd[pd.length - 1]].label.replace(/\(.*$/, '')}</span></>}</p>
                   <ul className="sob cmpct">
                     {g.rows.map((r) => {
@@ -348,10 +348,18 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
 function HourStrip({ hours, hq, L, C, bad, axis = true }: { hours: number[]; hq: number[]; L: number; C: number; /** 売り逃しの疑いがある（止まってからの時台を赤く） */ bad: boolean; /** 帯の下に両端の時刻を出す */ axis?: boolean }) {
   const mx = Math.max(1, ...hq);
   const lb = (h: number) => (h >= 24 ? `翌${h - 24}時` : `${h}時`);
+  // 印：その日の販売数の30%・50%・80%に届く時台（下の数字）と、最後に売れた時台（×）
+  const mk = marksOf(hq);
   return (
     <>
-      <span className="sobs" aria-hidden="true">{hours.map((h, k) => (
-        k > C ? <i key={h} className="z" /> : k > L ? <i key={h} className={bad ? 'x' : ''} /> : hq[k] > 0 ? <i key={h} className="s" style={{ opacity: (0.3 + 0.7 * (hq[k] / mx)).toFixed(2) }} /> : <i key={h} />
+      <span className="sobs mk" aria-hidden="true">{hours.map((h, k) => (
+        <span key={h} className="c">
+          <span className="bx">
+            {k > C ? <i className="z" /> : k > L ? <i className={bad ? 'x' : ''} /> : hq[k] > 0 ? <i className="s" style={{ opacity: (0.3 + 0.7 * (hq[k] / mx)).toFixed(2) }} /> : <i />}
+            {k === L && <b>×</b>}
+          </span>
+          <u>{mk.at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>
+        </span>
       ))}</span>
       {axis && <span className="sobx" aria-hidden="true"><span>{lb(hours[0])}</span><span>{lb(hours[hours.length - 1])}</span></span>}
     </>
