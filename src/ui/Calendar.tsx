@@ -117,6 +117,7 @@ type Month = { key: string; m: number; lead: number; days: Map<number, number>; 
 /**
  * 月を縦に続けて並べる（月をまたぐ範囲も1回で選べる）。
  *  ・タップ＝その1日　・横になぞる＝範囲（なぞり始めたら、そのまま上下の週へも伸ばせる。縦に動かし始めたらスクロール）
+ *  ・「範囲を選ぶ」を押すと、はじめの日 → おわりの日 の2回のタップで範囲（なぞらなくても選べるように。なぞる操作だけに頼らない）
  *  ・Shift を押しながら選ぶと、はじめの日からそこまでの範囲（キーボード・マウス用）
  */
 function Days({ ds, months, a, b, day, open, dmax, onPick }: {
@@ -126,6 +127,8 @@ function Days({ ds, months, a, b, day, open, dmax, onPick }: {
   const [pv, setPv] = useState<[number, number] | null>(null); // なぞっている途中の範囲
   const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
   const dragged = useRef(false);
+  // 2回のタップで範囲を選ぶ：on＝選んでいる途中、from＝はじめの日（まだなら null）
+  const [rg, setRg] = useState<{ on: boolean; from: number | null }>({ on: false, from: null });
   // 開いたとき、選んでいる日が見える位置へ
   useEffect(() => { box.current?.querySelector(`[data-i="${a}"]`)?.scrollIntoView({ block: 'center' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const at = (x: number, y: number) => {
@@ -162,10 +165,22 @@ function Days({ ds, months, a, b, day, open, dmax, onPick }: {
     setPv(null);
     setTimeout(() => { dragged.current = false; }, 60); // なぞった直後のタップ扱いを捨てる
   };
-  const lo = pv ? pv[0] : a, hi = pv ? pv[1] : b;
+  const lo = pv ? pv[0] : rg.from ?? a, hi = pv ? pv[1] : rg.from ?? b;
+  const tap = (i: number, shift: boolean) => {
+    if (rg.on) {
+      if (rg.from == null) { setRg({ on: true, from: i }); return; }
+      onPick(Math.min(rg.from, i), Math.max(rg.from, i)); setRg({ on: false, from: null }); return;
+    }
+    if (shift) onPick(Math.min(a, i), Math.max(a, i)); else onPick(i, i);
+  };
   return (
     <>
-      <p className="hint calh">{pv ? `${ds.dates[lo].label}${lo === hi ? '' : `〜${ds.dates[hi].label}・${hi - lo + 1}日間`}` : 'タップで1日。横になぞると範囲（そのまま上下の週へも）'}</p>
+      <div className="calr">
+        <p className="hint calh" aria-live="polite">{pv ? `${ds.dates[lo].label}${lo === hi ? '' : `〜${ds.dates[hi].label}・${hi - lo + 1}日間`}`
+          : rg.on ? (rg.from == null ? 'はじめの日をタップしてください' : `${ds.dates[rg.from].label}から。おわりの日をタップしてください`)
+          : 'タップで1日。横になぞると範囲（そのまま上下の週へも）'}</p>
+        <button aria-pressed={rg.on} onClick={() => setRg(rg.on ? { on: false, from: null } : { on: true, from: null })}>{rg.on ? 'やめる' : '範囲を選ぶ'}</button>
+      </div>
       <div className="calb" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
         {months.map((mo) => (
           <section key={mo.key} className="cal">
@@ -181,7 +196,7 @@ function Days({ ds, months, a, b, day, open, dmax, onPick }: {
                 const cls = ['d', w === 0 ? 'su' : w === 6 ? 'sa' : '', inr ? 'in' : '', i === lo ? 'st' : '', i === hi ? 'en' : ''].filter(Boolean).join(' ');
                 return (
                   <button key={d} data-i={i} className={cls} aria-disabled={off || undefined} aria-pressed={inr} aria-label={`${ds.dates[i].label}${off ? ' 休み' : ` ${fmtInt(val / 1000)}千円`}`}
-                    onClick={(e) => { if (dragged.current || off) return; if (e.shiftKey) onPick(Math.min(a, i), Math.max(a, i)); else onPick(i, i); }}>
+                    onClick={(e) => { if (dragged.current || off) return; tap(i, e.shiftKey); }}>
                     <b>{d}</b>{off ? <small>休</small> : <i style={{ width: `${Math.round(6 + (18 * val) / dmax)}px` }} />}
                   </button>
                 );

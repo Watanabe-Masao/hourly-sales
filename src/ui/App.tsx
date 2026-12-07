@@ -312,7 +312,12 @@ function Main({ onImport }: { onImport: () => void }) {
       <SideCtx.Provider value={{ side: true }}>
         <Sheets kind={sheet} onClose={() => setSheet(null)} />
         {cond && <CondSheet onClose={() => setCond(false)} />}
-        {grp && <Groups onClose={() => setGrp(false)} />}
+        {grp && <Groups onClose={() => setGrp(false)} onPickInTable={() => {
+          // 表に戻り、行が商品でなければ商品にしてから、まとめるチェックを出す
+          setGrp(false); exitAll();
+          if (data && data.level !== 3) set({ flat: 3, sk: 'tot', sd: 'd', sx: false });
+          setMg(true); toast('まとめる商品を選んでください（同じクラスの中の商品どうし）');
+        }} />}
         {scope && <ScopePick onClose={() => setScope(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
