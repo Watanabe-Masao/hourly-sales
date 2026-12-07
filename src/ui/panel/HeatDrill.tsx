@@ -8,14 +8,15 @@ import { byKid, kidLevel, nodeHoursSql, nodeName, reach, type Node, type Row, ty
 import { HeatRows } from './GraphB';
 import { discAmt, rateOf } from '../../lib/disc';
 import { sumAt } from '../../lib/scope';
+import { pctTxt, shareOk } from '../../lib/net';
 import type { Cell } from '../../lib/agg';
 
 const MAX = 15;
 
 /** 半分に届く時台の名前 */
 export function halfOf(vals: number[], hours: number[]): string {
-  const k = reach(vals.map((z) => Math.max(0, z)), 0.5);
-  return k != null ? `${hours[k] >= 24 ? '翌' + (hours[k] - 24) : hours[k]}時台` : '—';
+  const k = reach(vals, 0.5);
+  return k != null ? `${hours[k] >= 24 ? '翌' + (hours[k] - 24) : hours[k]}時台` : vals.some((z) => z < 0) ? '対象外' : '—';
 }
 
 /** 値引の行：濃さ＝その時台の値引の額、右＝値引率、なぞると その時台の値引率・値引・売上 */
@@ -38,12 +39,13 @@ export function HeatDrill({ node, sc, cond, mi, amount, depth = 1, disc }: {
   if (q.error) return <p className="err gbhl">集計できませんでした：{q.error}</p>;
   if (!q.data) return <p className="mut gbhl">集計中…</p>;
   const kids = [...q.data.entries()].flatMap(([id, H]) => {
-    const v = disc ? H.reduce((a, z) => a + discAmt(z), 0) : H.reduce((a, z) => a + Math.max(0, z[mi]), 0);
-    return v > 0 && ds.levels[CL][id] ? [{ id, name: ds.levels[CL][id][0], H, v }] : [];
+    const v = disc ? H.reduce((a, z) => a + discAmt(z), 0) : H.reduce((a, z) => a + z[mi], 0);
+    return v !== 0 && ds.levels[CL][id] ? [{ id, name: ds.levels[CL][id][0], H, v }] : [];
   }).sort((a, b) => b.v - a.v);
   if (!kids.length) return <p className="mut gbhl">{disc ? 'この中に値引はありません' : 'この中に売上がありません'}</p>;
-  const tot = kids.reduce((a, x) => a + x.v, 0);
-  const sub = (v: number) => (disc ? `値引 ${amount(v)}・この中の${Math.round((v / tot) * 100)}%` : `${mi === 1 ? amount(v) : Math.round(v).toLocaleString() + '点'}・${Math.round((v / tot) * 100)}%`);
+  const tot = kids.reduce((a, x) => a + x.v, 0), neg = kids.some((x) => x.v < 0);
+  const pc = (v: number) => (neg ? '—' : pctTxt(shareOk(v, tot)));
+  const sub = (v: number) => (disc ? `値引 ${amount(v)}・この中の${pc(v)}` : `${mi === 1 ? amount(v) : Math.round(v).toLocaleString() + '点'}・${pc(v)}`);
   return (
     <div className={'gbhx d' + Math.min(depth, 3)}>
       <HeatRows head={false} marks={!disc} hours={ds.hours} hl={sel} onPick={(id) => setSel(sel === id ? null : id)} amount={amount}

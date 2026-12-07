@@ -8,16 +8,17 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { buzz } from '../useSwipe';
 import type { Move } from '../../lib/trend';
 import { reach } from '../../lib/scope';
+import { hasNeg, pctTxt, shareOk } from '../../lib/net';
 
 /**
- * 帯に付ける印：売上の30%・50%・80%に届く時台（at：位置 → 届いた割合。同じ時台に2つ届くこともある）と、最後に売れた時台（last。無ければ -1）
+ * 帯に付ける印：売上の30%・50%・80%に届く時台（at：位置 → 届いた割合。同じ時台に2つ届くこともある）と、最後に売れた時台（last。無ければ -1）。
+ * マイナスを含む並びでは、30・50・80% は出さない（at は空。lib/net.ts）。最後に売れた時台は、プラスの最後の時台
  */
 export function marksOf(vals: number[]): { at: Map<number, number[]>; last: number } {
-  const v = vals.map((x) => Math.max(0, x));
   const at = new Map<number, number[]>();
-  for (const p of [30, 50, 80]) { const k = reach(v, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
+  for (const p of [30, 50, 80]) { const k = reach(vals, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
   let last = -1;
-  v.forEach((x, k) => { if (x > 0) last = k; });
+  vals.forEach((x, k) => { if (x > 0) last = k; });
   return { at, last };
 }
 
@@ -47,8 +48,10 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
   const box = useRef<HTMLDivElement>(null);
   const [pv, setPv] = useState<[number, number] | null>(null); // なぞっている途中の範囲
   const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
-  const vals = Array.from({ length: n }, (_, i) => Math.max(0, value(i)));
-  const top = niceMax(Math.max(0, ...vals));
+  // 値は差し引きのまま。マイナスは 0 の線から下に描く（0 に置きかえると、棒の値の和が表の合計と合わなくなる）
+  const vals = Array.from({ length: n }, (_, i) => value(i));
+  const top = niceMax(Math.max(0, ...vals)), lo = Math.min(0, ...vals), bot = lo < 0 ? -niceMax(-lo) : 0;
+  const span = top - bot, z = (-bot / span) * 100; // 0 の線の高さ（%）
   let pk = -1;
   vals.forEach((x, i) => { if (x > 0 && (pk < 0 || x > vals[pk])) pk = i; });
   const at = (x: number) => { const r = box.current!.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor(((x - r.left) / r.width) * n))); };
@@ -88,14 +91,15 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
     <div className={'gbc' + (n > 31 ? ' dense' : '')}>
       <div className="gbp">
         <span className="gbu">{unit}</span>
-        {[1, 0.5, 0].map((u) => <span key={u} className="gbl" style={{ bottom: `${u * 100}%` }}><em>{yfmt(top * u)}</em></span>)}
+        {(bot < 0 ? [top, 0, bot] : [top, top / 2, 0]).map((y) => <span key={y} className={'gbl' + (y === 0 && bot < 0 ? ' z' : '')} style={{ bottom: `${((y - bot) / span) * 100}%` }}><em>{yfmt(y)}</em></span>)}
         <div className="gbb" ref={box} role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={peek ?? 0}
           aria-valuetext={peek != null ? `${tick(peek) || peek + 1} ${cap(vals[peek])}` : '未選択（左右の矢印で読む、Enter でその範囲に絞る）'}
           onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)} onKeyDown={key}>
           {vals.map((x, i) => {
-            const o = over ? Math.max(0, Math.min(x, over(i))) : null;
+            const o = over && x > 0 ? Math.max(0, Math.min(x, over(i))) : null;
+            const h = (Math.abs(x) / span) * 100;
             return (
-              <span key={i} className={'b' + (lit(i) && o == null ? '' : ' soft') + (peek === i ? ' pk' : '')} style={{ height: `${(x / top) * 100}%` }}>
+              <span key={i} className={'b' + (x < 0 ? ' neg' : '') + (lit(i) && o == null ? '' : ' soft') + (peek === i ? ' pk' : '')} style={{ height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` }}>
                 {o != null && x > 0 && <i className={lit(i) ? '' : 'soft'} style={{ height: `${(o / x) * 100}%` }} />}
                 {i === pk && o == null && <b className={i < 2 ? 'l' : i > n - 3 ? 'r' : ''}>{cap(x)}</b>}
               </span>
@@ -112,21 +116,24 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
 export function RankBars({ rows, total, amount, onPick, max = 40 }: {
   rows: { id: number; name: string; v: number }[]; total: number; amount: (x: number) => string; onPick: (id: number, name: string) => void; max?: number;
 }) {
-  const top = rows[0]?.v || 1, rest = rows.slice(max);
-  const pct = (x: number) => (total ? ((x / total) * 100).toFixed(x / total < 0.1 ? 1 : 0) + '%' : '—');
+  const top = Math.max(1e-9, ...rows.map((r) => Math.abs(r.v))), rest = rows.slice(max);
+  // 割合：中にマイナスの行があれば、どの行も出さない（分母の合計が差し引きなので、100% を超える。lib/net.ts）
+  const neg = hasNeg(rows.map((r) => r.v));
+  const pct = (x: number) => (neg ? '—' : pctTxt(shareOk(x, total)));
   return (
     <ul className="gbr">
       {rows.slice(0, max).map((r) => (
         <li key={r.id}>
           <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name} ${pct(r.v)} ${amount(r.v)}。押すと中へ`}>
             <span className="n">{r.name}</span>
-            <span className="t"><i style={{ width: `${Math.max(1, (r.v / top) * 100)}%` }} /></span>
+            <span className="t"><i className={r.v < 0 ? 'neg' : ''} style={{ width: `${Math.max(1, (Math.abs(r.v) / top) * 100)}%` }} /></span>
             <b>{pct(r.v)}</b>
             <em>{amount(r.v)}</em>
           </button>
         </li>
       ))}
       {rest.length > 0 && <li className="more">ほか{rest.length}件　{pct(rest.reduce((a, r) => a + r.v, 0))}</li>}
+      {neg && <li className="more">マイナス（返品など）の行があるため、割合は出していません</li>}
     </ul>
   );
 }
@@ -154,7 +161,8 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
   const [pk, setPk] = useState<{ r: number; k: number } | null>(null);
   const g = useRef<{ x: number; y: number; on: boolean; id: number } | null>(null);
   const scrubbed = useRef(false);
-  const share = rows.map((r) => { const m = Math.max(0, ...r.vals) || 1; return r.vals.map((x) => Math.max(0, x) / m); });
+  // 濃さ：行の中のいちばん大きい値に対する割合。マイナスのマスは濃さを付けず、斜線の印にする（0 と見分ける）
+  const share = rows.map((r) => { const m = Math.max(0, ...r.vals) || 1; return r.vals.map((x) => (x > 0 ? x / m : 0)); });
   const marks = rows.map((r) => marksOf(r.vals));
   const cols = `minmax(64px, 88px) repeat(${hours.length}, minmax(0, 1fr)) 44px`;
   const at = (x: number, y: number) => {
@@ -205,7 +213,7 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
             <span className="n"><span>{r.name}</span>{r.sub && <small>{r.sub}</small>}</span>
             {share[n].map((u, k) => (
               <span key={k} data-c={`${n}:${k}`} data-u={uid} className={'c' + (pk && pk.r === n && pk.k === k ? ' gbread' : '')}>
-                <span className="bx"><i style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />{showMarks && marks[n].last === k && <b>×</b>}</span>
+                <span className={'bx' + (r.vals[k] < 0 ? ' neg' : '')}><i style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />{showMarks && marks[n].last === k && <b>×</b>}</span>
                 {showMarks && <u>{marks[n].at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>}
               </span>
             ))}

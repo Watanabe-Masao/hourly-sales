@@ -1,5 +1,6 @@
 // 長押しのプレビュー：上にカード（左右にスワイプでページ）、下に操作メニュー。
 // カードのページと下のメニューは同じ並び（いま見ているページの項目に「プレビュー中」）。
+import { shapeOk, NEG_NOTE } from '../lib/net';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
@@ -98,14 +99,15 @@ export function Peek({ sc, label, pdates, onClose, act }: {
           <svg className="tsv" viewBox={`0 0 ${W} ${Ht}`} aria-hidden="true">
             {[0, 0.5, 0.8, 1].map((q) => <g key={q}><line x1={Lx} x2={W - Rx} y1={y(q)} y2={y(q)} className="tg" strokeDasharray={q === 0.5 || q === 0.8 ? '3 3' : undefined} /><text x={Lx - 3} y={y(q) + 3} textAnchor="end" className="tax">{q * 100}%</text></g>)}
             {ds.hours.map((h, k) => (k % 2 ? null : <text key={h} x={x(k)} y={Ht - 4} textAnchor="middle" className="tax">{h}</text>))}
-            {par && <polyline points={cum(par).map((q, k) => `${x(k)},${y(q)}`).join(' ')} fill="none" stroke="var(--mut)" strokeWidth={1.5} strokeDasharray="4 3" />}
-            <polyline points={cum(me).map((q, k) => `${x(k)},${y(q)}`).join(' ')} fill="none" stroke="#ff7a45" strokeWidth={2.5} strokeLinejoin="round" />
+            {par && shapeOk(par) && <polyline points={cum(par).map((q, k) => `${x(k)},${y(q)}`).join(' ')} fill="none" stroke="var(--mut)" strokeWidth={1.5} strokeDasharray="4 3" />}
+            {shapeOk(me) && <polyline points={cum(me).map((q, k) => `${x(k)},${y(q)}`).join(' ')} fill="none" stroke="#ff7a45" strokeWidth={2.5} strokeLinejoin="round" />}
           </svg>
           <div className="pkg" style={{ marginTop: 6 }}>
             <div><span>半分に届く</span><b>{r5 != null ? hn(ds.hours[r5]) : '—'}</b></div>
             <div><span>8割に届く</span><b>{r8 != null ? hn(ds.hours[r8]) : '—'}</b></div>
             <div style={{ gridColumn: 'span 2' }}><span>{par ? pn + '全体と比べて' : '　'}</span><b>{dif == null ? '—' : dif === 0 ? '同じ' : dif < 0 ? `${-dif}時間早い` : `${dif}時間遅い`}</b></div>
           </div>
+          {!shapeOk(me) && me.some((q) => q < 0) && <p className="pkl">{NEG_NOTE}</p>}
         </>
       ) });
     }

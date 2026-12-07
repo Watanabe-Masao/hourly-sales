@@ -12,10 +12,10 @@ import { inList } from './sql';
 export const closeSql = (st: number, dates: number[]) =>
   `SELECT d, max(h) AS c FROM (SELECT d, h FROM facts WHERE store = ${st | 0} AND d IN ${inList(dates)} GROUP BY d, h HAVING sum(q) > 0) GROUP BY d`;
 
-/** 商品ごとの、販売のあった日数（推定に使えた参照日数を出すため） */
+/** 商品ごとの、販売のあった日数（推定に使えた参照日数を出すため）。売れた＝その時台の差し引き数量がプラス（lib/lastsale.ts と同じ） */
 export function itemDaysSql(ds: Dataset, st: number, dates: number[], scope: Node | null, c: Cond) {
-  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, 'q > 0', ...(scope ? nodeWhere(scope) : []), ...condWhere(ds, c, scope ?? undefined)];
-  return `SELECT item AS k, count(DISTINCT d)::INTEGER AS n FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
+  const w = [`store = ${st | 0}`, `d IN ${inList(dates)}`, ...(scope ? nodeWhere(scope) : []), ...condWhere(ds, c, scope ?? undefined)];
+  return `SELECT k, count(DISTINCT d)::INTEGER AS n FROM (SELECT item AS k, d, h FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3 HAVING sum(q) > 0) GROUP BY 1`;
 }
 
 /** 商品×時台の販売数（範囲の項目の中だけ、外した項目は除く） */
