@@ -1,8 +1,9 @@
-// B（試し中）：表の設定。下から出る低いシートで、表が見えたまま、選ぶたびにすぐ変わる。
+// 表の設定。下から出る低いシートで、表が見えたまま、選ぶたびにすぐ変わる。
 //  ・範囲（店・日付・時間帯）は上の帯にあるので、ここには置かない。置くのは見え方だけ：列・行・数字・対比
 //  ・選択肢の少ないものは、その場で選ぶ（別の画面へ行かない）。別の画面へ行くのは、選択肢の多い「絞り込み」だけ
 //  ・番号や説明の文は置かない（好きな所だけ替えるもので、手順ではない）
 //  ・別の見方への入口は置かない（推移は、グラフの「日別」の下にある）
+import { DISC_DEF } from '../lib/fmt';
 import { useState, type ReactNode } from 'react';
 import { useApp, rowLevel, LV, type View } from '../state/store';
 import { selCount } from '../lib/cond';
@@ -64,6 +65,7 @@ export function TableSettings({ page, onClose, onCond, onCheck, onGroups }: {
           <h4>大きい数字</h4>
           <div className="opts"><button aria-pressed={v.metric === 'l'} onClick={() => set({ metric: v.metric === 'l' ? 'a' : 'l' })}>最終販売（最後に売れた時台）</button></div>
           {unit}
+          <p className="note">{DISC_DEF}</p>
         </div>
       )}
     </Shell>

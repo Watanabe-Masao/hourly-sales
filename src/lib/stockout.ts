@@ -28,8 +28,6 @@ export function itemHoursSql(ds: Dataset, st: number, dates: number[], scope: No
 export const itemTrendSql = (st: number, item: number, dates: number[]) =>
   `SELECT d, h AS x, sum(q)::DOUBLE AS q FROM facts WHERE store = ${st | 0} AND item = ${item | 0} AND d IN ${inList(dates)} GROUP BY 1, 2`;
 
-/** 店×日の金額（最初に開く店と日を決める） */
-export const storeDaySql = (dates: number[]) => `SELECT store, d, sum(a)::DOUBLE AS a FROM facts WHERE d IN ${inList(dates)} GROUP BY 1, 2`;
 
 /** 参照日：期間の他の日が4日以上あればそれ、なければ前後7日 */
 export function refDates(pdates: number[], d: number, nDates: number): number[] {
