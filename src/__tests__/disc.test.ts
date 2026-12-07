@@ -1,6 +1,7 @@
 // 値引のグラフ：額と率、いちばん高いところの選び方（売上の少ない時台で率が跳ねても、そこを「いちばん」としない）
 import { describe, expect, it } from 'vitest';
-import { discAmt, discPct, pctTxt, peakAmt, peakRate } from '../lib/disc';
+import { discAmt, discPct, pctTxt, peakAmt, peakRate, rateOf } from '../lib/disc';
+import { discRate } from '../lib/agg';
 import type { Cell } from '../lib/agg';
 
 // [数量, 金額, 値引（税込・マイナス）, 値引（税抜・マイナス）]
@@ -18,7 +19,33 @@ describe('値引の額と率', () => {
   });
 });
 
+describe('率を出せないとき', () => {
+  it('差し引きの売上がマイナス（返品など）なら、率は出さない。金額は出す', () => {
+    // 売上 −50円・値引 100円：そのまま割ると 100 ÷ (−50 + 100) ＝ 200% になる
+    const x: Cell = [-1, -50, -108, -100];
+    expect(discRate(x)).toBeNull();
+    expect(discAmt(x)).toBe(108);
+    expect([rateOf(x), rateOf(x, true)]).toEqual(['算出対象外', '対象外']);
+  });
+  it('値引がマイナス（値引の取り消し）でも出さない。売上も値引も無ければ「—」', () => {
+    expect(rateOf([1, 100, 54, 50])).toBe('算出対象外');
+    expect(rateOf([0, 0, 0, 0])).toBe('—');
+    expect(rateOf(c(900, 100))).toBe('10%');
+    expect(rateOf([1, 100, 0, 0])).toBe('0.0%');
+  });
+  it('出せないものは、「いちばん高い」にも選ばない', () => {
+    expect(peakRate([c(9000, 100), [-1, -50, -108, -100]])).toBe(0);
+  });
+});
+
 describe('いちばん高いところ', () => {
+  it('値引があっても、足切りで選べる所が無いことがある（そのときも、値引の額は分かる）', () => {
+    // 値引があるのは、売上のごく小さい時台だけ（率は 50%）。ほかの時台に値引は無い
+    const cells = [c(9000, 0), c(9500, 0), c(50, 50)];
+    expect(peakRate(cells)).toBe(-1); // 基準を満たす時台なし
+    expect(peakAmt(cells)).toBe(2);   // 値引は、ある
+    expect(discPct(cells[2])).toBeCloseTo(50);
+  });
   it('売上の少ない時台は、率が高くても選ばない', () => {
     // 3つめは 100円を半額（率は50%）だが、ほかの時台（値引前 10,000円ずつ）に比べて、ごく小さい
     const cells = [c(9000, 1000), c(9500, 500), c(50, 50)];

@@ -13,7 +13,13 @@ export const zero = (): Cell => [0, 0, 0, 0];
 export const addTo = (a: Cell, b: Cell) => { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; a[3] += b[3]; return a; };
 
 /** 値引率＝税抜の値引 ÷（売上＋税抜の値引） */
-export const discRate = (c: Cell) => { const d = -c[3], base = c[1] + d; return base > 0 ? d / base : null; };
+/**
+ * 値引率＝値引（税抜）÷（売上＋値引）。出せないときは null：
+ *  ・売上も値引も無い
+ *  ・差し引きの売上がマイナス（返品など）、または値引がマイナス（値引の取り消し）。割合として読めない
+ *    （売上 −50円・値引 100円 を、そのまま割ると 200% になってしまう）。金額はそのまま出し、率だけ出さない
+ */
+export const discRate = (c: Cell) => { const d = -c[3], base = c[1] + d; return c[1] >= 0 && d >= 0 && base > 0 ? d / base : null; };
 export function metricVal(c: Cell, m: View['metric']): number | null {
   if (m === 'q') return c[0];
   if (m === 'a') return c[1];

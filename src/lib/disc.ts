@@ -11,6 +11,16 @@ export const discAmt = (c: Cell): number => Math.max(0, -c[2]);
 /** 値引率（%）。出せないとき（売上も値引も無い）は null */
 export const discPct = (c: Cell): number | null => { const r = discRate(c); return r == null ? null : r * 100; };
 export const pctTxt = (p: number | null): string => (p == null ? '—' : p.toFixed(p < 10 ? 1 : 0) + '%');
+/**
+ * 値引率の文字。率を出せないときは、理由で分ける：
+ *  ・売上も値引も無い → 「—」
+ *  ・値引や売上はあるが、差し引きの売上がマイナスなどで割合として読めない → 「算出対象外」（short なら「対象外」。幅の狭い列用）
+ */
+export function rateOf(c: Cell, short = false): string {
+  const p = discPct(c);
+  if (p != null) return pctTxt(p);
+  return c[1] !== 0 || c[2] !== 0 || c[3] !== 0 ? (short ? '対象外' : '算出対象外') : '—';
+}
 
 /** 値引前の売上（率の分母） */
 const baseOf = (c: Cell) => c[1] - c[3];

@@ -15,7 +15,6 @@ import {
 } from '../../lib/scope';
 import { Shell } from '../Shell';
 import { dText, hLabel, hourLabel, hn } from '../../lib/period';
-import { rateTxt } from '../../lib/fmt';
 import { chainOf } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
@@ -24,7 +23,7 @@ import { useBack } from '../useBack';
 import { BACK } from '../../lib/back';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
 import { HeatDrill, discRow } from './HeatDrill';
-import { discAmt, discPct, pctTxt, peakAmt, peakRate } from '../../lib/disc';
+import { discAmt, discPct, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 
 /** なぞっている途中（peek でなければ）／タップで読み出している棒（peek） */
@@ -257,7 +256,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
     <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale} foot={foot}>
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
       {sibPanel}
-      <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{c[0] ? `・単価${fmtInt(c[1] / c[0])}円` : ''}・値引{rateTxt(c)}{hk ? `・${name}の${sh(c, data.cell)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT)}` : ''}</p>
+      <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{c[0] ? `・単価${fmtInt(c[1] / c[0])}円` : ''}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT)}` : ''}</p>
       {tabs.length > 1 && (
         <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
       )}
@@ -326,7 +325,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
         const pr = peakRate(cells), pa = peakAmt(cells);
         const dg = day ? dragD : dragH, k: 'h' | 'd' = day ? 'd' : 'h';
         const part = day ? dPart : hPart, moved = day ? dMoved : hMoved;
-        const line = (cl: Cell) => <>値引率 <b>{pctTxt(discPct(cl))}</b>・値引 <b>{money(discAmt(cl), v.unit)}</b>（売上 {money(cl[1], v.unit)}）</>;
+        const line = (cl: Cell) => <>値引率 <b>{rateOf(cl)}</b>・値引 <b>{money(discAmt(cl), v.unit)}</b>（売上 {money(cl[1], v.unit)}）</>;
         const dk = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], H, v: discAmt(sumAt(H, hIdx)) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v) : [];
         return (
           <>
@@ -345,13 +344,16 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
               )}
               {dg ? <p className="gbs sel"><span><b>{dg[0] === dg[1] ? lab(dg[0]) : `${lab(dg[0])}〜${lab(dg[1])}`}</b>　{line(sumAt(cells, range(dg[0], dg[1])))}</span>{peekBtn(k)}</p>
                 : part ? <p className="gbs sel"><span><b>{day ? dText(ds, dsc.dates) : hLabel(dsc.hours, ds.hours)}</b>　{line(inC)}</span>{moved && <button className="rs" onClick={() => setSc(day ? { ...sc, dates: orig.dates } : { ...sc, hours: orig.hours })}>元に戻す</button>}</p>
-                : <p className="gbs">{pr >= 0 ? <>値引率がいちばん高い <b>{lab(pr)}</b> {pctTxt(discPct(cells[pr]))}{pa >= 0 && <>・値引がいちばん多い <b>{lab(pa)}</b> {money(discAmt(cells[pa]), v.unit)}</>}・全体 <b>{pctTxt(discPct(inC))}</b></> : '値引はありません'}</p>}
+                : <p className="gbs">{pa >= 0
+                  // 値引があるかどうかは、値引の額で決める（「いちばん高い」の足切りとは別。足切りで選べる所が無くても、額と全体の率は出す）
+                  ? <>値引率がいちばん高い {pr >= 0 ? <><b>{lab(pr)}</b> {rateOf(cells[pr])}</> : <b>基準を満たす{day ? '日' : '時台'}なし</b>}・値引がいちばん多い <b>{lab(pa)}</b> {money(discAmt(cells[pa]), v.unit)}・全体 <b>{rateOf(inC)}</b></>
+                  : '値引はありません'}</p>}
               <Bars n={cells.length} value={(i) => discPct(cells[i]) ?? 0} on={(i) => sel.has(i)}
                 tick={day ? dTick : (i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} mark={day ? wd : undefined}
                 yfmt={(x) => String(Math.round(x * 10) / 10)} unit="%" cap={(x) => x.toFixed(x < 10 ? 1 : 0)}
                 peek={peekOf(k)} onPeek={setPeek(k)} onNarrow={(lo, hi) => narrow(k, lo, hi)} onRange={(r) => setDrag(r ? { k, lo: r[0], hi: r[1] } : null)}
                 label={day ? '日ごとの値引率（左右の矢印で読む）' : '時間ごとの値引率（左右の矢印で読む）'} />
-              <p className="gbn">値引率＝値引（税抜）÷（売上＋値引）。売上の少ない{day ? '日' : '時台'}は率が跳ねやすいので、「いちばん高い」は、売上がほかの{day ? '日' : '時台'}の平均の3割に満たないものを外して選んでいます。</p>
+              <p className="gbn">値引率＝値引（税抜）÷（売上＋値引）。売上の少ない{day ? '日' : '時台'}は率が跳ねやすいので、「いちばん高い」は、売上がほかの{day ? '日' : '時台'}の平均の3割に満たないものを外して選んでいます。差し引きの売上がマイナス（返品など）の{day ? '日' : '時台'}は、率を出しません（算出対象外。金額は出します）。</p>
             </section>
             {dk.length > 0 && (
               <section className="ch gb">

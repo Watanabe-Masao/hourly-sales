@@ -6,7 +6,7 @@ import { useApp, LV } from '../../state/store';
 import type { Cond } from '../../lib/cond';
 import { byKid, kidLevel, nodeHoursSql, nodeName, reach, type Node, type Row, type Scope } from '../../lib/scope';
 import { HeatRows } from './GraphB';
-import { discAmt, discPct, pctTxt } from '../../lib/disc';
+import { discAmt, rateOf } from '../../lib/disc';
 import { sumAt } from '../../lib/scope';
 import type { Cell } from '../../lib/agg';
 
@@ -22,8 +22,8 @@ export function halfOf(vals: number[], hours: number[]): string {
 export function discRow(x: { id: number; name: string; H: Cell[] }, amount: (a: number) => string, sub?: string, /** 率を出す時台（無ければ全部） */ idx?: number[]) {
   const all = sumAt(x.H, idx ?? x.H.map((_, i) => i));
   return {
-    id: x.id, name: x.name, sub, vals: x.H.map(discAmt), q: x.H.map((z) => z[0]), a: x.H.map((z) => z[1]), half: pctTxt(discPct(all)),
-    say: (k: number) => <>値引率 <b>{pctTxt(discPct(x.H[k]))}</b>・値引 {amount(discAmt(x.H[k]))}（売上 {amount(x.H[k][1])}）</>,
+    id: x.id, name: x.name, sub, vals: x.H.map(discAmt), q: x.H.map((z) => z[0]), a: x.H.map((z) => z[1]), half: rateOf(all, true),
+    say: (k: number) => <>値引率 <b>{rateOf(x.H[k])}</b>・値引 {amount(discAmt(x.H[k]))}（売上 {amount(x.H[k][1])}）</>,
   };
 }
 
