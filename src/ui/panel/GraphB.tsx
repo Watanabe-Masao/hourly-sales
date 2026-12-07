@@ -4,7 +4,7 @@
 //  ・棒は一色。色を変えるのは「選んでいる範囲の外」と「内訳で1つ選んだ分」だけ（薄い／ふつうの2段）
 //  ・数字はタップで読む。横になぞると、その範囲に絞る（日付の選び方と同じ。縦に動かし始めたらスクロール）
 //  ・文字はデータの色を着ない（名前・数字は文字の色。色は棒とマスだけ）
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { buzz } from '../useSwipe';
 import type { Move } from '../../lib/trend';
 import { reach } from '../../lib/scope';
@@ -136,12 +136,16 @@ export function RankBars({ rows, total, amount, onPick, max = 40 }: {
  * 行ごとに基準をそろえるのは、売上の大きさではなく「いつ売れるか」の形を比べる図だから（大きさは「内訳」で見る）。
  * 右に「半分に届く時刻」。行を押すと、上の棒にその分を重ねる
  */
-export function HeatRows({ hours, rows, hl, onPick, note, amount }: {
+export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head = true, idle }: {
   hours: number[];
   /** vals：濃さの元（金額か数量）。q・a：時台ごとの数量と金額（なぞったときに読む） */
-  rows: { id: number; name: string; vals: number[]; q: number[]; a: number[]; half: string }[];
+  rows: { id: number; name: string; /** 名前の右に出す一言（内訳のときの金額と割合） */ sub?: string; vals: number[]; q: number[]; a: number[]; half: string }[];
   hl: number | null; onPick: (id: number) => void; note?: ReactNode; amount: (a: number) => string;
+  /** 選んだ行のすぐ下に出すもの（その中の内訳。ドリルダウン） */ expand?: (id: number) => ReactNode;
+  /** 時台の見出しと、下の説明を出す（内訳として中に出すときは出さない） */ head?: boolean;
+  /** 何も読んでいないときに、読み出しの行に出す文字 */ idle?: string;
 }) {
+  const uid = useId();
   const box = useRef<HTMLDivElement>(null);
   // なぞって読んでいるマス（行・時台）。指を離しても、最後に読んだマスを出しておく
   const [pk, setPk] = useState<{ r: number; k: number } | null>(null);
@@ -152,7 +156,8 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount }: {
   const cols = `minmax(64px, 88px) repeat(${hours.length}, minmax(0, 1fr)) 44px`;
   const at = (x: number, y: number) => {
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-c]');
-    if (!el || !box.current?.contains(el)) return null;
+    // 中に出した内訳のマスは、内訳のほうで読む（自分の行のマスだけを読む）
+    if (!el || el.dataset.u !== uid) return null;
     const [r, k] = el.dataset.c!.split(':').map(Number);
     return { r, k };
   };
@@ -181,27 +186,33 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount }: {
     <div className="gbh">
       <p className="gbs gbhp" aria-live="polite">{pr && pk
         ? <><b>{pr.name}</b>・{hl2(hours[pk.k])}　<b>{amount(pr.a[pk.k] || 0)}</b>・{Math.round(pr.q[pk.k] || 0).toLocaleString()}点</>
-        : '　'}</p>
+        : idle ?? '　'}</p>
       <div ref={box} className="gbhb" onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-        <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
-          <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>半分</span>
-        </div>
+        {head && (
+          <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
+            <span />{hours.map((h, k) => <span key={h}>{k % 2 ? '' : h >= 24 ? h - 24 : h}</span>)}<span>半分</span>
+          </div>
+        )}
         {rows.map((r, n) => (
-          <button key={r.id} className={'gbhr' + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
-            aria-label={`${r.name}：半分に届くのは${r.half}。押すと上の棒に重ねる`}
+          <div key={r.id} className="gbhw">
+          <button className={'gbhr' + (head ? '' : ' st') + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
+            aria-expanded={expand ? hl === r.id : undefined}
+            aria-label={`${r.name}：半分に届くのは${r.half}。押すと${expand ? 'その中の内訳を下に出す' : '選ぶ'}`}
             onClick={(e) => { if (scrubbed.current) return; read(e.clientX, e.clientY); onPick(r.id); }}>
-            <span className="n">{r.name}</span>
+            <span className="n"><span>{r.name}</span>{r.sub && <small>{r.sub}</small>}</span>
             {share[n].map((u, k) => (
-              <span key={k} data-c={`${n}:${k}`} className={'c' + (pk && pk.r === n && pk.k === k ? ' pk' : '')}>
+              <span key={k} data-c={`${n}:${k}`} data-u={uid} className={'c' + (pk && pk.r === n && pk.k === k ? ' gbread' : '')}>
                 <span className="bx"><i style={{ opacity: u > 0 ? (0.08 + 0.92 * u * u).toFixed(2) : 0 }} />{marks[n].last === k && <b>×</b>}</span>
                 <u>{marks[n].at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>
               </span>
             ))}
             <em>{r.half}</em>
           </button>
+          {expand && hl === r.id && expand(r.id)}
+          </div>
         ))}
       </div>
-      <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台{note}</p>
+      {head && <p className="gbn"><span className="sc" aria-hidden="true"><i style={{ opacity: 0.12 }} /><i style={{ opacity: 0.4 }} /><i style={{ opacity: 0.7 }} /><i /></span>濃いほど、その行の中でよく売れる時間（行ごとに、いちばん売れる時間がいちばん濃い）。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台{note}</p>}
     </div>
   );
 }

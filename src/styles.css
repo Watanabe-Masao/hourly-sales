@@ -870,7 +870,6 @@ button { font: inherit; color: inherit; }
 .gbhb { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .gbhr .c { display: block; height: 22px; border-radius: 2px; }
 .gbhr .c i { height: 100%; }
-.gbhr .c.pk { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
 
 /* B：帯の印。下の数字＝売上の30・50・80%に届く時台、×＝最後に売れた時台（濃淡の行と、売り切れの単品の帯で同じ） */
 .gbhr { align-items: start; }
@@ -881,8 +880,8 @@ button { font: inherit; color: inherit; }
 .gbhr .c .bx b, .sobs.mk .bx b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 12px/1 "Inter", sans-serif; color: var(--ink); text-shadow: 0 0 2px var(--zone), 0 0 2px var(--zone); }
 .gbhr .c u, .sobs.mk u { display: block; min-height: 11px; text-decoration: none; text-align: center; }
 .gbhr .c u s, .sobs.mk u s { display: block; text-decoration: none; font: 700 9px/11px "Inter", sans-serif; color: var(--mut); font-variant-numeric: tabular-nums; }
-.gbhr .c.pk { box-shadow: none; }
-.gbhr .c.pk .bx { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); z-index: 1; }
+/* 読んでいるマス。（短い名前 .pk .rd はほかの部品が使っていて、重なると余白が付いて行が崩れる。ここだけの名前にする） */
+.gbhr .c.gbread .bx { box-shadow: 0 0 0 2px var(--zone), 0 0 0 4px var(--ink); z-index: 1; }
 .sobs.mk { align-items: flex-start; }
 .sobs.mk .c { flex: 1; min-width: 0; }
 .sobs.mk .bx { height: 12px; }
@@ -890,3 +889,19 @@ button { font: inherit; color: inherit; }
 .sobs.mk .bx i.s { background: var(--gb1); }
 .sobs.mk .bx i.x { background: color-mix(in srgb, var(--dn) 42%, var(--zone)); }
 .sobs.mk .bx i.z { background: transparent; }
+
+/* B：濃淡の行を選んだときの、その中の内訳（ドリルダウン）。時台の列は親とそろえ、段は名前の字下げと左の線で示す */
+.gbhx { margin: 2px 0 8px; padding: 2px 0 4px; border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--co) 7%, transparent); box-shadow: inset 3px 0 0 var(--co); }
+.gbhr .n > span { overflow: hidden; text-overflow: ellipsis; }
+/* 内訳の行：名前は1行を使って出す（商品名は長いので）。右に金額と割合。帯は次の行で、時台の列は親とそろえる */
+.gbhr.st { row-gap: 2px; padding-top: 5px; padding-bottom: 2px; }
+.gbhr.st .n { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; padding: 0 2px 0 10px; font-size: 12px; }
+.gbhr.st .n > span { flex: 1; min-width: 0; }
+.gbhr.st .n small { flex: none; font-size: 11px; font-weight: 400; color: var(--mut); font-variant-numeric: tabular-nums; }
+.gbhr.st .n + .c { grid-column-start: 2; }
+.gbhx .gbhx .gbhr.st .n { padding-left: 18px; }
+.gbhx .gbhx .gbhx .gbhr.st .n { padding-left: 26px; }
+.gbhx .gbhp { margin: 0; padding-left: 10px; font-size: 11px; color: var(--mut); }
+.gbhx .gbhp b { color: var(--ink); }
+.gbhx .gbhx { margin-left: 0; background: color-mix(in srgb, var(--co) 9%, transparent); }
+.gbhl { margin: 4px 0 6px 10px; font-size: 12px; }

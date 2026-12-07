@@ -28,6 +28,7 @@ import { barLineOption, type Seg } from './charts';
 import { Treemap, type TmItem } from './Treemap';
 import { KidsTime } from './KidsTime';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
+import { HeatDrill } from './HeatDrill';
 import { moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { useVariant } from '../variant';
 
@@ -348,6 +349,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
                 <h4>どれが早く売れるか<small>{LV[data.CL]}・{mi ? '金額' : '数量'}の多い順</small></h4>
                 <HeatRows hours={ds.hours} hl={hlOk} onPick={(id) => setHl(hlOk === id ? null : id)}
                   amount={(x) => money(x, v.unit)}
+                  expand={data.CL < 3 ? (id) => <HeatDrill node={[data.CL, id]} sc={dsc} cond={cond} mi={mi} amount={(x) => money(x, v.unit)} /> : undefined}
                   rows={kids.slice(0, 12).map((x) => { const a = x.H.map((z) => z[mi]); const h5 = reach(a.map((z) => Math.max(0, z)), 0.5); return { id: x.id, name: x.name, vals: a, q: x.H.map((z) => z[0]), a: x.H.map((z) => z[1]), half: h5 != null ? `${ds.hours[h5] >= 24 ? '翌' + (ds.hours[h5] - 24) : ds.hours[h5]}時台` : '—' }; })}
                   note={kids.length > 12 ? `。上位12件（全${kids.length}件は「内訳」に）` : ''} />
               </section>
