@@ -366,8 +366,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {isB && tset && (
         <TableSettings page={pageOpen} onClose={() => setTset(false)}
           onCond={() => { setTset(false); setFromHead(false); setCond(true); }}
-          onCheck={() => { setTset(false); if (!chk) startCheck(); }}
-          onTrend={() => { setTset(false); if (top?.k !== 'trend') push({ k: 'trend' }); }} />
+          onCheck={() => { setTset(false); if (!chk) startCheck(); }} />
       )}
       <PageCtx.Provider value={true}>
       <PageNavCtx.Provider value={{ back: pop, exit: exitAll, bare: isB && ovs.length === 1 }}>
@@ -377,7 +376,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
-          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
+          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })} onTrend={() => push({ k: 'trend' })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
         </LoadGuard>
       )}
