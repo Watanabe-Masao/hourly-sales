@@ -9,10 +9,10 @@ export const SideCtx = createContext<{ side: boolean; anim?: boolean }>({ side: 
  */
 export const PageCtx = createContext(false);
 /**
- * B：通常の画面の ‹ と × の役割を分ける。‹＝ひとつ戻る（端末の「戻る」と同じ）、×＝すべて閉じて表に戻る。
+ * 通常の画面の ‹ と × の役割：‹＝ひとつ戻る（端末の「戻る」と同じ）、×＝すべて閉じて表に戻る。
  * 画面の中に出す選択（商品を選ぶなど）には渡さない（そちらの × は、その選択を閉じるだけ）
  */
-export const PageNavCtx = createContext<{ back: () => void; exit: () => void } | null>(null);
+export const PageNavCtx = createContext<{ back: () => void; exit: () => void; /** 下の切り替えがあり、戻る先が表だけのとき：‹ と × は出さない（下の「表」で戻れる） */ bare?: boolean } | null>(null);
 
 /** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
 export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
@@ -45,9 +45,9 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
     return (
       <section className="pg" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
         <div className="shh pgh">
-          {(onBack || nav) && <button className="ib" aria-label="ひとつ戻る" onClick={onBack ?? nav!.back}>‹</button>}
+          {(onBack || (nav && !nav.bare)) && <button className="ib" aria-label="ひとつ戻る" onClick={onBack ?? nav!.back}>‹</button>}
           <div className="tt">{title}<small>{sub}</small></div>
-          <button className="ib" onClick={nav ? nav.exit : onClose} aria-label="閉じて表に戻る">×</button>
+          {!nav?.bare && <button className="ib" onClick={nav ? nav.exit : onClose} aria-label="閉じて表に戻る">×</button>}
         </div>
         <PageNavCtx.Provider value={null}><div className={'shb' + (busy ? ' busy' : '')}>{children}</div></PageNavCtx.Provider>
         {foot}
@@ -56,7 +56,7 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
   return (
     // 引き出しは上の並び（≡ のある段）の下から出す。上の並びは見えたまま・押せるまま（≡ でまた閉じられる）
     <div className={'sh on' + (sd.side ? ' side' : '') + (sd.side && sd.anim ? ' anim' : '')}
-      style={sd.side ? ({ '--dtop': `${Math.max(0, Math.round(document.querySelector('.nav')?.getBoundingClientRect().bottom ?? 0))}px` } as CSSProperties) : undefined}>
+      style={sd.side ? ({ '--dtop': `${Math.max(0, Math.round(document.querySelector('.nav, .top2')?.getBoundingClientRect().bottom ?? 0))}px` } as CSSProperties) : undefined}>
       <div className="bd" onClick={onClose} />
       <div className="pn cpn" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={pn}>
         <div className="shh">

@@ -148,7 +148,7 @@ export function CellPanel({ init, pdates, tableHours, tableColors, tableLevel, o
     sel: dSelN, drag: dragD, line, lineVals: dIdx.map((k) => serD[k][mi]), rateCells: dIdx.map((k) => serD[k]), fmt, axis: yAxis,
   }) : null), [data, dSelN, dragD?.[0], dragD?.[1], line, hlOk, ids, mi, v.unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 見出しの ‹：見出しの項目の移動だけを戻す（B では、端末の「戻る」でも同じように戻る）
+  // 見出しの ‹：見出しの項目の移動だけを戻す（端末の「戻る」でも同じように戻る）
   const back = () => {
     if (!stack.length) return;
     const n = stack[stack.length - 1];
