@@ -18,6 +18,8 @@ export type Dataset = {
   hours: number[]; // データにある時間帯（開始時刻）
   importedAt: string;
   files: string[];
+  /** 同じ単品をまとめたときの目印（集計に使うデータにだけ付く。保存するデータには無い。lib/groups.ts） */
+  groups?: import('../lib/groups').GroupInfo[];
 };
 
 /** ファイルの間でひと息つく（進み具合を画面に出せるように） */

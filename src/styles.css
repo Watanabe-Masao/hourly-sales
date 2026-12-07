@@ -905,3 +905,58 @@ button { font: inherit; color: inherit; }
 .gbhx .gbhp b { color: var(--ink); }
 .gbhx .gbhx { margin-left: 0; background: color-mix(in srgb, var(--co) 9%, transparent); }
 .gbhl { margin: 4px 0 6px 10px; font-size: 12px; }
+
+/* 同じ単品をまとめる */
+/* 表の名前を左へスワイプ：名前の右にチェックの四角が現れる（右へスワイプ＝外すチェックは左に出る） */
+.tb.swg.swl:not(.chk):not(.mg) tbody tr:not(.sum) td.nm::before { content: none; }
+.tb.swg.swl:not(.chk):not(.mg) tbody tr.leaf td.nm::after { content: "✓"; color: transparent; font: 900 14px/18px sans-serif; text-align: center; position: absolute; right: 8px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 6px; border: 2px solid var(--mut); box-sizing: border-box; opacity: var(--swo, 0); }
+.tb.swg.swl.arm:not(.chk):not(.mg) tbody tr.leaf td.nm::after { background: var(--co); border-color: var(--co); color: #fff; }
+.tb.swg.mg tbody .mk2 { opacity: calc(1 - var(--swn, 0)); }
+.tb.mg.arm tbody .mk2 { opacity: .25; }
+.tb.mg .nw .tx { flex: 1; }
+.tb.mg tbody tr.leaf td.nm { cursor: pointer; }
+.ck2.mk2 { margin: -8px -10px -8px -6px; }
+/* まとめた単品の小さな印（コードの代わりに出す） */
+.gmk { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--co) 55%, transparent); border-radius: 8px; color: var(--link) !important; font-size: 10px !important; line-height: 14px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+.tb .tx small.gmk { display: block; width: fit-content; margin: 2px 0 0; }
+/* 左へ引くときは、名前は少しだけ動かす（名前が左に切れて読めなくならないように）。四角は右から現れる */
+.tb.swg.swl:not(.mg) tbody tr:not(.sum) td.nm .nw { transform: translateX(calc(var(--sw) * .35)); }
+/* 表の下の帯：選んだ数・名前・まとめる */
+.mgb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 16; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--zone); border-top: 2px solid var(--co); box-shadow: 0 -6px 18px rgba(0,0,0,.28); font-size: 13px; }
+.app.nb .mgb { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
+.mgb1 { display: flex; align-items: center; gap: 8px; }
+.mgb1 span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mut); }
+.mgb1 b { color: var(--ink); }
+.mgb button { flex: none; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 20px; background: none; color: var(--ink); font-size: 13px; cursor: pointer; }
+.mgb2 { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.mgb2 label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mgb2 input, .grf input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font-size: 16px; }
+.mgb2 button[type=submit], .grf button[type=submit] { border-color: var(--co); background: var(--co); color: #fff; font-weight: 700; }
+.mgb button:disabled, .grf button:disabled, .grg button:disabled { opacity: .5; }
+.mgb .err { margin: 6px 0 0; }
+/* 帯の分だけ、表の下をあける（最後の行が隠れないように） */
+.wrap:has(+ .mgb) { padding-bottom: 110px; }
+/* まとめた単品・候補の一覧 */
+.grn { margin: 0 0 12px; font-size: 13px; line-height: 1.6; color: var(--mut); }
+.grn b { color: var(--ink); }
+.grs { margin: 0 0 18px; }
+.grs h3 { margin: 0 0 6px; font-size: 15px; }
+.grs h3 small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--mut); }
+.grs > .mut { margin: 0 0 8px; font-size: 12px; line-height: 1.6; }
+.grg, .grc { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--zone); }
+.grg summary { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-height: 44px; padding: 6px 12px; cursor: pointer; }
+.grg summary span { flex-basis: 100%; font-size: 11px; color: var(--mut); }
+.grg ul, .grc ul { list-style: none; margin: 0; padding: 0 12px; }
+.grg li, .grc li label { display: flex; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--line); font-size: 13px; }
+.grg li > span, .grc li label > span { flex: 1; min-width: 0; }
+.grg li small, .grc li small { margin-left: 6px; font-size: 10px; color: var(--mut); }
+.grc li em { flex: none; font-style: normal; font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.grc li input { flex: none; width: 20px; height: 20px; accent-color: var(--co); }
+.grg button, .grf button { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 18px; background: none; color: var(--ink); font-size: 12px; cursor: pointer; }
+.grb { display: flex; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
+.grw { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 12px 6px; font-size: 11px; color: var(--mut); }
+.grw b { font-size: 12px; color: var(--ink); }
+.grf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
+.grf label { flex: none; font-size: 12px; color: var(--mut); }
+.grf input { flex: 1 1 calc(100% - 48px); }
+.grf .no { margin-left: auto; color: var(--mut); }

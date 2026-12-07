@@ -1,7 +1,7 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
-import { loadIntoDuck } from '../data/duck';
+import { showData } from '../data/show';
 import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
@@ -30,6 +30,8 @@ import { SideCtx, PageCtx, PageNavCtx } from './Shell';
 import { useVariant } from './variant';
 import { useBack } from './useBack';
 import { TableSettings } from './TableSettings';
+import { MergeBar } from './MergeBar';
+import { Groups } from './Groups';
 import { BACK } from '../lib/back';
 import { useTheme, type Theme } from './theme';
 import { TargetCtx, scopeView, viewScope, type Target } from './target';
@@ -58,18 +60,17 @@ type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo; root?: boolean } | { k: 'so'
 
 export function App() {
   const ds = useApp((s) => s.ds);
-  const setDs = useApp((s) => s.setDs);
   const [boot, setBoot] = useState(true);
   const [imp, setImp] = useState(false);
   const [bootErr, setBootErr] = useState<string | null>(null);
 
   useEffect(() => {
     loadDataset()
-      .then(async (d) => { if (d) { await loadIntoDuck(d); setDs(d); } })
+      .then(async (d) => { if (d) await showData(d); })
       // 起動時の失敗は「データなし」と見分けて伝える（読み込み直して上書きしてしまわないように）
       .catch((e: unknown) => setBootErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setBoot(false));
-  }, [setDs]);
+  }, []);
 
   if (boot) return <div className="imp"><p className="prog">準備しています…</p></div>;
   if (bootErr && !ds) return (
@@ -166,7 +167,20 @@ function Main({ onImport }: { onImport: () => void }) {
   // 指定の一覧（①〜⑥）。各段の選択を閉じると、一覧が開いたままなのでそこに戻る
   const [steps, setSteps] = useState(false);
   const [stepsAnim, setStepsAnim] = useState(false);
-  const [chk, setChk] = useState(false);
+  const [chk, setChk0] = useState(false);
+  // 同じ単品をまとめる：表でのチェックの表示・選んだ商品（選んだ順）・まとめた単品と候補の一覧
+  const [mg, setMg0] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [grp, setGrp] = useState(false);
+  // 外すチェックと、まとめるチェックは、どちらか片方だけ
+  const setChk = (on: boolean) => { setChk0(on); if (on) setMg0(false); };
+  const setMg = (on: boolean) => { setMg0(on); setPicked([]); if (on) setChk0(false); };
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
+  // データが入れ替わると商品の番号が変わるので、選んだものは空にする
+  useEffect(() => { setPicked([]); }, [ds]);
+  // データが入れ替わったら（同じ単品をまとめた・解いた）、開いているグラフなどは閉じて表に戻す（商品の番号が変わるため）
+  const dsRef = useRef(ds);
+  useEffect(() => { if (dsRef.current === ds) return; dsRef.current = ds; setOvs([]); setPeek(null); }, [ds]);
   // B：表の設定（下から出る低いシート）
   const [tset, setTset] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
@@ -195,6 +209,8 @@ function Main({ onImport }: { onImport: () => void }) {
   useBack(steps, () => setSteps(false), BACK.steps);
   useBack(tset, () => setTset(false), BACK.steps);
   useBack(chk, () => setChk(false), BACK.check);
+  useBack(mg, () => setMg(false), BACK.check);
+  useBack(grp, () => setGrp(false), BACK.cond);
   // B：下の切り替えで開いた見方は、表と同じ階層を見ている。戻るは「上の階層へ」が先で、いちばん上まで来たら表へ戻る
   const tabRoot = isB && ovs.length === 1 && (ovs[0].k === 'so' || ((ovs[0].k === 'cell' || ovs[0].k === 'mx') && !!ovs[0].root));
   useBack(ovs.length, pop, tabRoot ? BACK.tab : BACK.page);
@@ -306,9 +322,10 @@ function Main({ onImport }: { onImport: () => void }) {
             {([['auto', '自動'], ['dark', '暗い'], ['light', '明るい']] as [Theme, string][]).map(([k, l]) => <button key={k} aria-pressed={theme.t === k} onClick={() => theme.set(k)}>{l}</button>)}</div>
           <div className="menuth" role="group" aria-label="配置（試し中）"><span className="mut">配置（試し中）：新しい配置では、上の帯を小さくして、下で 表・グラフ・日×時間帯・売り切れ を切り替えます</span>
             {([['a', '今までどおり'], ['b', '新しい配置を試す']] as const).map(([k, l]) => <button key={k} aria-pressed={ab === k} onClick={() => { if (ab === k) return; setAb(k); setMenu(false); toast(k === 'b' ? '新しい配置にしました（「⋯」でいつでも戻せます）' : '今までどおりの配置に戻しました'); }}>{l}</button>)}</div>
+          <button onClick={() => { setMenu(false); setGrp(true); }}>同じ単品をまとめる（まとめた単品・候補）{ds.groups?.length ? `：${ds.groups.length}件` : ''}</button>
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
           <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
-          <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
+          <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件・同じ単品のまとめなどの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
         </div>
       )}
       {/* グラフと内訳などを開いている間は、表の部分を隠して（消さずに）その場所に出す。戻ると表は離れたときのまま */}
@@ -345,7 +362,8 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => changeView('すべて集計に戻しました', () => set({ ex: [] }))}>すべて戻す</button>
         </div>
       )}
-      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} wrapRef={wrapRef} />{!isB && <NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} />}</> : <p className="mut pad">集計中…</p>}</main>
+      <main className="wrap" ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} />{!isB && <NextSteps data={data} onCell={openCell} onStockout={() => openSo()} onWeekday={() => push({ k: 'mx', sc: baseScope(v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT), mode: 'wd' })} />}</> : <p className="mut pad">集計中…</p>}</main>
+      {mg && !pageOpen && <MergeBar ids={picked} onDone={() => setPicked([])} onClose={() => setMg(false)} onList={() => setGrp(true)} />}
       </div>
       <TargetCtx.Provider value={fromHead && (sheet || cal) ? null : target}>
       <SideCtx.Provider value={{ side: true, anim: stepsAnim }}>
@@ -361,6 +379,7 @@ function Main({ onImport }: { onImport: () => void }) {
       <SideCtx.Provider value={{ side: true }}>
         <Sheets kind={sheet} onClose={() => setSheet(null)} />
         {cond && <CondSheet onClose={() => setCond(false)} />}
+        {grp && <Groups onClose={() => setGrp(false)} />}
         {scope && <ScopePick onClose={() => setScope(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
@@ -369,7 +388,8 @@ function Main({ onImport }: { onImport: () => void }) {
       {isB && tset && (
         <TableSettings page={pageOpen} onClose={() => setTset(false)}
           onCond={() => { setTset(false); setFromHead(false); setCond(true); }}
-          onCheck={() => { setTset(false); if (!chk) startCheck(); }} />
+          onCheck={() => { setTset(false); if (!chk) startCheck(); }}
+          onGroups={() => { setTset(false); setGrp(true); }} />
       )}
       <PageCtx.Provider value={true}>
       <PageNavCtx.Provider value={{ back: pop, exit: exitAll, bare: isB && ovs.length === 1 }}>

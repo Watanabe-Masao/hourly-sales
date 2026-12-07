@@ -43,9 +43,12 @@ function restore(): View {
 }
 
 type St = {
+  /** 画面と集計が使うデータ（同じ単品のまとめを当てたあと） */
   ds: Dataset | null;
+  /** 取り込んだままのデータ（端末に保存してあるもの。あとからデータを足すときは、こちらに足す） */
+  raw: Dataset | null;
   v: View;
-  setDs: (d: Dataset | null) => void;
+  setDs: (d: Dataset | null, raw?: Dataset | null) => void;
   set: (p: Partial<View> | ((v: View) => Partial<View>)) => void;
 };
 
@@ -55,15 +58,16 @@ function save(v: View) {
 
 export const useApp = create<St>((set) => ({
   ds: null,
+  raw: null,
   v: restore(),
   // データを入れ替えたら、表の条件を新しい番号に付け直す（日・店・項目の番号が変わるため）
-  setDs: (ds0) => set((s) => {
-    const ds = ds0 && relabel(ds0);
-    if (!ds || s.ds === ds0) return { ds };
-    if (!s.ds) { const fix = sanitizeView(ds, s.v); if (!Object.keys(fix).length) return { ds }; const v = { ...s.v, ...fix }; save(v); return { ds, v }; }
+  setDs: (ds0, raw0) => set((s) => {
+    const ds = ds0 && relabel(ds0), raw = ds0 ? raw0 ?? ds0 : null;
+    if (!ds || s.ds === ds0) return { ds, raw };
+    if (!s.ds) { const fix = sanitizeView(ds, s.v); if (!Object.keys(fix).length) return { ds, raw }; const v = { ...s.v, ...fix }; save(v); return { ds, raw, v }; }
     const v = { ...s.v, ...remapView(s.ds, ds, s.v) };
     save(v);
-    return { ds, v };
+    return { ds, raw, v };
   }),
   set: (p) => set((s) => {
     const v = { ...s.v, ...(typeof p === 'function' ? p(s.v) : p) };
