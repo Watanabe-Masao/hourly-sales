@@ -376,7 +376,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours} tableColors={colors} tableLevel={data.level}
-          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })} onTrend={() => push({ k: 'trend' })}
+          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
         </LoadGuard>
       )}
