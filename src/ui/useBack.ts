@@ -19,5 +19,6 @@ export function useBack(n: number | boolean, fn: () => void, prio: number) {
     own.current = o;
     return () => { if (o) back?.remove(o); own.current = null; };
   }, [prio]);
-  useEffect(() => { if (own.current) back?.set(own.current, count); }, [count]);
+  // 強さが変わると持ち主を作り直すので、数も入れ直す
+  useEffect(() => { if (own.current) back?.set(own.current, count); }, [count, prio]);
 }

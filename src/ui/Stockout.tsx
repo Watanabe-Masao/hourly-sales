@@ -13,7 +13,7 @@ import { money } from '../lib/fmt';
 import { LastSale } from './LastSale';
 import { SoTrend, useItemTrend } from './SoTrend';
 
-export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't' };
+export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't'; /** B：まとめ方（0〜2＝部門・ライン・クラスごと、3＝単品ごと。未指定なら自動） */ lv?: number; /** B：見方（list＝どこで、when＝いつ止まるか）と、いつ の並べ方（d＝日ごと、w＝週ごと） */ vw?: 'list' | 'when'; wg?: 'd' | 'w' };
 
 export function Stockout({ init, onChange, onClose, onOpenCell }: {
   init: SoState; onChange: (s: SoState) => void; onClose: () => void; onOpenCell: (sc: Scope) => void;
@@ -149,7 +149,7 @@ function SoList({ ds, res, C, it, onPick }: { ds: { hours: number[]; levels: [st
  * 店全体の最終販売の一覧（縦：日、横：店）。その日に店の全商品で最後に売れた時台（営業時間ではない）。
  * その店のいつも（期間でいちばん多い時台）より早い日に「早」と印。売上の無い日は「記録なし」。タップでその店・日の売り切れの疑いへ
  */
-function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d: number | null; onPick: (st: number, d: number) => void }) {
+export function CloseTable({ pd, st, d, onPick }: { pd: number[]; st: number | null; d: number | null; onPick: (st: number, d: number) => void }) {
   const ds = useApp((s) => s.ds)!;
   const q = useSql(ds.stores.map((_, i) => closeSql(i, pd)), (rs) => rs.map((r) => new Map(r.map((z) => [Number(z.d), Number(z.c)]))));
   const usual = (q.data ?? []).map((m) => {
