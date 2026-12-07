@@ -28,6 +28,7 @@ import { ScopePick } from './ScopePick';
 import { SideCtx, PageCtx, PageNavCtx } from './Shell';
 import { useVariant } from './variant';
 import { useBack } from './useBack';
+import { TableSettings } from './TableSettings';
 import { BACK } from '../lib/back';
 import { useTheme, type Theme } from './theme';
 import { TargetCtx, scopeView, viewScope, type Target } from './target';
@@ -165,6 +166,8 @@ function Main({ onImport }: { onImport: () => void }) {
   const [steps, setSteps] = useState(false);
   const [stepsAnim, setStepsAnim] = useState(false);
   const [chk, setChk] = useState(false);
+  // B：表の設定（下から出る低いシート）
+  const [tset, setTset] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
   // 配置の A/B（B＝試し中の新しい配置：上の帯を小さく、下で見方を切り替える）
   const ab = useVariant((s) => s.ab), setAb = useVariant((s) => s.set);
@@ -174,7 +177,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const [fromHead, setFromHead] = useState(false);
   const openHead = (k: 'store' | 'date' | 'hour') => {
     const same = fromHead && (k === 'store' ? sheet === 'store' : cal === (k === 'date' ? 'd' : 'h'));
-    setSteps(false); setCond(false); setSheet(null); setCal(null); setMenu(false);
+    setSteps(false); setCond(false); setSheet(null); setCal(null); setMenu(false); setTset(false);
     if (same) return; // 開いているものをもう一度押したら閉じる
     setFromHead(true);
     if (k === 'store') setSheet('store'); else setCal(k === 'date' ? 'd' : 'h');
@@ -189,6 +192,7 @@ function Main({ onImport }: { onImport: () => void }) {
   useBack(cond, () => setCond(false), BACK.cond);
   useBack(!!sheet, () => setSheet(null), BACK.sheet);
   useBack(steps, () => setSteps(false), BACK.steps);
+  useBack(tset, () => setTset(false), BACK.steps);
   useBack(chk, () => setChk(false), BACK.check);
   useBack(ovs.length, pop, BACK.page);
   useBack(v.path.length + (v.flat != null ? 1 : 0), upLevel, BACK.table);
@@ -196,7 +200,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const curNode: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
   const tab: TabKey | null = !ovs.length ? 'table' : ovs[0].k === 'cell' ? 'graph' : ovs[0].k === 'mx' ? 'mx' : ovs[0].k === 'so' ? 'so' : null;
   const goTab = (k: TabKey) => {
-    setSteps(false); setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false);
+    setSteps(false); setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false); setTset(false);
     setGen((g) => g + 1);
     setOvs(k === 'table' ? [] : k === 'graph' ? [{ k: 'cell', sc: baseScope(curNode), root: true }] : k === 'mx' ? [{ k: 'mx', sc: baseScope(curNode), root: true }] : [{ k: 'so', st: { st: null, d: null, it: null } }]);
     window.scrollTo(0, 0);
@@ -256,8 +260,10 @@ function Main({ onImport }: { onImport: () => void }) {
         <header className="top2">
           <div className="tr1">
             <p className="hc hc2">{chips}</p>
-            <button className="ib" aria-label="データと設定" aria-expanded={menu} onClick={() => setMenu((x) => !x)}>⋯</button>
-            {stepsBtn}
+            <button className="ib" aria-label="データと設定" aria-expanded={menu} onClick={() => { setTset(false); setMenu((x) => !x); }}>⋯</button>
+            <button className="ib stpo" aria-label={pageOpen ? '表示の設定を開く' : '表の設定（列・行・数字・対比）を開く'} aria-expanded={tset} onClick={() => { setMenu(false); setSheet(null); setCal(null); setCond(false); setTset((x) => !x); }}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8m5 0h3M4 12h3m5 0h8M4 18h10m5 0h1" /><circle cx="14.5" cy="6" r="2" /><circle cx="9.5" cy="12" r="2" /><circle cx="16.5" cy="18" r="2" /></svg>
+            </button>
           </div>
           {!pageOpen && (
             <div className="tr2">
@@ -297,7 +303,6 @@ function Main({ onImport }: { onImport: () => void }) {
             {([['auto', '自動'], ['dark', '暗い'], ['light', '明るい']] as [Theme, string][]).map(([k, l]) => <button key={k} aria-pressed={theme.t === k} onClick={() => theme.set(k)}>{l}</button>)}</div>
           <div className="menuth" role="group" aria-label="配置（試し中）"><span className="mut">配置（試し中）：新しい配置では、上の帯を小さくして、下で 表・グラフ・日×時間帯・売り切れ を切り替えます</span>
             {([['a', '今までどおり'], ['b', '新しい配置を試す']] as const).map(([k, l]) => <button key={k} aria-pressed={ab === k} onClick={() => { if (ab === k) return; setAb(k); setMenu(false); toast(k === 'b' ? '新しい配置にしました（「⋯」でいつでも戻せます）' : '今までどおりの配置に戻しました'); }}>{l}</button>)}</div>
-          {isB && !pageOpen && <button onClick={() => { setMenu(false); startCheck(); }}>{chk ? '外す行を選ぶのを終える' : '集計から外す行を選ぶ'}</button>}
           <button onClick={() => { setMenu(false); onImport(); }}>別のデータを読み込む</button>
           <button onClick={() => { setMenu(false); resetHints(); toast('操作のヒントを、また最初から出します'); }}>操作のヒントをもう一度見る</button>
           <button className="danger" onClick={async () => { if (confirm('この端末に保存した売上データと、表の条件などの設定をすべて消しますか？')) { await clearDataset(); resetView(); location.reload(); } }}>保存したデータを消す</button>
@@ -358,6 +363,12 @@ function Main({ onImport }: { onImport: () => void }) {
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       </SideCtx.Provider>
       </TargetCtx.Provider>
+      {isB && tset && (
+        <TableSettings page={pageOpen} onClose={() => setTset(false)}
+          onCond={() => { setTset(false); setFromHead(false); setCond(true); }}
+          onCheck={() => { setTset(false); if (!chk) startCheck(); }}
+          onTrend={() => { setTset(false); if (top?.k !== 'trend') push({ k: 'trend' }); }} />
+      )}
       <PageCtx.Provider value={true}>
       <PageNavCtx.Provider value={{ back: pop, exit: exitAll, bare: isB && ovs.length === 1 }}>
       {isB && top?.k === 'cell' && top.root && ovs.length === 1 && data && (

@@ -15,12 +15,15 @@ export const PageCtx = createContext(false);
 export const PageNavCtx = createContext<{ back: () => void; exit: () => void; /** 下の切り替えがあり、戻る先が表だけのとき：‹ と × は出さない（下の「表」で戻れる） */ bare?: boolean } | null>(null);
 
 /** 重なり画面の枠：開いたらパネルへフォーカス、閉じたら元へ戻す。Escape で閉じる。Tab はパネルの中だけを回る */
-export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, children }: {
-  titleId: string; title: ReactNode; sub: ReactNode; onClose: () => void; onBack?: () => void; foot?: ReactNode; busy?: boolean; children: ReactNode;
+export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, low, children }: {
+  titleId: string; title: ReactNode; sub: ReactNode; onClose: () => void; onBack?: () => void; foot?: ReactNode; busy?: boolean;
+  /** 下から出る低いシート：後ろを暗くしない（後ろの表が見えたまま、選ぶたびに変わるのを見られる）。引き出し・通常の画面の中でも、この形で出す */ low?: boolean;
+  children: ReactNode;
 }) {
   const pn = useRef<HTMLDivElement>(null);
-  const sd = useContext(SideCtx);
-  const page = useContext(PageCtx);
+  const sd0 = useContext(SideCtx);
+  const sd = low ? { side: false, anim: false } : sd0;
+  const page = useContext(PageCtx) && !low;
   const nav = useContext(PageNavCtx);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -55,7 +58,7 @@ export function Shell({ titleId, title, sub, onClose, onBack, foot, busy, childr
     );
   return (
     // 引き出しは上の並び（≡ のある段）の下から出す。上の並びは見えたまま・押せるまま（≡ でまた閉じられる）
-    <div className={'sh on' + (sd.side ? ' side' : '') + (sd.side && sd.anim ? ' anim' : '')}
+    <div className={'sh on' + (low ? ' low' : '') + (sd.side ? ' side' : '') + (sd.side && sd.anim ? ' anim' : '')}
       style={sd.side ? ({ '--dtop': `${Math.max(0, Math.round(document.querySelector('.nav, .top2')?.getBoundingClientRect().bottom ?? 0))}px` } as CSSProperties) : undefined}>
       <div className="bd" onClick={onClose} />
       <div className="pn cpn" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={pn}>

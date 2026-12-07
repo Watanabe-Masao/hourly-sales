@@ -693,3 +693,22 @@ button { font: inherit; color: inherit; }
 .calb .calg .d { min-height: 48px; }
 .calb .calg .d[aria-disabled] { opacity: .35; }
 .calh { margin: 8px 0 0; min-height: 1.5em; }
+
+/* B：表の設定。下から出る低いシート（後ろを暗くしない）。その場で選ぶ横並びと、別の画面へ行く行 */
+.sh.low .bd { background: transparent; }
+.sh.low .pn { max-height: 72dvh; border-top: 1px solid var(--line); box-shadow: 0 -10px 28px rgba(0,0,0,.22); }
+.sh.low .shh { padding: 6px 12px 4px; border-bottom: 0; }
+.sh.low .shh .ib { height: 34px; min-width: 34px; }
+.sh.low .shb { padding-top: 2px; }
+.tsr { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tsr > span { flex: none; width: 34px; font-size: 12px; color: var(--mut); }
+.tsg { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.tsg button { flex: 1; min-width: 0; min-height: 34px; padding: 0 2px; border: 0; border-radius: 7px; background: none; color: var(--mut); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.tsg button[aria-pressed=true] { background: var(--co); color: #fff; font-weight: 700; }
+.tsg button:disabled { opacity: .35; cursor: default; }
+.tsl { display: flex; align-items: center; width: 100%; min-height: 40px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.tsl span { flex: 1; min-width: 0; }
+.tsl small { margin-left: 8px; font-size: 12px; color: var(--mut); }
+.tsl i { flex: none; font-style: normal; color: var(--mut); }
+.tsm { padding-bottom: 4px; }
+.tsm .tsr { margin: 12px 0 0; }
