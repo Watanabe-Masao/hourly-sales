@@ -385,9 +385,7 @@ function Detail({ r, pd, day, onGraph, onDay }: { r: Row; pd: number[]; day: num
   const t = useItemTrend(r.st, r.i, tds);
   const pts = t.data ?? [];
   const bad = pts.filter((p) => (p.gap ?? 0) >= 2), act = pts.filter((p) => p.l != null).length;
-  // 「たびたび」と言うのは、3日以上あって、売れた日の2割以上のときだけ（長い期間の数日を、たびたびと言わない）
   const nBad = r.kind === 'sum' ? r.days.length : bad.length, nAct = r.kind === 'sum' ? r.sold.size : act;
-  const often = nBad >= 3 && nBad / Math.max(1, nAct) >= 0.2;
   return (
     <div className="sobt">
       {t.error && <p className="err">集計できませんでした：{t.error}</p>}
@@ -400,7 +398,9 @@ function Detail({ r, pd, day, onGraph, onDay }: { r: Row; pd: number[]; day: num
               <DayStrip ds={ds} dates={tds} bad={bad.map((p) => p.d)} sold={new Set(pts.filter((p) => p.l != null).map((p) => p.d))} />
             </>
           )}
-          <p className="rd2">{often ? 'たびたび早く止まっています。発注量そのものが少ない可能性があります。' : nBad ? '一部の日だけです。その日の需要の読み違いかもしれません。' : 'ふだんは、店全体の最終販売の近くまで売れています。'}</p>
+          {/* 言うのは事実まで。回数だけでは「発注量が少ない」のか「その日だけ需要が多かった」のかは区別できない */}
+          {day == null && <p>売れた{nAct}日のうち <b>{nBad}日</b> は、店より2時間以上早く止まっている</p>}
+          <p className="rd2">売り逃しの数と金額は、ほかの売れた日{r.ref != null ? `（比べるのに使えた日 ${r.ref}日）` : ''}の売れ方から出した目安です。早く止まった理由（発注量が少ない・その日だけよく売れた・売り場に出ていなかった など）は、この数字だけでは分かりません。</p>
           {day == null && r.kind === 'sum' && r.days.length > 0 && (
             <div className="sobc" role="group" aria-label="早く止まった日（押すとその日へ）">
               {r.days.slice(-8).map((d) => <button key={d} onClick={() => onDay(d)}>{ds.dates[d].label}</button>)}
