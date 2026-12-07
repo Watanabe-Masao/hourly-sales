@@ -9,7 +9,10 @@ import { presets, periodDates, hourLabel } from '../lib/period';
 import { exWhere, nodeWhere, openDaysSql, type Node } from '../lib/scope';
 import { fmtInt } from '../lib/fmt';
 import { Shell } from './Shell';
-import { changeView } from './toast';
+import { changeView, toast } from './toast';
+import { useVariant } from './variant';
+import { buzz } from './useSwipe';
+import type { Dataset } from '../data/importer';
 import { SqlNote } from './SqlNote';
 import { selWhere } from '../lib/cond';
 
@@ -23,6 +26,9 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const tg = useTarget();
   const { v, set } = tg;
   const titleId = useId();
+  // B（試し中）：選んだらすぐ表に反映する（× はただ閉じる）。開いたときの指定を覚えておき、閉じるときに「元に戻す」を出す
+  const isB = useVariant((s) => s.ab) === 'b';
+  const v0 = useRef(v);
   const pd0 = periodDates(ds, v.period, v.from, v.to);
   const hs = ds.hours;
   // 下書き（決定まで表は変えない）
@@ -63,7 +69,9 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     ([r]) => new Map(r.map((z) => [Number(z.h), Number(z.a)])));
   const dmax = Math.max(1, ...(dq.data ? [...dq.data.day.values()] : [1]));
 
-  const pickPreset = (k: string) => { const d = periodDates(ds, k); setP(k); setF(d[0]); setT(d[d.length - 1]); setPend(false); const m = months.findIndex((g) => [...g.days.values()].includes(d[0])); if (m >= 0) setMi(m); };
+  const pickPreset = (k: string) => { const d = periodDates(ds, k); setP(k); setF(d[0]); setT(d[d.length - 1]); setPend(false); const m = months.findIndex((g) => [...g.days.values()].includes(d[0])); if (m >= 0) setMi(m); if (isB) set({ period: k }); };
+  /** B：日を選んだ（lo＝hi なら1日） */
+  const pickDays = (lo: number, hi: number) => { setP('custom'); setF(lo); setT(hi); setPend(false); set(lo === hi ? { period: `d:${lo}` } : { period: 'custom', from: lo, to: hi }); };
   const tapDay = (i: number) => {
     if (!pend) { setF(i); setT(i); setPend(true); setP('custom'); return; }
     setT(i); setPend(false); setP('custom');
@@ -85,15 +93,33 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     changeView(`${dTxt}・${hTxt}にしました`, () => set({ ...per, h1: nh1, h2: nh2 }), tg);
   };
 
+  // B：時間帯は、つまみを止めてから少し待って反映する（動かしている間じゅう集計し直さない）
+  const nh1 = allDay ? null : x, nh2 = allDay ? null : y;
+  useEffect(() => {
+    if (!isB || tab !== 'h' || (nh1 === v.h1 && nh2 === v.h2)) return;
+    const tm = setTimeout(() => set({ h1: nh1, h2: nh2 }), 350);
+    return () => clearTimeout(tm);
+  }, [isB, tab, nh1, nh2]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeB = () => {
+    const o = v0.current;
+    if (tab === 'h' && (nh1 !== v.h1 || nh2 !== v.h2)) set({ h1: nh1, h2: nh2 }); // 待っている途中で閉じても反映する
+    onClose();
+    const per = tab === 'd' ? [v.period, v.period === 'custom' ? v.from : 0, v.period === 'custom' ? v.to : 0] : [o.period, 0, 0];
+    const same = per[0] === o.period && (o.period !== 'custom' || (per[1] === o.from && per[2] === o.to)) && (tab === 'd' || (nh1 === o.h1 && nh2 === o.h2));
+    if (!same) toast(`${tab === 'd' ? dTxt : hTxt}にしました`, () => { set({ period: o.period, from: o.from, to: o.to, h1: o.h1, h2: o.h2 }); toast('元に戻しました'); });
+  };
+
   const g = months[mi];
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub={`${tab === 'd' ? `${dTxt}・${b - a + 1}日間` : hTxt}。閉じると表に反映`} onClose={decide}>
+    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub={`${tab === 'd' ? `${dTxt}・${b - a + 1}日間` : hTxt}${isB ? '' : '。閉じると表に反映'}`} onClose={isB ? closeB : decide}>
       {/* 日付と時間帯は指定の②・③で別々に開くので、ここで切り替えるボタンは置かない */}
       {tab === 'd' ? (
         <>
           <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
           <SqlNote q={dq} what="日ごとの売上の集計" />
-          {g && (
+          {isB ? (
+            <DaysB ds={ds} months={months} a={a} b={b} day={dq.data?.day ?? null} open={dq.data?.open ?? null} dmax={dmax} onPick={pickDays} />
+          ) : g && (
             <div className="cal">
               <div className="calm">
                 <button className="ib" aria-label="前の月" disabled={mi === 0} onClick={() => setMi(mi - 1)}>‹</button>
@@ -128,6 +154,88 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
         </>
       )}
     </Shell>
+  );
+}
+
+type Month = { key: string; m: number; lead: number; days: Map<number, number>; max: number };
+
+/**
+ * B：月を縦に続けて並べる（月をまたぐ範囲も1回で選べる）。
+ *  ・タップ＝その1日　・横になぞる＝範囲（なぞり始めたら、そのまま上下の週へも伸ばせる。縦に動かし始めたらスクロール）
+ *  ・Shift を押しながら選ぶと、はじめの日からそこまでの範囲（キーボード・マウス用）
+ */
+function DaysB({ ds, months, a, b, day, open, dmax, onPick }: {
+  ds: Dataset; months: Month[]; a: number; b: number; day: Map<number, number> | null; open: Set<number> | null; dmax: number; onPick: (lo: number, hi: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pv, setPv] = useState<[number, number] | null>(null); // なぞっている途中の範囲
+  const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
+  const dragged = useRef(false);
+  // 開いたとき、選んでいる日が見える位置へ
+  useEffect(() => { box.current?.querySelector(`[data-i="${a}"]`)?.scrollIntoView({ block: 'center' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const at = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-i]');
+    return el && box.current?.contains(el) ? Number(el.dataset.i) : null;
+  };
+  const down = (e: React.PointerEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
+    if (!el || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    g.current = { i0: Number(el.dataset.i), x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+    dragged.current = false;
+  };
+  const move = (e: React.PointerEvent) => {
+    const s = g.current;
+    if (!s) return;
+    if (!s.on) {
+      const dx = Math.abs(e.clientX - s.x), dy = Math.abs(e.clientY - s.y);
+      if (dy > 10 && dy > dx) { g.current = null; return; } // 縦に動かし始めたらスクロール
+      if (dx < 8) return;
+      s.on = true; dragged.current = true;
+      try { box.current?.setPointerCapture(s.id); } catch { /* 取れなくても続ける */ }
+      buzz();
+      setPv([s.i0, s.i0]);
+    }
+    const i = at(e.clientX, e.clientY);
+    if (i == null) return;
+    const lo = Math.min(s.i0, i), hi = Math.max(s.i0, i);
+    setPv((p) => (p && p[0] === lo && p[1] === hi ? p : [lo, hi]));
+  };
+  const end = (commit: boolean) => {
+    const s = g.current;
+    g.current = null;
+    if (commit && s?.on && pv) onPick(pv[0], pv[1]);
+    setPv(null);
+    setTimeout(() => { dragged.current = false; }, 60); // なぞった直後のタップ扱いを捨てる
+  };
+  const lo = pv ? pv[0] : a, hi = pv ? pv[1] : b;
+  return (
+    <>
+      <p className="hint calh">{pv ? `${ds.dates[lo].label}${lo === hi ? '' : `〜${ds.dates[hi].label}・${hi - lo + 1}日間`}` : 'タップで1日。横になぞると範囲（そのまま上下の週へも）'}</p>
+      <div className="calb" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
+        {months.map((mo) => (
+          <section key={mo.key} className="cal">
+            <h4 className="calt">{mo.key.slice(0, 4)}年{mo.m}月</h4>
+            <div className="calg">
+              {WD.map((w, k) => <span key={w} className={'wd' + (k === 0 ? ' su' : k === 6 ? ' sa' : '')}>{w}</span>)}
+              {Array.from({ length: mo.lead }, (_, k) => <span key={'l' + k} />)}
+              {Array.from({ length: mo.max }, (_, k) => {
+                const d = k + 1, i = mo.days.get(d), w = (mo.lead + k) % 7;
+                if (i == null) return <button key={d} className="d" disabled><b>{d}</b></button>;
+                const off = !!open && !open.has(i), inr = i >= lo && i <= hi;
+                const val = day?.get(i) || 0;
+                const cls = ['d', w === 0 ? 'su' : w === 6 ? 'sa' : '', inr ? 'in' : '', i === lo ? 'st' : '', i === hi ? 'en' : ''].filter(Boolean).join(' ');
+                return (
+                  <button key={d} data-i={i} className={cls} aria-disabled={off || undefined} aria-pressed={inr} aria-label={`${ds.dates[i].label}${off ? ' 休み' : ` ${fmtInt(val / 1000)}千円`}`}
+                    onClick={(e) => { if (dragged.current || off) return; if (e.shiftKey) onPick(Math.min(a, i), Math.max(a, i)); else onPick(i, i); }}>
+                    <b>{d}</b>{off ? <small>休</small> : <i style={{ width: `${Math.round(6 + (18 * val) / dmax)}px` }} />}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+    </>
   );
 }
 
