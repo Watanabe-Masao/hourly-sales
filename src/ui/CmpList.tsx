@@ -10,8 +10,7 @@ const MAX = 30;
 import { cmpVal, type Cell } from '../lib/agg';
 import { money, fmtQty } from '../lib/fmt';
 
-export function CmpList({ cur, base, curTot, baseTot, level, minLevel, onLevel, aName, bName, onDrill }: {
-  /** 行にできるいちばん上の段（今の階層の1つ下）と、行の段を替える（ライン・クラス・単品で並べる。表の行と同じ設定） */ minLevel: number; onLevel: (l: number) => void;
+export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDrill }: {
   /** 全体の合計（A は B とそろえた店・日の分。表の差の列と同じ） */ curTot: Cell; baseTot: Cell;
   /** A（今）・B（相手）の行ごとの集計（表の比べる欄と同じ useCompare の結果） */ cur: Map<number, Cell>; base: Map<number, Cell>;
   /** 行の階層 */ level: number; aName: string; bName: string;
@@ -81,12 +80,7 @@ export function CmpList({ cur, base, curTot, baseTot, level, minLevel, onLevel, 
           </button>
         ))}
       </div>
-      {/* 行の段（ライン・クラス・単品）と並べ方（トップ・ワースト）。どちらも今の範囲の中の全部から順位を付ける */}
-      {minLevel < 3 && (
-        <div className="seg" role="group" aria-label="行の段">
-          {[0, 1, 2, 3].filter((l) => l >= minLevel).map((l) => <button key={l} aria-pressed={level === l} onClick={() => { setOpen(null); setMore(1); onLevel(l); }}>{LV[l]}</button>)}
-        </div>
-      )}
+      {/* 並べ方（トップ・ワースト）。今の範囲の中の全部から順位を付ける。行の段（ライン・クラス・商品）は上の条件の1行で選ぶ */}
       <div className="seg" role="group" aria-label="並べ方">
         {SORT_LABEL.map(([k, l]) => <button key={k} aria-pressed={sort === k} onClick={() => { setSort(k); setMore(1); setOpen(null); }}>{l}</button>)}
       </div>
