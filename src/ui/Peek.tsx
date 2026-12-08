@@ -1,13 +1,13 @@
 // 長押しのプレビュー：上にカード（左右にスワイプでページ）、下に操作メニュー。
 // カードのページと下のメニューは同じ並び（いま見ているページの項目に「プレビュー中」）。
-import { shapeOk, shareOk, unitPrice, NEG_NOTE } from '../lib/net';
+import { NEG_NOTE } from '../lib/net';
+import { dash, discRate, pct, pctFine, price, reachAt, shapeOk, shareBy } from '../lib/metrics';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
-import { discRate } from '../lib/agg';
 import { money, fmtInt } from '../lib/fmt';
 import {
-  ancestors, itemRankSql, itemTopStoreSql, matrixSql, nodeHoursSql, nodeName, panelSql, parentOf, reach, shapePanel, sumArrays, sumAt, byKid,
+  ancestors, itemRankSql, itemTopStoreSql, matrixSql, nodeHoursSql, nodeName, panelSql, parentOf, shapePanel, sumArrays, sumAt, byKid,
   type Node, type Row, type Scope,
 } from '../lib/scope';
 import { trendDates } from '../lib/stockout';
@@ -64,7 +64,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   const d = A.data;
   if (d) {
     const c = d.cell, hIdx = ds.hours.map((h, i) => (sc.hours.includes(h) ? i : -1)).filter((i) => i >= 0);
-    const sh = (a: number, b: number, ok: boolean) => { const x = shareOk(a, b, ok); return x == null ? '—' : (x * 100).toFixed(x < 0.01 ? 2 : 1) + '%'; };
+    const sh = (a: number, b: number, ok: boolean) => pctFine(shareBy(a, b, ok));
     const mx = Math.max(1, ...d.byH.map((x) => x[1]));
     const kidAll = n[0] < 3 ? [...d.kidsH.entries()].map(([k, H]) => [k, sumAt(H, hIdx)[1]] as const) : [];
     const kidsOk = !kidAll.some((x) => x[1] < 0);
@@ -74,13 +74,13 @@ export function Peek({ sc, label, pdates, onClose, act }: {
         <span>{i != null && <i>{i + 1}</i>}{ds.levels[d.CL][k][0]}</span><b>{right}</b><em><i style={{ width: `${(w * 100).toFixed(1)}%` }} /></em>
       </div>
     );
-    const r = discRate(c);
+    const dr = discRate(c);
     pages.push({ ic: 'chart', lb: '概要', menu: 'グラフと内訳を開く', go: 'タップでグラフと内訳', act: () => act.cell(sc), body: (
       <>
         <div className="pkg">
           <div><span>金額</span><b>{money(c[1], v.unit)}</b></div><div><span>数量</span><b>{fmtInt(c[0])}点</b></div>
-          <div><span>単価</span><b>{unitPrice(c[0], c[1]) != null ? fmtInt(unitPrice(c[0], c[1])!) + '円' : '—'}</b></div>
-          <div><span>{n[0] < 0 ? '値引率' : '全体比'}</span><b>{n[0] < 0 ? (r != null ? (r * 100).toFixed(1) + '%' : '—') : sh(c[1], d.allT[1], d.allOk)}</b></div>
+          <div><span>単価</span><b>{dash(price(c[0], c[1]), (x) => fmtInt(x) + '円')}</b></div>
+          <div><span>{n[0] < 0 ? '値引率' : '全体比'}</span><b>{n[0] < 0 ? pct(dr, { digits: 1 }) : sh(c[1], d.allT[1], d.allOk)}</b></div>
         </div>
         <div className="pkh" aria-hidden="true">{d.byH.map((x, k) => <i key={k} className={hIdx.includes(k) ? '' : 'x'} style={{ height: `${Math.max(2, Math.round((x[1] / mx) * 100))}%` }} />)}</div>
         <div className="pkx"><span>{ds.hours[0]}時</span><span>時間別（{hLabel(sc.hours, ds.hours)}）</span><span>{ds.hours[ds.hours.length - 1]}時</span></div>
@@ -94,7 +94,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
       const W = 320, Lx = 28, Rx = 6, Tt = 6, B = 18, Ht = 130, NH = ds.hours.length;
       const x = (k: number) => Lx + ((W - Lx - Rx) * k) / Math.max(1, NH - 1), y = (q: number) => Tt + (Ht - Tt - B) * (1 - q);
       const cum = (a: number[]) => { const t = a.reduce((p, q) => p + q, 0) || 1; let s = 0; return a.map((q) => (s += q) / t); };
-      const r5 = reach(me, 0.5), r8 = reach(me, 0.8), p5 = par ? reach(par, 0.5) : null, dif = p5 != null && r5 != null ? r5 - p5 : null;
+      const r5 = reachAt(me, 0.5), r8 = reachAt(me, 0.8), p5 = par ? reachAt(par, 0.5) : null, dif = p5 != null && r5 != null ? r5 - p5 : null;
       pages.push({ ic: 'clock', lb: '時間帯', menu: '時間の売れ方', go: 'タップでグラフと内訳', act: () => act.cell(sc), body: (
         <>
           <p className="pkl">何時までに何%売れたか{par ? `（点線＝${pn}全体）` : ''}</p>

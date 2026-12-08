@@ -1,0 +1,157 @@
+// 指標の正本：画面に出す計算値（単価・値引率・構成比・累積・最終販売・1日平均）の定義と計算を、ここ1か所に置く。
+//
+// 決まり
+//  ・画面は、ここの関数が返した結果を表示するだけ。画面側で割り算・0 への置きかえ・成立条件の判定をしない
+//    （守られているかは __tests__/guard.test.ts が調べる）
+//  ・計算できないときは数字を出さない。理由（Why）を返し、画面はその言葉を出す
+//  ・足し合わせられない指標（単価・率・構成比・最終販売・平均）は、足した結果から計算し直す。行の値を足したり最大を取ったりしない
+//  ・定義は DEFS に書く。docs/metrics.md は DEFS から作り、テストで食い違いを見つける（定義と説明が離れないように）
+//
+// 数字の種類（レビューの 4 分類）：実績（金額・数量）／算出値（単価・値引率・構成比）／統計的要約（平均・中央値）／推定値（売り逃し）
+
+/** 金額などのセル：[数量, 金額（税抜・差し引き）, 値引（税込・マイナス）, 値引（税抜・マイナス）] */
+export type Cell4 = readonly [number, number, number, number] | (number[] & { length: 4 });
+
+/** 出せない理由 */
+export type Why = 'empty' | 'zero-den' | 'negative' | 'neg-part' | 'over';
+export const WHY: Record<Why, string> = {
+  'empty': '—',
+  'zero-den': '算出不可',
+  'negative': '算出対象外',
+  'neg-part': '算出対象外',
+  'over': '算出対象外',
+};
+export const WHY_LONG: Record<Why, string> = {
+  'empty': '値がありません',
+  'zero-den': '分母が 0 です',
+  'negative': '差し引きがマイナスで、この指標としては読めません',
+  'neg-part': '分母を作る項目にマイナス（返品など）があり、割合として読めません',
+  'over': '分子が分母を超えていて、割合として読めません',
+};
+
+/** 計算の結果：値か、出せない理由か */
+export type M = { v: number; why?: undefined } | { v: null; why: Why };
+const ok = (v: number): M => ({ v });
+const no = (why: Why): M => ({ v: null, why });
+
+// ---------------------------------------------------------------- 定義
+
+export type Def = {
+  id: string; name: string; kind: '実績' | '算出値' | '統計的要約' | '推定値'; unit: string;
+  formula: string; sum: string; zero: string; minus: string; round: string;
+};
+
+export const DEFS: Def[] = [
+  { id: 'amount', name: '金額', kind: '実績', unit: '円（表示は千円も）', formula: 'CSV の金額（税抜）の和。返品は差し引き', sum: '足せる', zero: '0', minus: '差し引きのまま出す。棒グラフは 0 の線から下に描く', round: '表示のときだけ' },
+  { id: 'qty', name: '数量', kind: '実績', unit: '点', formula: 'CSV の数量の和。返品は差し引き', sum: '足せる（同じ数え方の商品どうし）', zero: '0', minus: '差し引きのまま出す', round: '整数' },
+  { id: 'disc', name: '値引', kind: '実績', unit: '円（税込）', formula: 'CSV の値引（税込）の和。プラスにして出す', sum: '足せる', zero: '0', minus: '取り消しで差し引きマイナスなら、そのまま', round: '表示のときだけ' },
+  { id: 'price', name: '単価', kind: '算出値', unit: '円／点', formula: '金額 ÷ 数量（足した金額を足した数量で割る。単価の平均ではない）', sum: '足せない（足した金額・数量から計算し直す）', zero: '数量 0 なら算出不可', minus: '数量 0 以下・金額マイナスなら算出対象外', round: '1円' },
+  { id: 'discRate', name: '値引率', kind: '算出値', unit: '%', formula: '値引（税抜）÷（金額＋値引（税抜））。値引前の売価に対する割合', sum: '足せない（足した値から計算し直す）', zero: '金額も値引も 0 なら —', minus: '金額か値引がマイナスなら算出対象外', round: '小数1桁' },
+  { id: 'share', name: '構成比', kind: '算出値', unit: '%', formula: '項目 ÷ 分母。分母＝同じ分け方（同じ階層）の項目の和', sum: '同じ分母どうしなら足せる', zero: '分母 0 なら算出不可', minus: '分母を作る項目に 1 つでもマイナスがあれば算出対象外（分子・分母がプラスでも）', round: '小数1桁。表示の合計が 100% にならなくても、中の値は書き換えない' },
+  { id: 'reach', name: '○%に届く時台（累積）', kind: '算出値', unit: '時台', formula: '時台の順に足して、合計の ○% に初めて届いた時台（時台の終わりまでに届いた、という意味）', sum: '足せない', zero: '合計 0 なら —', minus: '並びに 1 つでもマイナスがあれば算出対象外', round: '時台（1時間）。時台の中を補って分を出すことはしない' },
+  { id: 'last', name: '最終販売（売れた最後の時台）', kind: '算出値', unit: '時台', formula: '対象の中の、時台ごとの差し引き数量がプラスの、最後の時台。数量で決める（金額ではない）', sum: '足せない（合計行も、対象全体の時台ごとの数量から求める。行の最大は取らない）', zero: '売れた時台が無ければ —', minus: '返品だけの時台・売れた分と同じだけ返品がある時台は数えない', round: '時台' },
+  { id: 'lastAgg', name: '最終販売のまとめ（複数の店・日）', kind: '統計的要約', unit: '時台', formula: '店×日ごとの最終販売 → 日ごとに店のうち遅いほう → 日の中央値（偶数なら下側）', sum: '足せない', zero: '売れた店×日が無ければ —', minus: '最終販売の決まりに従う', round: '時台' },
+  { id: 'dayAvg', name: '1日平均', kind: '統計的要約', unit: '円・点', formula: '合計 ÷ 店の明細がある日（記録のある日）の数。売れなかった日も分母に入れる', sum: '足せない', zero: '記録のある日が 0 なら —', minus: '差し引きのまま割る', round: '表示のときだけ' },
+  { id: 'shareDiff', name: '構成比の差', kind: '算出値', unit: 'pt（ポイント）', formula: '今の週の構成比 − 前の週の構成比。両方の週に記録のある店×曜日だけで比べる', sum: '足せない', zero: '構成比を出せない週があれば —', minus: '構成比の決まりに従う', round: '小数1桁' },
+  { id: 'lost', name: '売り逃しの数・金額（目安）', kind: '推定値', unit: '点・円', formula: '早く止まった日の、ふだんの売れ方から見た残りの数。単価はプラスの時台の金額 ÷ プラスの時台の数量', sum: '足すと目安の和（代わりの商品が売れた分は差し引いていない）', zero: '条件に満たなければ出さない', minus: 'プラスの時台だけで数える', round: '「約」を付ける' },
+];
+
+// ---------------------------------------------------------------- 計算
+
+/** 単価（金額 ÷ 数量） */
+export function price(q: number, a: number): M {
+  if (q === 0 && a === 0) return no('empty');
+  if (q === 0) return no('zero-den');
+  if (q < 0 || a < 0) return no('negative');
+  return ok(a / q);
+}
+
+/** 値引率（値引（税抜）÷（金額＋値引（税抜））） */
+export function discRate(c: Cell4): M {
+  const d = -c[3], base = c[1] + d;
+  if (c[1] === 0 && d === 0) return no('empty');
+  if (c[1] < 0 || d < 0) return no('negative');
+  if (base <= 0) return no('zero-den');
+  return ok(d / base);
+}
+
+/**
+ * 構成比：a ÷ 分母。分母を作る項目すべて（parts）を渡す。parts の中に 1 つでもマイナスがあれば出さない。
+ * 項目の値が手元に無く、SQL などで「マイナスの項目があるか」だけ分かるときは shareBy を使う
+ */
+export function share(a: number, parts: readonly number[]): M {
+  return shareBy(a, parts.reduce((s, x) => s + x, 0), !parts.some((x) => x < 0));
+}
+/** 構成比：分母の合計と「分母を作る項目にマイナスが無いか」から。呼ぶ側が省けないよう、判定は引数で必ず受け取る */
+export function shareBy(a: number, total: number, partsOk: boolean): M {
+  if (!partsOk) return no('neg-part');
+  if (total === 0) return a === 0 ? no('empty') : no('zero-den');
+  if (total < 0 || a < 0) return no('negative');
+  if (a > total) return no('over');
+  return ok(a / total);
+}
+
+/** 形（割合・累積）を出してよい並びか：マイナスが無く、合計がプラス */
+export const shapeOk = (vals: readonly number[]): boolean => vals.every((x) => x >= 0) && vals.some((x) => x > 0);
+
+/** 累積が t（0〜1）に届いた位置。出せなければ null（マイナスを含む・合計 0） */
+export function reachAt(vals: readonly number[], t: number): number | null {
+  if (!shapeOk(vals)) return null;
+  const T = vals.reduce((a, b) => a + b, 0);
+  let s = 0;
+  for (let k = 0; k < vals.length; k++) { s += vals[k]; if (s / T >= t) return k; }
+  return vals.length - 1;
+}
+
+/** 累積の割合（end までの和 ÷ 全体） */
+export function cumShare(vals: readonly number[], end: number): M {
+  if (!shapeOk(vals)) return vals.some((x) => x < 0) ? no('neg-part') : no('empty');
+  let a = 0;
+  for (let i = 0; i <= end && i < vals.length; i++) a += vals[i];
+  return ok(a / vals.reduce((s, x) => s + x, 0));
+}
+
+/** 最終販売：差し引き数量がプラスの、最後の位置。無ければ -1。数量の並びを渡す（金額ではない） */
+export function lastPos(qty: readonly number[]): number {
+  let last = -1;
+  qty.forEach((x, k) => { if (x > 0) last = k; });
+  return last;
+}
+
+/** 1日平均：合計 ÷ 記録のある日の数 */
+export function dayAvg(total: number, recDays: number): M {
+  return recDays > 0 ? ok(total / recDays) : no('empty');
+}
+
+// ---------------------------------------------------------------- 表示
+
+/** 割合の文字（10% 未満は小数1桁）。出せなければ理由の短い言葉 */
+export function pct(m: M, opt: { digits?: number; short?: boolean } = {}): string {
+  if (m.v == null) return opt.short ? (m.why === 'empty' ? '—' : '対象外') : WHY[m.why];
+  const r = m.v, d = opt.digits ?? (r < 0.1 ? 1 : 0);
+  return `${(r * 100).toFixed(d)}%`;
+}
+/** 割合の文字（細かめ：1% 未満は小数2桁、それ以外は小数1桁） */
+export const pctFine = (m: M): string => (m.v == null ? WHY[m.why] : `${(m.v * 100).toFixed(m.v < 0.01 ? 2 : 1)}%`);
+/** 構成比の差などの「ポイント」の数（符号なし・小数1桁）。0.05 → "5.0" */
+export const ptTxt = (x: number): string => (Math.abs(x) * 100).toFixed(1);
+/** 出せなければ「—」にする（狭い所用） */
+export const dash = (m: M, f: (v: number) => string): string => (m.v == null ? '—' : f(m.v));
+
+// ---------------------------------------------------------------- 定義書（docs/metrics.md）
+
+/** DEFS から定義書を作る。docs/metrics.md はこの出力と同じでなければならない（テストで確かめる） */
+export function renderDefs(): string {
+  const esc = (x: string) => x.replace(/\|/g, '／');
+  const head = [
+    '# 指標の定義',
+    '',
+    '> このファイルは `src/lib/metrics.ts` の `DEFS` から作っています。手で書き換えず、`DEFS` を直してから `npm run defs` で作り直してください（テストで食い違いを見つけます）。',
+    '',
+    '計算できないときは数字を出さず、理由を出します：' + (Object.keys(WHY) as Why[]).map((k) => `${WHY[k] === '—' ? '「—」' : `「${WHY[k]}」`}＝${WHY_LONG[k]}`).join('／') + '。',
+    '',
+    '| 指標 | 種類 | 単位 | 式 | 足し合わせ | 0 のとき | マイナスのとき | 丸め |',
+    '|---|---|---|---|---|---|---|---|',
+  ];
+  return [...head, ...DEFS.map((d) => `| ${esc(d.name)}（\`${d.id}\`） | ${d.kind} | ${esc(d.unit)} | ${esc(d.formula)} | ${esc(d.sum)} | ${esc(d.zero)} | ${esc(d.minus)} | ${esc(d.round)} |`), ''].join('\n');
+}

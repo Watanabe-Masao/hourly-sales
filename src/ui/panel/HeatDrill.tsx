@@ -4,18 +4,18 @@ import { useState } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp, LV } from '../../state/store';
 import type { Cond } from '../../lib/cond';
-import { byKid, kidLevel, nodeHoursSql, nodeName, reach, type Node, type Row, type Scope } from '../../lib/scope';
+import { byKid, kidLevel, nodeHoursSql, nodeName, type Node, type Row, type Scope } from '../../lib/scope';
 import { HeatRows } from './GraphB';
 import { discAmt, rateOf } from '../../lib/disc';
 import { sumAt } from '../../lib/scope';
-import { pctTxt, shareOk } from '../../lib/net';
+import { dash, pct, reachAt, shareBy } from '../../lib/metrics';
 import type { Cell } from '../../lib/agg';
 
 const MAX = 15;
 
 /** 半分に届く時台の名前 */
 export function halfOf(vals: number[], hours: number[]): string {
-  const k = reach(vals, 0.5);
+  const k = reachAt(vals, 0.5);
   return k != null ? `${hours[k] >= 24 ? '翌' + (hours[k] - 24) : hours[k]}時台` : vals.some((z) => z < 0) ? '対象外' : '—';
 }
 
@@ -45,7 +45,7 @@ export function HeatDrill({ node, sc, cond, mi, amount, depth = 1, disc }: {
   }).sort((a, b) => b.v - a.v);
   if (!kids.length) return <p className="mut gbhl">{disc ? 'この中に値引はありません' : 'この中に売上がありません'}</p>;
   const tot = kids.reduce((a, x) => a + x.v, 0), neg = kids.some((x) => x.v < 0);
-  const pc = (v: number) => pctTxt(shareOk(v, tot, !neg));
+  const pc = (v: number) => dash(shareBy(v, tot, !neg), () => pct(shareBy(v, tot, !neg)));
   const sub = (v: number) => (disc ? `値引 ${amount(v)}・この中の${pc(v)}` : `${mi === 1 ? amount(v) : Math.round(v).toLocaleString() + '点'}・${pc(v)}`);
   return (
     <div className={'gbhx d' + Math.min(depth, 3)}>

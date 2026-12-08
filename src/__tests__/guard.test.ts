@@ -1,0 +1,31 @@
+// 画面（src/ui）が、指標を自分で計算していないかを調べる（metrics.ts の決まり）。
+// 新しく画面を書くときに、割り算や 0 への置きかえで数字を作ってしまうのを防ぐ
+import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = new URL('../ui', import.meta.url).pathname;
+const files = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(f) ? [p] : []; });
+const all = files(root).map((p) => ({ p: p.slice(root.length + 1), s: readFileSync(p, 'utf-8') }));
+
+describe('画面は指標を自分で計算しない', () => {
+  it('前からの計算の入り口（shareOk・unitPrice・pctTxt・agg の discRate・scope の reach）を使わない。metrics.ts を使う', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) {
+      for (const m of s.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g)) {
+        const names = m[1].split(',').map((x) => x.trim().split(/\s+as\s+/)[0]);
+        const from = m[2];
+        const hit = names.filter((n) => (/\/net$/.test(from) && ['shareOk', 'unitPrice', 'pctTxt', 'shapeOk'].includes(n)) || (/\/agg$/.test(from) && n === 'discRate') || (/\/scope$/.test(from) && n === 'reach'));
+        if (hit.length) bad.push(`${p}: ${hit.join(', ')} from ${from}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+  it('割合を自分で % の文字にしない（幅や目盛りの位置は別）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) s.split('\n').forEach((l, i) => {
+      if (/\*\s*100\)\.toFixed\(/.test(l) && !/width|className="tax"/.test(l)) bad.push(`${p}:${i + 1}`);
+    });
+    expect(bad).toEqual([]);
+  });
+});

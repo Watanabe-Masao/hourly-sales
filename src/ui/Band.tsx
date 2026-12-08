@@ -2,11 +2,11 @@
 //  ・列が日別（5日以上）→ 日ごとの構成比（100% の柱）
 //  ・列が店舗（全店・2店以上）→ 店舗比較（構成の棒＋時間帯の形）
 //  ・商品（20件以上）→ 構成比／ABC／値引 を切り替え
-import { pctTxt, shapeOk, shareOk } from '../lib/net';
+import { dash, discRate as mDisc, pct, pctFine, shapeOk, shareBy } from '../lib/metrics';
 import { useMemo, useRef } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
-import { discRate, effectiveEx, type TableData } from '../lib/agg';
+import { effectiveEx, type TableData } from '../lib/agg';
 import { viewDays, hn } from '../lib/period';
 import { exWhere, nodeWhere } from '../lib/scope';
 import { datesW } from '../lib/sql';
@@ -48,7 +48,7 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
     const T = all.reduce((a, b) => a + b[1], 0);
     const ok = shapeOk(all.map((x) => x[1]));
     const rows = all.filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
-    const p = (x: number) => (ok ? shareOk(x, T, true) : null);
+    const p = (x: number) => shareBy(x, T, ok);
     const top = rows.slice(0, 7).map(([id, x]) => ({ id, x, p: p(x), c: colors.get(id) || OTHER, n: ds.levels[lvl][id][0] }));
     const rest = all.length - top.length, rx = rows.slice(7).reduce((a, b) => a + b[1], 0);
     return { band: rest > 0 ? [...top, { id: -1, x: rx, p: p(rx), c: OTHER, n: `他 ${rest}件` }] : top, bandOk: ok, bandT: T };
@@ -78,7 +78,7 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
     body = <DailyCols data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
   } else {
     body = bandOk
-      ? <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${pctTxt(g.p)}`} onClick={() => tap(g.id)} />)}</div>
+      ? <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${pct(g.p)}`} onClick={() => tap(g.id)} />)}</div>
       : <p className="cxn">差し引きの合計 {mm === 'q' ? `${Math.round(bandT).toLocaleString()}点` : money(bandT, v.unit)}。マイナス（返品など）の項目があるため、構成比は出していません（算出対象外）。</p>;
   }
   const showLegend = !(isItem && cv !== 'band');
@@ -95,7 +95,7 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
       <div className="cmph">{title}</div>
       {body}
       {showLegend && (
-        <div className="cmpl">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} disabled={g.id < 0} onClick={() => tap(g.id)}><i style={{ background: g.c }} />{g.n}<b>{g.p == null ? '—' : `${(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%`}</b></button>)}</div>
+        <div className="cmpl">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} disabled={g.id < 0} onClick={() => tap(g.id)}><i style={{ background: g.c }} />{g.n}<b>{dash(g.p, () => pctFine(g.p))}</b></button>)}</div>
       )}
     </section>
   );
@@ -123,7 +123,7 @@ function AbcView({ items, on, onPick }: { items: { id: number; v: number }[]; on
         {z.map(([k, a, b]) => <text key={k} x={(x(Math.max(0, a - 0.5)) + x(Math.min(N - 1, b - 0.5))) / 2} y={T0 + (k === 'A' ? 44 : 70)} textAnchor="middle" className="abt" pointerEvents="none">{k} {b - a}品</text>)}
         {[0, 0.5, 1].map((p) => <text key={p} x={x((N - 1) * p)} y={Ht - 4} textAnchor={p === 0 ? 'start' : p === 1 ? 'end' : 'middle'} className="tax">{p === 1 ? N + '品' : Math.round(N * p)}</text>)}
       </svg>
-      <p className="cxn">{N}品のうち<b>上位{nA}品（{((nA / N) * 100).toFixed(0)}%）で売上の8割</b>。A＝欠品させない、C＝棚を絞る候補。</p>
+      <p className="cxn">{N}品のうち<b>上位{nA}品（{pct(shareBy(nA, N, true), { digits: 0 })}）で売上の8割</b>。A＝欠品させない、C＝棚を絞る候補。</p>
       <p className="cxn">差し引きの売上がプラスの商品で分けています{out > 0 ? `（0円以下の${out}品は対象外）` : ''}。</p>
     </>
   );
@@ -131,7 +131,7 @@ function AbcView({ items, on, onPick }: { items: { id: number; v: number }[]; on
 
 function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string][][] }; rows: TableData['rows']; onPick: (id: number) => void }) {
   const dsAll = useApp((s) => s.ds)!;
-  const all = rows.map((r) => [r.id, r.t[1], discRate(r.t)] as const).filter((x): x is readonly [number, number, number] => x[1] > 0 && x[2] != null).sort((a, b) => b[1] - a[1]);
+  const all = rows.map((r) => [r.id, r.t[1], mDisc(r.t).v] as const).filter((x): x is readonly [number, number, number] => x[1] > 0 && x[2] != null).sort((a, b) => b[1] - a[1]);
   const its = all.slice(0, 300);
   if (its.length < 2) return <p className="cxn">値引のある商品がありません</p>;
   // 部門をたどる
@@ -159,7 +159,7 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
         {/* 当たり判定は見た目より大きく（小さい点でも押せるように）。キーボードで止まるのは売上の上位30まで */}
         {its.map(([id, a, r], i) => (
           <circle key={'h' + id} cx={x(r)} cy={y(a)} r={11} fill="transparent" className="dpt"
-            aria-label={`${ds.levels[3][id][0]} 値引率${(r * 100).toFixed(1)}% ${money(a, 'k')}`} {...tapRow(() => onPick(id))} tabIndex={i < 30 ? 0 : -1} />
+            aria-label={`${ds.levels[3][id][0]} 値引率${pct({ v: r }, { digits: 1 })} ${money(a, 'k')}`} {...tapRow(() => onPick(id))} tabIndex={i < 30 ? 0 : -1} />
         )).reverse()}
       </svg>
       <div className="cxleg">{deps.map((d) => <span key={d}><i style={{ background: dcol(d) }} />{ds.levels[0][d][0]}</span>)}</div>

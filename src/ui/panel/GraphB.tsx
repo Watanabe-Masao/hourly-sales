@@ -7,8 +7,8 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { buzz } from '../useSwipe';
 import type { Move } from '../../lib/trend';
-import { reach } from '../../lib/scope';
-import { hasNeg, pctTxt, shareOk } from '../../lib/net';
+import { hasNeg } from '../../lib/net';
+import { dash, lastPos, pct as pctM, reachAt, shareBy } from '../../lib/metrics';
 
 /**
  * 帯に付ける印：30%・50%・80%に届く時台（at：位置 → 届いた割合。同じ時台に2つ届くこともある）と、最後に売れた時台（last。無ければ -1）。
@@ -18,10 +18,8 @@ import { hasNeg, pctTxt, shareOk } from '../../lib/net';
  */
 export function marksOf(vals: number[], qty: number[]): { at: Map<number, number[]>; last: number } {
   const at = new Map<number, number[]>();
-  for (const p of [30, 50, 80]) { const k = reach(vals, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
-  let last = -1;
-  qty.forEach((x, k) => { if (x > 0) last = k; });
-  return { at, last };
+  for (const p of [30, 50, 80]) { const k = reachAt(vals, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
+  return { at, last: lastPos(qty) };
 }
 
 /** 目盛りの上の端：1・2・2.5・5 × 10 のべきに切り上げる */
@@ -127,7 +125,7 @@ export function RankBars({ rows, total, amount, onPick, max = 40 }: {
   const top = Math.max(1e-9, ...rows.map((r) => Math.abs(r.v))), rest = rows.slice(max);
   // 割合：中にマイナスの行があれば、どの行も出さない（分母の合計が差し引きなので、100% を超える。lib/net.ts）
   const neg = hasNeg(rows.map((r) => r.v));
-  const pct = (x: number) => pctTxt(shareOk(x, total, !neg));
+  const pct = (x: number) => dash(shareBy(x, total, !neg), () => pctM(shareBy(x, total, !neg)));
   return (
     <ul className="gbr">
       {rows.slice(0, max).map((r) => (

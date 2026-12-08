@@ -1,5 +1,5 @@
 // グラフと内訳パネルの範囲（どの項目を・どの店・日・時間で見るか）と、その集計
-import { shapeOk } from './net';
+import { reachAt } from './metrics';
 import type { Dataset } from '../data/importer';
 import { LCOL, SUMS, inList, storeW, exNode } from './sql';
 import { selWhere, type Cond } from './cond';
@@ -148,14 +148,8 @@ export function shapePanel(ds: Dataset, sc: Scope, kh: Row[], kd: Row[], tot: Re
   };
 }
 
-/** 累積が t に届いた位置。マイナスを含む並び・合計が 0 の並びは出さない（lib/net.ts の決まり） */
-export function reach(arr: number[], t: number): number | null {
-  if (!shapeOk(arr)) return null;
-  const T = arr.reduce((a, b) => a + b, 0);
-  let s = 0;
-  for (let k = 0; k < arr.length; k++) { s += arr[k]; if (s / T >= t) return k; }
-  return arr.length - 1;
-}
+/** 累積が t に届いた位置。正本は metrics.ts の reachAt（マイナスを含む並び・合計が 0 の並びは出さない） */
+export const reach = (arr: number[], t: number): number | null => reachAt(arr, t);
 
 /** 日×時台の合計（日×時間帯の表・プレビュー） */
 export function matrixSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
