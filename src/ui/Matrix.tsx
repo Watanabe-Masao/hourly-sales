@@ -12,8 +12,8 @@ import { useLongPress } from './useLongPress';
 import { tapRow } from './a11y';
 import { useHintOnce } from './hint';
 
-export function Matrix({ sc, mode0, onClose, onCell, onPeek }: {
-  sc: Scope; mode0?: 'day' | 'wd'; onClose: () => void; onCell: (sc: Scope) => void; onPeek: (sc: Scope) => void;
+export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
+  sc: Scope; mode0?: 'day' | 'wd'; /** 見方を変えたら覚えておく（範囲を変えても残す。UI69-07） */ onMode?: (m: 'day' | 'wd') => void; onClose: () => void; onCell: (sc: Scope) => void; onPeek: (sc: Scope) => void;
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
@@ -61,8 +61,8 @@ export function Matrix({ sc, mode0, onClose, onCell, onPeek }: {
   return (
     <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, n)}</b>} sub={sub} onClose={onClose} busy={q.loading}>
       <div className="seg mxm" role="group" aria-label="行のまとめ方">
-        <button aria-pressed={mode === 'day'} onClick={() => setMode('day')}>日付ごと</button>
-        <button aria-pressed={mode === 'wd'} onClick={() => setMode('wd')}>曜日ごと（1日平均）</button>
+        <button aria-pressed={mode === 'day'} onClick={() => { setMode('day'); onMode?.('day'); }}>日付ごと</button>
+        <button aria-pressed={mode === 'wd'} onClick={() => { setMode('wd'); onMode?.('wd'); }}>曜日ごと（1日平均）</button>
       </div>
       <div className="mxu">
         <span>上段：金額（{v.unit === 'k' ? '千円' : '円'}）／下段：数量　マスをタップでグラフ、長押しでプレビュー</span>

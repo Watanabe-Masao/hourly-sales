@@ -37,7 +37,7 @@ type Drag = { k: 'h' | 'd'; lo: number; hi: number; peek?: boolean } | null;
 const nodeKey = (n: Node) => n.join(':');
 
 /** パネルの状態（重なり画面を離れて戻ったときに元どおりにするため） */
-export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; /** 見ているグラフ（時間帯・内訳・日別・推移） */ view?: GView };
+export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; /** 見ているグラフ（時間帯・内訳・日別・推移） */ view?: GView; /** 値引の並べ方（時間帯ごと・日ごと）。範囲を変えても残す（UI69-07） */ vAx?: 'h' | 'd'; /** 推移で見ている所 */ mv?: ['up' | 'dn', 'amt' | 'share'] };
 type GView = 'h' | 'k' | 'd' | 't' | 'v';
 
 export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockout, onMatrix, memo, onMemo }: {
@@ -61,10 +61,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   // グラフを1つずつ切り替えて見る
   const [view, setView] = useState<GView>(memo?.view ?? 'h');
   // 値引のグラフ：時間帯ごとか、日ごとか
-  const [vAx, setVAx] = useState<'h' | 'd'>('h');
+  const [vAx, setVAx] = useState<'h' | 'd'>(memo?.vAx ?? 'h');
   const memoRef = useRef(onMemo);
   memoRef.current = onMemo;
-  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, view }); }, [sc, orig, stack, hl, dp, view]);
   const [drag, setDrag] = useState<Drag>(null);
   const [sibOpen, setSibOpen] = useState(false);
   const mi = v.metric === 'q' ? 0 : 1;
@@ -85,9 +84,10 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
     for (const w of weeks) for (const d of w.dates) for (let s = 0; s < ds.stores.length; s++) if ((sc.store < 0 || sc.store === s) && cov.has(s * SD + d)) ex.push({ x: d, s });
     return shapeTrend(r, h, weeks, ds.dates, mi, ex);
   }, [weeks, mi]);
-  const [mvTab, setMvTab] = useState<'up' | 'dn'>('up');
+  const [mvTab, setMvTab] = useState<'up' | 'dn'>(memo?.mv?.[0] ?? 'up');
   // 推移の見方：売上の差／構成比の差（全体の増減に左右されずに、中で何が伸びたかを見る）
-  const [mvKind, setMvKind] = useState<'amt' | 'share'>('amt');
+  const [mvKind, setMvKind] = useState<'amt' | 'share'>(memo?.mv?.[1] ?? 'amt');
+  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, view, vAx, mv: [mvTab, mvKind] }); }, [sc, orig, stack, hl, dp, view, vAx, mvTab, mvKind]);
   const [wPeek, setWPeek] = useState<number | null>(null);
 
   // 結果は、それを問い合わせたときの範囲と組にして持つ。今の範囲と違えば薄く出しておく
@@ -362,7 +362,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
                   // 値引があるかどうかは、値引の額で決める（「いちばん高い」の足切りとは別。足切りで選べる所が無くても、額と全体の率は出す）
                   ? <>値引率がいちばん高い {pr >= 0 ? <><b>{lab(pr)}</b> {rateOf(cells[pr])}</> : <b>基準を満たす{day ? '日' : '時台'}なし</b>}・値引がいちばん多い <b>{lab(pa)}</b> {money(discAmt(cells[pa]), v.unit)}・全体 <b>{rateOf(inC)}</b></>
                   : '値引はありません'}</p>}
-              <Bars n={cells.length} value={(i) => { const m = discRate(cells[i]); return m.v != null ? m.v * 100 : m.why === 'empty' ? 0 : null; }} on={(i) => sel.has(i)}
+              <Bars n={cells.length} value={(i) => { const m = discRate(cells[i]); return m.v != null ? m.v * 100 : m.why === 'empty' ? undefined : null; }} zeroMark on={(i) => sel.has(i)}
                 tick={day ? dTick : (i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} mark={day ? wd : undefined}
                 yfmt={(x) => String(Math.round(x * 10) / 10)} unit="%" cap={(x) => x.toFixed(x < 10 ? 1 : 0)}
                 peek={peekOf(k)} onPeek={setPeek(k)} onNarrow={(lo, hi) => narrow(k, lo, hi)} onRange={(r) => setDrag(r ? { k, lo: r[0], hi: r[1] } : null)}

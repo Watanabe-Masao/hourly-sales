@@ -34,8 +34,9 @@ export function niceMax(x: number): number {
  * 一色の棒グラフ（時間ごと・日ごと）。
  *  on(i)：選んでいる範囲の中か（外は薄く）／over：内訳で選んだ分（その分だけふつうの色、全体は薄く）
  */
-export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, onPeek, onNarrow, onRange, label }: {
-  n: number; /** 棒の値。null＝算出できない（0 とは別の印にする。UI-12） */ value: (i: number) => number | null; over?: (i: number) => number; on: (i: number) => boolean;
+export function Bars({ n, value, zeroMark, over, on, tick, mark, yfmt, unit, cap, peek, onPeek, onNarrow, onRange, label }: {
+  n: number; /** 棒の値。null＝算出できない（点線の枠）、undefined＝値なし（何も描かない）。0 とは別にする（UI-12・UI69-06） */ value: (i: number) => number | null | undefined;
+  /** 0 を細い線で描く（率のグラフで、0% と「値なし」を見分けるため） */ zeroMark?: boolean; over?: (i: number) => number; on: (i: number) => boolean;
   /** 横の目盛りの文字（空なら出さない） */ tick: (i: number) => string;
   /** 棒の下の印（土＝'sa'、日＝'su'） */ mark?: (i: number) => '' | 'sa' | 'su';
   /** 縦の目盛りの数字と単位 */ yfmt: (x: number) => string; unit: string;
@@ -50,7 +51,7 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
   const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
   // 値は差し引きのまま。マイナスは 0 の線から下に描く（0 に置きかえると、棒の値の和が表の合計と合わなくなる）
   const raw = Array.from({ length: n }, (_, i) => value(i));
-  const naN = raw.filter((x) => x == null).length;
+  const naN = raw.filter((x) => x === null).length;
   const vals = raw.map((x) => x ?? 0);
   const oxN = over ? vals.filter((x, i) => { const ov = over(i); return ov !== 0 && !(x > 0 && ov >= 0 && ov <= x); }).length : 0;
   const top = niceMax(Math.max(0, ...vals)), lo = Math.min(0, ...vals), bot = lo < 0 ? -niceMax(-lo) : 0;
@@ -96,7 +97,7 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
         <span className="gbu">{unit}</span>
         {(bot < 0 ? [top, 0, bot] : [top, top / 2, 0]).map((y) => <span key={y} className={'gbl' + (y === 0 && bot < 0 ? ' z' : '')} style={{ bottom: `${((y - bot) / span) * 100}%` }}><em>{yfmt(y)}</em></span>)}
         <div className="gbb" ref={box} role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={peek ?? 0}
-          aria-valuetext={peek != null ? `${tick(peek) || peek + 1} ${raw[peek] == null ? '算出対象外' : cap(vals[peek])}` : '未選択（左右の矢印で読む、Enter でその範囲に絞る）'}
+          aria-valuetext={peek != null ? `${tick(peek) || peek + 1} ${raw[peek] === null ? '算出対象外' : raw[peek] === undefined ? '値なし' : cap(vals[peek])}` : '未選択（左右の矢印で読む、Enter でその範囲に絞る）'}
           onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)} onKeyDown={key}>
           {vals.map((x, i) => {
             // 重ねる：内訳がその棒の中に収まるときだけ（棒がプラスで、内訳が 0〜棒の値）。
@@ -105,9 +106,10 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
             const o = ov != null && x > 0 && ov >= 0 && ov <= x ? ov : null;
             const ox = ov != null && ov !== 0 && o == null;
             const h = (Math.abs(x) / span) * 100;
-            if (raw[i] == null) return <span key={i} className={'b na' + (peek === i ? ' pk' : '')} style={{ bottom: `${z}%` }} />;
+            if (raw[i] === null) return <span key={i} className={'b na' + (peek === i ? ' pk' : '')} style={{ bottom: `${z}%` }} />;
+            if (raw[i] === undefined) return <span key={i} className={'b emp' + (peek === i ? ' pk' : '')} style={{ height: 0, bottom: `${z}%` }} />;
             return (
-              <span key={i} className={'b' + (x < 0 ? ' neg' : '') + (lit(i) && o == null && !ox ? '' : ' soft') + (ox ? ' ox' : '') + (peek === i ? ' pk' : '')} style={{ height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` }}>
+              <span key={i} className={'b' + (zeroMark && x === 0 ? ' zr' : '') + (x < 0 ? ' neg' : '') + (lit(i) && o == null && !ox ? '' : ' soft') + (ox ? ' ox' : '') + (peek === i ? ' pk' : '')} style={{ height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` }}>
                 {o != null && x > 0 && <i className={lit(i) ? '' : 'soft'} style={{ height: `${(o / x) * 100}%` }} />}
                 {i === pk && o == null && <b className={i < 2 ? 'l' : i > n - 3 ? 'r' : ''}>{cap(x)}</b>}
               </span>
@@ -116,6 +118,7 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
         </div>
       </div>
       <div className="gbx" aria-hidden="true">{vals.map((_, i) => <span key={i} className={mark?.(i) || ''}><em>{tick(i)}</em></span>)}</div>
+      {zeroMark && <p className="gbn">細い線＝0%（売上はあり、値引なし）。何も無い所＝売上も値引も無く、率を出せません</p>}
       {naN > 0 && <p className="gbn neg">点線の枠（{naN}本）は算出対象外（返品などで差し引きがマイナス、または分母が 0）。0 とは違います</p>}
       {oxN > 0 && <p className="gbn neg">斜線の棒（{oxN}本）は、内訳か全体にマイナス（返品など）があるため、選んだ項目を重ねていません</p>}
     </div>

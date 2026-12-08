@@ -879,6 +879,7 @@ button { font: inherit; color: inherit; }
 .gbb .b.neg.soft { background: color-mix(in srgb, var(--mut) 45%, var(--zone)); }
 .gbb .b.neg b { bottom: auto; top: 100%; margin: 3px 0 0; }
 /* 算出対象外（UI-12）：0 とは別の印。点線の枠だけの短い棒 */
+.gbb .b.zr { height: 2px !important; min-height: 2px; border-radius: 1px; }
 .gbb .b.na { height: 28%; background: none; border: 1.5px dashed var(--mut); border-bottom: 0; }
 .gbl.z { border-top-color: var(--mut); }
 .gbr .t i.neg { background: var(--mut); }

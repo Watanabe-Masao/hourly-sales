@@ -6,9 +6,7 @@ import { closeSql } from '../lib/stockout';
 import { tapRow } from './a11y';
 import { SqlNote } from './SqlNote';
 
-export type SoState = { st: number | null; d: number | null; it: number | null;
-  /** グラフなどから持ってきた範囲（表の指定と違うときだけ）：日・店・項目（UI-04） */ dates?: number[]; store?: number;
-  tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't'; /** まとめ方（0〜2＝部門・ライン・クラスごと、3＝単品ごと。未指定なら自動） */ lv?: number; /** 見方（list＝どこで、when＝いつ止まるか）と、いつ の並べ方（d＝日ごと、w＝週ごと） */ vw?: 'list' | 'when'; wg?: 'd' | 'w'; /** 単品を、疑いのあるものだけに絞る（ふだんは売れた単品すべてを並べる） */ only?: boolean };
+export type SoState = { st: number | null; d: number | null; it: number | null; tab?: 'list' | 'sum' | 'close'; lsm?: 'g' | 't'; /** まとめ方（0〜2＝部門・ライン・クラスごと、3＝単品ごと。未指定なら自動） */ lv?: number; /** 見方（list＝どこで、when＝いつ止まるか）と、いつ の並べ方（d＝日ごと、w＝週ごと） */ vw?: 'list' | 'when'; wg?: 'd' | 'w'; /** 単品を、疑いのあるものだけに絞る（ふだんは売れた単品すべてを並べる） */ only?: boolean };
 
 /**
  * 店全体の最終販売の一覧（縦：日、横：店）。その日に店の全商品で最後に売れた時台（営業時間ではない）。

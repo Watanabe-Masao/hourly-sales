@@ -4,7 +4,7 @@ import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
 import { pathExcluded } from '../lib/agg';
-import { ROOT, type Scope, type Node } from '../lib/scope';
+import { ROOT, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
 import { decompose, WHY_LONG } from '../lib/metrics';
@@ -121,7 +121,19 @@ function Main({ onImport }: { onImport: () => void }) {
         setOvs((x) => x.map((o, i) => (i !== x.length - 1 ? o : o.k === 'cell' ? { k: 'cell', sc: { ...(o.memo?.sc ?? o.sc), node }, root: o.root } : o.k === 'mx' ? { ...o, sc: { ...o.sc, node } } : o)));
         delete ch.path; delete ch.sel;
       }
-      if (Object.keys(ch).length) set(ch);
+      if (!Object.keys(ch).length) return;
+      // 開いている画面にも、変えた範囲だけを直接当てる。表の指定が既にその値のとき（グラフは05店・表は全店で「全店」を選ぶなど）、
+      // 表の指定は変わらないので、合わせ直しが起きない。画面の今の範囲から直接変える（UI69-01）
+      const fa: Frame = { store: cur.store, period: cur.period, from: cur.from, to: cur.to, h1: cur.h1, h2: cur.h2 };
+      const fb: Frame = { ...fa, ...(ch as Partial<Frame>) };
+      setGen((g) => g + 1);
+      setOvs((x) => x.map((o, i) => {
+        if (i !== x.length - 1) return o;
+        if (o.k === 'cell') { const sc = followFrame(ds, fa, fb, o.memo?.sc ?? o.sc); return { k: 'cell', sc, root: o.root, memo: o.memo ? { ...o.memo, sc, orig: followFrame(ds, fa, fb, o.memo.orig) } : undefined }; }
+        if (o.k === 'mx') return { ...o, sc: followFrame(ds, fa, fb, o.sc) };
+        return o;
+      }));
+      set(ch);
     },
   } : null;
   // 表の指定（店・期間・時間帯）が変わったら、開いている画面は、変わった範囲だけを合わせる。
@@ -142,10 +154,10 @@ function Main({ onImport }: { onImport: () => void }) {
         return { k: 'cell', sc, root: o.root, memo: o.memo ? { ...o.memo, sc, orig: followFrame(ds, a, fr, o.memo.orig) } : undefined };
       }
       if (o.k === 'mx') return { ...o, sc: followFrame(ds, a, fr, o.sc) };
-      // 売り切れ：グラフから持ってきた日・店は、表の指定でその範囲を変えたら外す
+      // 売り切れ：表の指定で日・店を変えたら、詳しく見ていた日・店の選択を外す（前の値が残らないように。UI69-04）
       const st = { ...o.st };
-      if (dif.dates) { delete st.dates; st.d = null; }
-      if (dif.store) delete st.store;
+      if (dif.dates) st.d = null;
+      if (dif.store) st.st = null;
       return { k: 'so', st };
     }));
   }, [vk]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -163,6 +175,14 @@ function Main({ onImport }: { onImport: () => void }) {
     } });
   };
   const openSo = (st: SoState = { st: null, d: null, it: null }) => push({ k: 'so', st });
+  /** 見ている項目と範囲を、表の指定にする（表・売り切れは表の指定で範囲を決める画面）。単品なら、その単品だけの表（UI69-02） */
+  const toTable = (sc: Scope) => {
+    const nv = scopeView(ds, v, sc);
+    const s3 = sc.node[0] === 3 ? [sc.node[1]] : v.sel[3]?.length === 1 ? [] : v.sel[3] ?? [];
+    const pathCh = nv.path.join() !== v.path.join();
+    const ch = changedKeys(v, { store: nv.store, period: nv.period, from: nv.from, to: nv.to, h1: nv.h1, h2: nv.h2, path: nv.path, sel: [v.sel[0] ?? [], v.sel[1] ?? [], v.sel[2] ?? [], s3], ...(pathCh ? { flat: null } : {}) });
+    if (Object.keys(ch).length) set(ch);
+  };
   // 長押しのプレビュー（重なり画面の上に一時的に出す。操作を選ぶと、その画面を積む）
   const [peek, setPeek] = useState<{ sc: Scope; label?: string } | null>(null);
   const baseScope = (node: Node): Scope => ({ node, store: v.store, dates: pdates, hours: tableHours });
@@ -200,8 +220,8 @@ function Main({ onImport }: { onImport: () => void }) {
   // 表の設定（下から出る低いシート）
   const [tset, setTset] = useState(false);
   const wrapRef = useRef<HTMLElement>(null);
-  // 見出しの 店・日付・時間帯 から直接開いた選択。見出しは表の指定なので、グラフなどを開いていても表を替える
-  // （開いている画面は、表の店・期間・時間帯に合わせ直る）。≡ から開いた選択は、開いている画面の範囲を替える
+  // 見出しの 店・日付・時間帯 から直接開いた選択。見出しも ≡ も、いま見ている範囲（グラフなどを開いていればその画面）を替える。
+  // 変えた範囲だけが変わり、表の指定にも書く（lib/context.ts。UI69-01）
   const [fromHead, setFromHead] = useState(false);
   const openHead = (k: 'store' | 'date' | 'hour') => {
     const same = fromHead && (k === 'store' ? sheet === 'store' : cal === (k === 'date' ? 'd' : 'h'));
@@ -229,53 +249,61 @@ function Main({ onImport }: { onImport: () => void }) {
   useBack(v.path.length + (v.flat != null ? 1 : 0), upLevel, BACK.table);
   // 下の切り替え（見方）。表の今の階層・店・期間・時間帯のまま、見方だけを替える。もう一度押すと、その見方の最初に戻る
   const curNode: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
+  /** 表が見ている項目（単品だけに絞っていれば、その単品） */
+  const tableNode: Node = v.path.length === 3 && v.sel[3]?.length === 1 ? [3, v.sel[3][0]] : curNode;
   const tab: TabKey | null = !ovs.length ? 'table' : ovs[0].k === 'cell' ? 'graph' : ovs[0].k === 'mx' ? 'mx' : ovs[0].k === 'so' ? 'so' : null;
   /** いちばん上の画面が見ている項目と範囲（表なら null） */
   const nowScope = (): Scope | null => {
     if (!top) return null;
     if (top.k === 'cell') return top.memo?.sc ?? top.sc;
     if (top.k === 'mx') return top.sc;
-    const s = top.st;
-    return { node: s.it != null ? [3, s.it] : curNode, store: s.store ?? (s.st != null ? s.st : v.store), dates: s.dates ?? (s.d != null ? [s.d] : pdates), hours: tableHours };
+    // 売り切れは表の指定で範囲を決めている
+    return { node: top.st.it != null ? [3, top.st.it] : tableNode, store: v.store, dates: pdates, hours: tableHours };
   };
-  /** 項目と範囲から、売り切れの画面の始めの状態（商品・店・日を引き継ぐ。UI-04） */
-  const soFrom = (sc: Scope): SoState => ({
-    st: sc.store >= 0 ? sc.store : null, d: sc.dates.length === 1 ? sc.dates[0] : null, it: sc.node[0] === 3 ? sc.node[1] : null,
-    ...(sc.dates.join() !== pdates.join() ? { dates: sc.dates } : {}), ...(sc.store !== v.store ? { store: sc.store } : {}),
-  });
+  /** 売り切れを開く：見ている項目と範囲を表の指定にしてから、商品・店・日を選んだ状態で開く（見出しと集計が同じ範囲になる。UI-04・UI69-04） */
+  const soFrom = (sc: Scope): SoState => {
+    toTable(sc);
+    return { st: sc.store >= 0 ? sc.store : null, d: sc.dates.length === 1 ? sc.dates[0] : null, it: sc.node[0] === 3 ? sc.node[1] : null };
+  };
   const goTab = (k: TabKey) => {
     setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false); setTset(false);
     setGen((g) => g + 1);
     // 見方を変えても、見ている項目と範囲はそのまま（UI-01）。今いちばん上の画面の項目・範囲を、次の見方に渡す
     const cur = nowScope();
-    // 表・売り切れは表の指定で範囲を決める画面なので、今の項目の階層・範囲を表の指定にする（単品はそのクラス。単品だけには絞らない）
-    const toTable = (sc: Scope) => {
-      const nv = scopeView(ds, v, sc);
-      const ch = changedKeys(v, { store: nv.store, period: nv.period, from: nv.from, to: nv.to, h1: nv.h1, h2: nv.h2, path: nv.path, flat: nv.flat });
-      if (Object.keys(ch).length) set(ch);
-    };
+    // 表・売り切れは表の指定で範囲を決める画面なので、今の項目と範囲を表の指定にする（単品なら単品だけの表）
     if (k === 'table') { if (cur) toTable(cur); setOvs([]); }
-    else if (k === 'graph') setOvs([{ k: 'cell', sc: cur ?? baseScope(curNode), root: true }]);
-    else if (k === 'mx') setOvs([{ k: 'mx', sc: cur ?? baseScope(curNode), root: true }]);
-    else {
-      if (cur) toTable(cur);
-      setOvs([{ k: 'so', st: cur ? { st: cur.store >= 0 ? cur.store : null, d: cur.dates.length === 1 ? cur.dates[0] : null, it: cur.node[0] === 3 ? cur.node[1] : null } : { st: null, d: null, it: null } }]);
-    }
+    else if (k === 'graph') setOvs([{ k: 'cell', sc: cur ?? baseScope(tableNode), root: true }]);
+    else if (k === 'mx') setOvs([{ k: 'mx', sc: cur ?? baseScope(tableNode), root: true }]);
+    else setOvs([{ k: 'so', st: cur ? soFrom(cur) : { st: null, d: null, it: null } }]);
     window.scrollTo(0, 0);
   };
   // 下の切り替えから開いた画面は、表の階層が変わったら（構成のグラフから中へ入ったときなど）その階層で出し直す
-  const pk = v.path.join();
+  // 項目だけを替え、範囲（画面で絞った店・日・時間帯）と見方はそのまま。表の項目と同じなら何もしない
+  const pk = tableNode.join();
   const pk0 = useRef(pk);
   useEffect(() => {
     if (pk0.current === pk) return;
     pk0.current = pk;
-    setGen((g) => g + 1);
-    setOvs((x) => x.map((o) => (o.k === 'cell' && o.root ? { k: 'cell', sc: baseScope(curNode), root: true } : o.k === 'mx' && o.root ? { ...o, sc: baseScope(curNode) } : o)));
+    setOvs((x) => x.map((o) => {
+      if (o.k === 'cell' && o.root) {
+        const s0 = o.memo?.sc ?? o.sc;
+        if (sameNode(s0.node, tableNode)) return o;
+        setGen((g) => g + 1);
+        const sc = { ...s0, node: tableNode };
+        return { k: 'cell', sc, root: true, memo: o.memo ? { ...o.memo, sc, orig: { ...o.memo.orig, node: tableNode }, stack: [] } : undefined };
+      }
+      if (o.k === 'mx' && o.root && !sameNode(o.sc.node, tableNode)) { setGen((g) => g + 1); return { ...o, sc: { ...o.sc, node: tableNode } }; }
+      return o;
+    }));
   }, [pk]); // eslint-disable-line react-hooks/exhaustive-deps
+  // グラフの上の帯（構成・店の比較・ABC）は表の集計なので、グラフの項目と範囲が表と同じときだけ出す（違う対象の数字を並べない。UI69-05）
+  const bandSame = (() => { const s = pageSc; return !!s && sameNode(s.node, curNode) && s.store === v.store && sameArr(s.dates, pdates) && sameArr(s.hours, tableHours); })();
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
 
   // 見出しの文字（今の表の範囲）
-  const storeTxt = v.store < 0 ? '全店' : ds.stores[v.store] + '店', periodTxt = periodLabel(ds, v.period, v.from, v.to), hourTxt = hourLabel(v.h1, v.h2);
+  // 見出しは、いま見ている範囲（グラフ・日×時間帯を開いていれば、その画面の範囲）を出し、そこで変えるとその範囲が変わる（UI69-01）
+  const hv = target?.v ?? v;
+  const storeTxt = hv.store < 0 ? '全店' : ds.stores[hv.store] + '店', periodTxt = periodLabel(ds, hv.period, hv.from, hv.to), hourTxt = hourLabel(hv.h1, hv.h2);
   const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
   // 上の帯の部品
   const chips = (
@@ -366,7 +394,7 @@ function Main({ onImport }: { onImport: () => void }) {
       <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale)} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
       {mg && !pageOpen && <MergeBar ids={picked} onDone={() => setPicked([])} onClose={() => setMg(false)} onList={() => setGrp(true)} />}
       </div>
-      <TargetCtx.Provider value={fromHead && (sheet || cal) ? null : target}>
+      <TargetCtx.Provider value={target}>
       <SideCtx.Provider value={{ side: true }}>
         <Sheets kind={sheet} onClose={() => setSheet(null)} />
         {cond && <CondSheet onClose={() => setCond(false)} />}
@@ -389,7 +417,7 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       <PageCtx.Provider value={true}>
       <PageNavCtx.Provider value={{ back: pop, exit: exitAll, bare: ovs.length === 1 }}>
-      {top?.k === 'cell' && top.root && ovs.length === 1 && data && (
+      {top?.k === 'cell' && top.root && ovs.length === 1 && data && bandSame && (
         <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(exKey(data.level, id))} onCell={openCell} />
       )}
       {top?.k === 'cell' && data && (
@@ -405,7 +433,7 @@ function Main({ onImport }: { onImport: () => void }) {
           onOpenCell={(sc) => push({ k: 'cell', sc })} />
       )}
       {top?.k === 'mx' && (
-        <Matrix key={ovs.length + ':' + gen} sc={top.sc} mode0={top.mode} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
+        <Matrix key={ovs.length + ':' + gen} sc={top.sc} mode0={top.mode} onMode={(m) => saveTop({ ...top, mode: m })} onClose={pop} onCell={(sc) => push({ k: 'cell', sc })} onPeek={(sc) => setPeek({ sc })} />
       )}
       </PageNavCtx.Provider>
       </PageCtx.Provider>

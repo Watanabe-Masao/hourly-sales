@@ -9,7 +9,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
-import { viewDays, hn, periodLabel } from '../lib/period';
+import { viewDays, hn, periodLabel, hourLabel } from '../lib/period';
 import { closeSql, hourIndex, itemDaysSql, itemHoursSql, periodItemHoursSql, refDates, soCalc, soDaily, stopCounts, trendDates } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { money } from '../lib/fmt';
@@ -41,9 +41,9 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   const cond = useCond();
-  // 範囲：グラフなどから持ってきた日・店・項目があればそれ、無ければ表の指定（UI-04）
-  const pd = useMemo(() => init.dates ?? viewDays(ds, v), [ds, init.dates, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
-  const vstore = init.store ?? v.store;
+  // 範囲は表の指定（見出しと同じ）。グラフから来るときは、グラフの範囲を表の指定にしてから開く（App の soFrom。UI69-04）
+  const pd = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vstore = v.store;
   const scope: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
   const [s, setS] = useState<SoState>(init);
   const upd = (p: Partial<SoState>) => { const n = { ...s, ...p }; setS(n); onChange(n); };
@@ -202,7 +202,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   }
 
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{vw === 'when' && all.length > 0 ? 'いつ売り逃していそうか' : lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}`} onClose={onClose} busy={q.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{vw === 'when' && all.length > 0 ? 'いつ売り逃していそうか' : lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}・終日${v.h1 != null ? `（時間帯の指定 ${hourLabel(v.h1, v.h2)} は使わず、終日の売れ方で調べます）` : ''}`} onClose={onClose} busy={q.loading}>
       {v.path.length > 0 && (
         <div className="crumb sobcr" aria-label="見ている階層">{crumb.map((c, j) => (
           <span key={j}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => { if (j < crumb.length - 1) { upd({ lv: undefined, st: null, it: null }); set({ path: c.path, flat: null }); } }}>{c.n}</button></span>
