@@ -73,7 +73,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
     // 2つの側で年が違えば、どちらの枠にも年を書く（UI72b-08）
     const yr = new Set([...sides.curYmds, ...sides.baseYmds].map((y) => y.slice(0, 4))).size > 1;
     const bc = buckets(ds, sides.curYmds, g, yr);
-    const bb = sides.shift != null ? bc.map((b) => shiftBucket(ds, b, sides.shift!)) : c.k === 'dates' ? buckets(ds, sides.baseYmds, g, yr) : bc;
+    const bb = sides.shift != null ? bc.map((b) => shiftBucket(ds, b, sides.shift!, yr)) : c.k === 'dates' ? buckets(ds, sides.baseYmds, g, yr) : bc;
     const recN = (b: Bucket | undefined, r: Set<number>) => (b ? b.dates.filter((k) => r.has(k)).length : 0);
     const n = Math.max(bc.length, bb.length);
     slotUneven = Array.from({ length: n }, (_, i) => i).some((i) => recN(bc[i], rc) && recN(bb[i], rb) && recN(bc[i], rc) !== recN(bb[i], rb));

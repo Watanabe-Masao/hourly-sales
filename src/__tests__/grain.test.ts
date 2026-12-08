@@ -119,3 +119,40 @@ describe('UI72b・INV-T01〜06', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------- UI72c-01：複数年の年末年始
+import { periodDates, trendBlocks } from '../lib/period';
+
+describe('UI72c-01 年末年始を3年分取り込んだとき', () => {
+  // 2023-12-20〜2026-01-10 の毎日。金額は年末年始の年ごとに 100・120・150（年の区別が合計でわかるように）
+  const recs3: Rec[] = [];
+  for (let t = Date.UTC(2023, 11, 20); t <= Date.UTC(2026, 0, 10); t += 864e5) {
+    const ymd = new Date(t).toISOString().slice(0, 10), m = ymd.slice(5, 7), y = +ymd.slice(0, 4);
+    const season = m === '12' ? y : y - 1;
+    const a = season === 2023 ? 100 : season === 2024 ? 120 : 150;
+    recs3.push({ store: '01', ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 1, a, d: 0 }] });
+  }
+  const ds3 = buildDataset(recs3, ['t3.csv']);
+  const amt = (i: number) => recs3.find((r) => r.ymd === ds3.dates[i].ymd)!.hours[0].a;
+
+  it('暦は3年分の年末年始（15日×3）。集計対象（periodDates）と同じ日の集まり', () => {
+    const cal = calendarOfPeriod(ds3, 'ny');
+    expect(cal).toHaveLength(45);
+    expect([cal[0], cal[14], cal[15], cal[44]]).toEqual(['2023-12-24', '2024-01-07', '2024-12-24', '2026-01-07']);
+    expect(periodDates(ds3, 'ny').map((i) => ds3.dates[i].ymd)).toEqual(cal);
+  });
+  it('INV-T03 日・週・月のどれでも、暦の枠に入る合計は集計対象の合計と同じ（15×(100+120+150)）', () => {
+    const want = periodDates(ds3, 'ny').reduce((t, i) => t + amt(i), 0);
+    expect(want).toBe(15 * 370);
+    for (const g of ['d', 'w', 'm'] as const) expect(buckets(ds3, calendarOfPeriod(ds3, 'ny'), g).reduce((t, b) => t + b.dates.reduce((u, i) => u + amt(i), 0), 0)).toBe(want);
+  });
+  it('月の枠は年ごと（2023年12月・2024年1月・…）で、12月と1月を年をまたいでまとめない', () => {
+    expect(buckets(ds3, calendarOfPeriod(ds3, 'ny'), 'm').map((b) => [b.label, b.ymds.length])).toEqual([
+      ['2023年12月', 8], ['2024年1月', 7], ['2024年12月', 8], ['2025年1月', 7], ['2025年12月', 8], ['2026年1月', 7],
+    ]);
+  });
+  it('推移のさかのぼりも、年末年始の日だけ（間の日を足さない）', () => {
+    const b = trendBlocks(ds3, { period: 'ny', from: 0, to: 0 });
+    expect(b.find((x) => x.k === 0)!.dates).toHaveLength(45);
+  });
+});

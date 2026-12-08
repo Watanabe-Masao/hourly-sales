@@ -7,7 +7,8 @@
 //  ・年をまたぐときは、年を書く（UI72-02）
 //  ・集計の粒度を変えても、分析の対象・並べる相手・期間・日の対応は変えない（不変条件）
 import type { Dataset } from '../data/importer';
-import { periodDates } from './period';
+import { calendarOfPeriod } from './period';
+export { calendarOfPeriod };
 
 export type Grain = 'd' | 'w' | 'm';
 export const GRAIN_LABEL: Record<Grain, string> = { d: '日ごと', w: '週ごと', m: '月ごと' };
@@ -21,24 +22,6 @@ export type Bucket = {
 
 const addDays = (ymd: string, n: number) => { const t = new Date(ymd + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const monday = (ymd: string) => { const t = new Date(ymd + 'T00:00:00Z'); return addDays(ymd, -((t.getUTCDay() + 6) % 7)); };
-
-const range = (a: string, b: string) => { const out: string[] = []; for (let y = a; y <= b; y = addDays(y, 1)) out.push(y); return out; };
-
-/**
- * 期間の指定から、暦の日の並び（分析の範囲）を作る。欠測で範囲を変えない（INV-T01）。
- * 月＝その月の1日〜末日（データの無い日も）、範囲（custom・r:）＝はじめ〜おわりのすべての日、とびとびの日（s:）＝その日だけ（広げない。INV-T04）、
- * 全期間＝データの最初の日〜最後の日。範囲か選んだ日かは、日の番号ではなく指定で決める（UI72b-02）
- */
-export function calendarOfPeriod(ds: Dataset, period: string, from = 0, to = 0): string[] {
-  if (!ds.dates.length) return [];
-  const y = (i: number) => ds.dates[i].ymd;
-  if (period.startsWith('m:')) { const k = period.slice(2), n = new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).getUTCDate(); return range(`${k}-01`, `${k}-${String(n).padStart(2, '0')}`); }
-  if (period.startsWith('r:')) { const [a, b] = period.slice(2).split(':'); return range(a, b); }
-  if (period.startsWith('s:') || period.startsWith('d:')) return periodDates(ds, period).map(y);
-  if (period === 'ny') { const d = periodDates(ds, 'ny'); if (!d.length) return []; const f = y(d[0]), yr = +f.slice(0, 4) - (f.slice(5, 7) === '01' ? 1 : 0); return range(`${yr}-12-24`, `${yr + 1}-01-07`); }
-  const d = periodDates(ds, period, from, to);
-  return d.length ? range(y(d[0]), y(d[d.length - 1])) : [];
-}
 
 /**
  * 日の番号の並びを、暦の日の並びにする（期間の指定が手元に無いとき：グラフで絞った日など）。続いた範囲なら最初の日〜最後の日のすべての暦の日（データに無い日も）、
@@ -75,11 +58,12 @@ export function buckets(ds: Dataset, ymds: string[], g: Grain, year = false): Bu
  * 相対の並べる相手（前日・前週・前の期間）の枠：基準の枠に入る日を、そのまま n 日ずらした日を相手の枠にする（UI72b-01）。
  * 相手の暦を別に週・月へ分け直さない（前日を週で見ると、相手の週の切れ目がずれて 1日＋6日に分かれるため）
  */
-export function shiftBucket(ds: Dataset, b: Bucket, days: number): Bucket {
+export function shiftBucket(ds: Dataset, b: Bucket, days: number, year = false): Bucket {
   const idx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
   const ymds = b.ymds.map((y) => addDays(y, -days));
   const dates = ymds.map((y) => idx.get(y)).filter((x): x is number => x != null);
-  const f = (y: string) => `${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
-  const label = ymds.length === 1 ? (dates.length ? ds.dates[dates[0]].label : f(ymds[0])) : `${f(ymds[0])}〜${f(ymds[ymds.length - 1])}`;
+  const f = (y: string, yr = year) => `${yr ? y.slice(0, 4) + '/' : ''}${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
+  // 年を書くとき（2つの側で年が違うとき）は、はじめの日に年を書く（UI72c-05）
+  const label = ymds.length === 1 ? (year ? f(ymds[0]) : dates.length ? ds.dates[dates[0]].label : f(ymds[0])) : `${f(ymds[0])}〜${f(ymds[ymds.length - 1], false)}`;
   return { key: b.key, label, ymds, dates, partial: b.partial, span: b.span };
 }

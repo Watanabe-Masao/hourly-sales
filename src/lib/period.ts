@@ -99,7 +99,8 @@ export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: 
   const a = Date.parse(ds.dates[d[0]].ymd), b = Date.parse(ds.dates[d[d.length - 1]].ymd);
   const span = Math.round((b - a) / 864e5) + 1, step = Math.ceil(span / 7) * 7;
   // さかのぼるのは選んだ日そのもの（とびとびの日なら、同じ並びのとびとびの日。間の日を足さない）
-  const offs = v.period.startsWith('s:') ? d.map((i) => Math.round((Date.parse(ds.dates[i].ymd) - a) / 864e5)) : Array.from({ length: span }, (_, j) => j);
+  // さかのぼる日は、期間の暦の日（calendarOfPeriod）。とびとびの日・複数年の年末年始は、その日だけ（間の日を足さない。UI72c-01）
+  const offs = calendarOfPeriod(ds, v.period, v.from, v.to).map((y) => Math.round((Date.parse(y) - a) / 864e5));
   const idx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
   const out: { k: number; dates: number[] }[] = [];
   const first = Date.parse(ds.dates[0].ymd);
@@ -112,3 +113,28 @@ export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: 
   }
   return out.reverse();
 }
+
+// ---------------------------------------------------------------- 暦（分析の範囲）
+const addDaysY = (ymd: string, n: number) => { const t = new Date(ymd + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const range = (a: string, b: string) => { const out: string[] = []; for (let y = a; y <= b; y = addDaysY(y, 1)) out.push(y); return out; };
+
+/**
+ * 期間の指定から、暦の日の並び（分析の範囲）を作る。欠測で範囲を変えない（INV-T01）。
+ * 月＝その月の1日〜末日（データの無い日も）、範囲（custom・r:）＝はじめ〜おわりのすべての日、とびとびの日（s:）＝その日だけ（広げない。INV-T04）、
+ * 全期間＝データの最初の日〜最後の日。範囲か選んだ日かは、日の番号ではなく指定で決める（UI72b-02）
+ */
+export function calendarOfPeriod(ds: Dataset, period: string, from = 0, to = 0): string[] {
+  if (!ds.dates.length) return [];
+  const y = (i: number) => ds.dates[i].ymd;
+  if (period.startsWith('m:')) { const k = period.slice(2), n = new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).getUTCDate(); return range(`${k}-01`, `${k}-${String(n).padStart(2, '0')}`); }
+  if (period.startsWith('r:')) { const [a, b] = period.slice(2).split(':'); return range(a, b); }
+  if (period.startsWith('s:') || period.startsWith('d:')) return periodDates(ds, period).map(y);
+  // 年末年始：データにある年のすべての年末年始（12/24〜1/7）をつなぐ。periodDates の 'ny'（すべての年の年末年始）と同じ日の集まり（UI72c-01・INV-T03）
+  if (period === 'ny') {
+    const yrs = [...new Set(periodDates(ds, 'ny').map((i) => { const f = y(i); return +f.slice(0, 4) - (f.slice(5, 7) === '01' ? 1 : 0); }))].sort((a, b) => a - b);
+    return yrs.flatMap((yr) => range(`${yr}-12-24`, `${yr + 1}-01-07`));
+  }
+  const d = periodDates(ds, period, from, to);
+  return d.length ? range(y(d[0]), y(d[d.length - 1])) : [];
+}
+
