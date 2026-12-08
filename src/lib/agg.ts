@@ -7,6 +7,8 @@ import { LCOL, datesW, exNode, SUMS, inList } from './sql';
 import { SD } from './compare';
 import { selWhere } from './cond';
 import { viewDays, trendBlocks } from './period';
+import { dateCols } from './grain';
+import { dayState } from './coverage';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
 /** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
@@ -35,6 +37,9 @@ export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h
 export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour' ? 'h' : 'store');
 /** 列の式。推移は、日をまとまり（何まとまり前か）に読み替える */
 export function colExpr(ds: Dataset, v: View): string {
+  // 日別で週・月にまとめるとき：日を枠の番号に読み替える（lib/grain.ts の dateCols。表・並べる行・最終販売で同じ読み替え）
+  const dc = dateCols(ds, v);
+  if (dc) return `CASE ${dc.bs.map((b, k) => (b.dates.length ? `WHEN d IN ${inList(b.dates)} THEN ${k}` : '')).filter(Boolean).join(' ')} ELSE -1 END`;
   if (v.axis !== 'trend') return colKeyOf(v);
   const bs = trendBlocks(ds, v);
   return `CASE ${bs.map((b) => `WHEN d IN ${inList(b.dates)} THEN ${b.k | 0}`).join(' ')} ELSE -1 END`;
@@ -121,7 +126,8 @@ export function shapeCompare(res: { id: unknown; q: number; a: number; disc: num
 }
 
 export type TableRow = { id: number; t: Cell; c: Map<number, Cell>; ex: 'own' | 'anc' | null };
-export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[] };
+/** colLabels：列の名前。集計した時の指定で作り、結果と一組で持つ（並べ方を変えた直後に、前の数字へ新しい見出しが付かないように。UI73-02） */
+export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[]; colLabels?: Map<number, string>; /** 集計した時の指定（列の番号・見出し・開く範囲は、この指定で読む） */ view?: View };
 type Res = { id: number; k: number; x?: boolean | number; q: number; a: number; disc: number; dx: number };
 
 /**
@@ -150,11 +156,11 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
     totCol.set(k, addTo(totCol.get(k) || zero(), cell));
   }
   let colKeys: number[];
-  if (v.axis === 'date') colKeys = viewDays(ds, v);
+  if (v.axis === 'date') colKeys = dateCols(ds, v)?.keys ?? viewDays(ds, v);
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else if (v.axis === 'trend') colKeys = trendBlocks(ds, v).map((b) => b.k);
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
-  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys };
+  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys, colLabels: new Map(colKeys.map((k) => [k, colLabelOf(ds, v, k)])), view: v };
 }
 
 /** 並べ替え（降順→昇順→解除） */
@@ -179,4 +185,32 @@ export function cmpDiffVal(a: Cell | undefined, b: Cell | null | undefined, m: V
   if (b === null) return null;
   const z = zero(), x = metricVal(a ?? z, m), y = metricVal(b ?? z, m);
   return x == null || y == null ? null : x - y;
+}
+
+/** 表の列の名前（表・上の帯・マスの読み上げで同じ）。週・月の枠は、足りない枠に「一部」 */
+export function colLabelOf(ds: Dataset, v: View, k: number): string {
+  if (v.axis === 'trend') { const d = trendBlocks(ds, v).find((b) => b.k === k)?.dates ?? []; const a = ds.dates[d[0]]?.label ?? '', b = ds.dates[d[d.length - 1]]?.label ?? ''; return d.length > 1 ? `${a.replace(/\(.\)$/, '')}〜${b.replace(/\(.\)$/, '')}` : a; }
+  if (v.axis === 'date') {
+    const dc = dateCols(ds, v);
+    const b = dc?.bs[k];
+    if (!b) return '';
+    const rec = b.dates.some((d) => dayState(ds, v.store, d) === 'rec');
+    return b.label + (b.partial ? '（一部）' : '') + (rec ? '' : '（記録なし）');
+  }
+  return v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`;
+}
+/** 表の列に入る日（マスを開くとき、その列の範囲で開く） */
+export function colDatesOf(ds: Dataset, v: View, k: number, pdates: number[]): number[] {
+  if (v.axis === 'date') return dateCols(ds, v)?.bs[k]?.dates ?? [];
+  if (v.axis === 'trend') return trendBlocks(ds, v).find((b) => b.k === k)?.dates ?? pdates;
+  return pdates;
+}
+
+/**
+ * 列のマスを開くときの範囲。記録のある日が無い列（記録の無い週など）は null（開かない。空の範囲で開くと全期間などに広がる。UI73-01）。
+ * 表・上の帯（日ごとの柱）・グラフの枠から開くとき、同じ決まりで使う
+ */
+export function openableDates(ds: Dataset, v: View, k: number, pdates: number[]): number[] | null {
+  const dd = colDatesOf(ds, v, k, pdates);
+  return dd.some((d) => dayState(ds, v.store, d) === 'rec') ? dd : null;
 }

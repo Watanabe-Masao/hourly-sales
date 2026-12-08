@@ -14,6 +14,7 @@ import { effectiveEx, exFlag, tableWhere, type TableData, type Cell } from './ag
 import { LCOL } from './sql';
 import { SD } from './compare';
 import { hourDist, quantileLow } from './metrics';
+import { dateCols } from './grain';
 
 /** マスの最終販売の要約。n＝数えた店×日、q1・q3＝真ん中の半分（件数不足なら null）、top＝日ごとの遅い店の中央値 */
 export type LastStat = { n: number; q1: number | null; q3: number | null; top: number };
@@ -51,7 +52,8 @@ export const lastOf = (vals: Map<number, number>, keep?: (sd: number) => boolean
 type Raw = { id: number; sd: number; hx: number | null; ha: number | null }[];
 
 /** 表の各マスに最終販売（Cell の l）を入れる。列が時間帯のときは入れない */
-export function fillLast(v: View, t: TableData, raw: Raw): TableData {
+/** ds：日別を週・月にまとめた列のとき、日から列を引くのに使う */
+export function fillLast(v: View, t: TableData, raw: Raw, ds?: Dataset): TableData {
   if (v.axis === 'hour') return t;
   const byRow = new Map<number, Map<number, number>>(), all = new Map<number, number>();
   const own = new Set(t.rows.filter((r) => r.ex === 'own').map((r) => r.id));
@@ -63,7 +65,8 @@ export function fillLast(v: View, t: TableData, raw: Raw): TableData {
     if (h == null) continue;
     let m = byRow.get(r.id); if (!m) byRow.set(r.id, (m = new Map())); m.set(r.sd, h);
   }
-  const inCol = (k: number) => (sd: number) => (v.axis === 'date' ? sd % SD === k : Math.floor(sd / SD) === k);
+  const dc = ds ? dateCols(ds, v) : null;
+  const inCol = (k: number) => (sd: number) => (v.axis === 'date' ? (dc ? dc.colOf.get(sd % SD) === k : sd % SD === k) : Math.floor(sd / SD) === k);
   const put = (c: Cell | undefined, m: Map<number, number> | undefined, keep?: (sd: number) => boolean) => {
     if (!c || !m) return;
     const x = lastStat(m, keep);

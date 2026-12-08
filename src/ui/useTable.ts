@@ -3,7 +3,7 @@ import { useSql, type SqlState } from '../data/useSql';
 import { colExpr, compareSql, hourIn, shapeCompare, shapeTable, tableSql, tableWhere, type TableData, type Cell } from '../lib/agg';
 import { nodeName, sideWhere } from '../lib/scope';
 import { trendBlocks } from '../lib/period';
-import { calendarOfPeriod } from '../lib/grain';
+import { calendarOfPeriod, dateCols } from '../lib/grain';
 import { SUMS } from '../lib/sql';
 import { useApp, type View } from '../state/store';
 import type { Dataset } from '../data/importer';
@@ -19,7 +19,7 @@ export function useTable(): SqlState<TableData> & { stale: boolean } {
   const sqls = useMemo(() => (ds ? [tableSql(ds, v), ...(last ? [lastRowsSql(ds, v)] : [])] : null), [ds, v, last]);
   const q = useSql(sqls, ([r, lr]) => {
     const t = shapeTable(ds!, v, r as unknown as Parameters<typeof shapeTable>[2]);
-    return last && lr ? fillLast(v, t, lr.map((x) => ({ id: Number(x.id), sd: Number(x.sd), hx: x.hx == null ? null : Number(x.hx), ha: x.ha == null ? null : Number(x.ha) }))) : t;
+    return last && lr ? fillLast(v, t, lr.map((x) => ({ id: Number(x.id), sd: Number(x.sd), hx: x.hx == null ? null : Number(x.hx), ha: x.ha == null ? null : Number(x.ha) })), ds!) : t;
   }, [ds, v]);
   // 今の条件の結果がまだ来ていない（前の条件の結果を出している）
   return { ...q, stale: !!sqls && (q.loading || !q.fresh) };
@@ -85,9 +85,10 @@ export function useCmpRow(): SqlState<CmpRow> & { stale: boolean } {
     const rec = (sts: number[], dd: number[]) => sts.some((st) => dd.some((d) => has.has(st * SD + d)));
     // 列ごとに、記録のある店×日があるか（日別＝その日、店＝その店、時間帯・推移＝今の範囲・そのまとまり）
     const blocks = v.axis === 'trend' ? new Map(trendBlocks(ds!, v).map((b) => [b.k, b.dates])) : null;
-    const colRec = (k: number) => (v.axis === 'date' ? rec(stores, [k]) : v.axis === 'store' ? rec([k], days) : blocks ? rec(stores, blocks.get(k) ?? []) : rec(stores, days));
+    const dc = dateCols(ds!, v);
+    const colRec = (k: number) => (v.axis === 'date' ? rec(stores, dc ? dc.bs[k]?.dates ?? [] : [k]) : v.axis === 'store' ? rec([k], days) : blocks ? rec(stores, blocks.get(k) ?? []) : rec(stores, days));
     const got = new Map(r.map((x) => [Number(x.k), [Number(x.q), Number(x.a), Number(x.disc), Number(x.dx)] as Cell]));
-    const keys = v.axis === 'date' ? days : v.axis === 'store' ? stores : v.axis === 'trend' ? [...blocks!.keys()] : ds!.hours;
+    const keys = v.axis === 'date' ? dc?.keys ?? days : v.axis === 'store' ? stores : v.axis === 'trend' ? [...blocks!.keys()] : ds!.hours;
     const col = new Map<number, Cell | null>();
     for (const k of keys) col.set(k, colRec(k) ? got.get(k) ?? [0, 0, 0, 0] as Cell : null);
     const any = rec(stores, days);
@@ -98,3 +99,11 @@ export function useCmpRow(): SqlState<CmpRow> & { stale: boolean } {
   }, [ds, v]);
   return { ...q, data: sqls && q.fresh ? q.data : null, stale: !!sqls && (q.loading || !q.fresh) };
 }
+
+type Part = { stale: boolean; error: string | null };
+/**
+ * 表の数字・見出し・操作が、同じ今の指定の集計に属しているか（UI73b-01）。表・並べる相手・項目を並べる行のどれかが
+ * 集計中・失敗なら false（上の帯は描かず、マスは開かず、差は出さない）。cmp は並べていないとき undefined
+ */
+export const readyOf = (table: Part, cmp: Part | undefined, row: Part): boolean =>
+  !table.stale && !table.error && (!cmp || (!cmp.stale && !cmp.error)) && !row.stale && !row.error;

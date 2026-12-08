@@ -21,7 +21,8 @@ import { chainOf } from './SalesTable';
 export function scopeView(ds: Dataset, v: View, sc: Scope): View {
   const same = sc.dates.join() === viewDays(ds, v).join();
   // とびとびの日は、とびとびのまま（最初の日〜最後の日に広げない。UI-06）
-  const per = same ? {} : datesPeriod(ds, sc.dates);
+  // 空の日の集まりは期間にしない（全期間に広がるのを防ぐ。UI73-01）
+  const per = same || !sc.dates.length ? {} : datesPeriod(ds, sc.dates);
   const all = sc.hours.length === ds.hours.length;
   const hrs = all ? { h1: null, h2: null } : { h1: Math.min(...sc.hours), h2: Math.max(...sc.hours) };
   const [l, id] = sc.node;

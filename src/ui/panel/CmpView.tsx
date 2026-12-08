@@ -25,7 +25,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.dates, sc.store, sc.node, cal), [ds, v.cmp, sc, cal]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
   // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
-  const g = v.cg ?? 'h', cs = v.cs ?? 'auto';
+  // 並べ方：時間帯か日付か（cg）。日付のときの日・週・月は、表・グラフの日別と共通の設定（dg）
+  const g: 'h' | 'd' | 'w' | 'm' = v.cg === 'h' || !v.cg ? 'h' : v.dg ?? 'd', cs = v.cs ?? 'auto';
   const sq = g === 'h' ? sideHoursSql : sideDaysSql;
   const q = useSql(sides ? [sq(ds, c, sides.curNode, sides.cur, sc.hours, cond, 'cur'), sq(ds, c, sides.baseNode, sides.base, sc.hours, cond, 'base')] : null,
     ([a, b]) => ({ cur: a as unknown as Row[], base: b as unknown as Row[] }));
@@ -119,7 +120,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
         {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
         <div className="gbq cvg" role="group" aria-label="並べ方">
-          {(['h', 'd', 'w', 'm'] as const).map((k) => <button key={k} aria-pressed={g === k} onClick={() => set({ cg: k })}>{k === 'h' ? '時間帯' : GRAIN_LABEL[k]}</button>)}
+          {(['h', 'd', 'w', 'm'] as const).map((k) => <button key={k} aria-pressed={g === k} onClick={() => set(k === 'h' ? { cg: 'h' } : { cg: 'd', dg: k })}>{k === 'h' ? '時間帯' : GRAIN_LABEL[k]}</button>)}
         </div>
         {g !== 'h' && (
           <div className="gbq cvg" role="group" aria-label="枠の値">
