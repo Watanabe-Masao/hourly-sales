@@ -6,7 +6,8 @@ import { useApp } from '../../state/store';
 import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from '../../lib/compare';
 import { signedAt, signedRange } from './GraphB';
 import { diffRate, pct } from '../../lib/metrics';
-import { nodeName, sideHoursSql, type Scope } from '../../lib/scope';
+import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
+import { buckets, GRAIN_LABEL, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
 import { dText, hLabel } from '../../lib/period';
 import { money, fmtInt } from '../../lib/fmt';
@@ -17,10 +18,14 @@ type Row = { x: number; q: number; a: number };
 export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Cond; mi: 0 | 1; onChange: () => void; onOff: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
+  const set = useApp((s) => s.set);
   const c = parseCmp(v.cmp);
   const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.dates, sc.store, sc.node), [ds, v.cmp, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
-  const q = useSql(sides ? [sideHoursSql(ds, c, sides.curNode, sides.cur, sc.hours, cond, 'cur'), sideHoursSql(ds, c, sides.baseNode, sides.base, sc.hours, cond, 'base')] : null,
+  // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
+  const g = v.cg ?? 'h';
+  const sq = g === 'h' ? sideHoursSql : sideDaysSql;
+  const q = useSql(sides ? [sq(ds, c, sides.curNode, sides.cur, sc.hours, cond, 'cur'), sq(ds, c, sides.baseNode, sides.base, sc.hours, cond, 'base')] : null,
     ([a, b]) => ({ cur: a as unknown as Row[], base: b as unknown as Row[] }));
   if (c.k === 'off') return null;
   const name = cmpLabel(ds, c, (n) => nodeName(ds, n));
@@ -50,7 +55,25 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const scale = (m: Map<number, number>, k: number) => new Map([...m].map(([h, x]) => [h, x * k]));
   const A = d ? sum(d.cur) * kA : 0, B = d ? sum(d.base) * kB : 0;
   const hc = d ? scale(byH(d.cur), kA) : new Map<number, number>(), hb = d ? scale(byH(d.base), kB) : new Map<number, number>();
-  const rg = signedRange([...sc.hours.map((h) => hc.get(h) ?? 0), ...sc.hours.map((h) => hb.get(h) ?? 0)]);
+  // 並べる枠（slot）：時間帯なら同じ時台どうし。日・週・月なら、それぞれの側の日をまとまりに分け、何番目どうしで並べる
+  // （前週なら「今週の1日目と前週の1日目」。項目・店なら同じ日どうし）。片方に無い枠は「記録なし」（0 にしない）
+  type Slot = { key: string; label: string; x: number | null; y: number | null; tick: string };
+  // 並べたまとまりの日数が1組でも違えば（4日の週と7日の週など）、どのまとまりも1日平均にそろえる（1つのグラフに合計と平均を混ぜない）
+  let slotAvg = false;
+  const slots: Slot[] = (() => {
+    if (g === 'h') return sc.hours.map((h) => ({ key: String(h), label: `${h}時台`, x: hc.get(h) ?? 0, y: hb.get(h) ?? 0, tick: h % 2 ? '' : String(h >= 24 ? h - 24 : h) }));
+    const dc = d ? byH(d.cur) : new Map<number, number>(), db = d ? byH(d.base) : new Map<number, number>();
+    const bc = buckets(ds, [...new Set(sides.cur.map((x) => x % SD))], g), bb = buckets(ds, [...new Set(sides.base.map((x) => x % SD))], g);
+    // 1日平均にそろえるときは、まとまりの記録のある日の数で割る（UI71-01 と同じ尺度）
+    const n = Math.max(bc.length, bb.length);
+    slotAvg = !sides.perDay && Array.from({ length: n }, (_, i) => i).some((i) => bc[i] && bb[i] && bc[i].dates.length !== bb[i].dates.length);
+    const val = (b: Bucket | undefined, m: Map<number, number>) => (!b ? null : b.dates.reduce((t, k) => t + (m.get(k) ?? 0), 0) / (sides.perDay || slotAvg ? b.dates.length : 1));
+    return Array.from({ length: n }, (_, i) => {
+      const a = bc[i], b = bb[i], la = a ? a.label + (a.partial ? '（一部）' : '') : '—', lb = b ? b.label + (b.partial ? '（一部）' : '') : '—';
+      return { key: String(i), label: la === lb ? la : `${la}／${lb}`, x: val(a, dc), y: val(b, db), tick: n > 10 && i % 2 ? '' : (a ?? b)!.label.split('〜')[0] };
+    });
+  })();
+  const rg = signedRange(slots.flatMap((s) => [s.x ?? 0, s.y ?? 0]));
   const zb = rg.top - rg.bot ? (-rg.bot / (rg.top - rg.bot)) * 100 : 0;
   const mix = storeMix(sides);
   const longDiff = sides.perDay;
@@ -71,31 +94,34 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
         {sc.store < 0 && !mix.sameDays && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
-        {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率・時台ごとの棒と表は、どれも1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
+        {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率・並べた棒と表は、どれも1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
         {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
-        <div className="cvb" role="img" aria-label={`時台ごとに今と${name}を並べた棒`}>
-          {sc.hours.map((h) => {
-            const x = hc.get(h) ?? 0, y = hb.get(h) ?? 0;
-            return (
-              <div key={h} className="cvc">
-                <i className="z" style={{ bottom: `${zb}%` }} />
-                <i className={'a' + (x < 0 ? ' neg' : '')} style={signedAt(x, rg.top, rg.bot)} />
-                <i className={'b' + (y < 0 ? ' neg' : '')} style={signedAt(y, rg.top, rg.bot)} />
-                <em>{h % 2 ? '' : h >= 24 ? h - 24 : h}</em>
-              </div>
-            );
-          })}
+        <div className="gbq cvg" role="group" aria-label="並べ方">
+          {(['h', 'd', 'w', 'm'] as const).map((k) => <button key={k} aria-pressed={g === k} onClick={() => set({ cg: k })}>{k === 'h' ? '時間帯' : GRAIN_LABEL[k]}</button>)}
+        </div>
+        {slotAvg && <p className="gbn neg">並べたまとまりの日数が違う組があるので、棒と表はどのまとまりも1日平均（記録のある日あたり）です。上の合計とは尺度が違います</p>}
+        {g !== 'h' && <p className="gbn">{g === 'd' ? '日' : g === 'w' ? '週（月曜はじまり）' : '月'}のまとまりを、それぞれの側の何番目どうしで並べています{c.k === 'node' || c.k === 'store' ? '（同じ日付）' : ''}。日数が足りないまとまりは「一部」</p>}
+        <div className="cvb" role="img" aria-label={`${g === 'h' ? '時台' : GRAIN_LABEL[g]}に今と${name}を並べた棒`}>
+          {slots.map((s) => (
+            <div key={s.key} className="cvc">
+              <i className="z" style={{ bottom: `${zb}%` }} />
+              {s.x != null && <i className={'a' + (s.x < 0 ? ' neg' : '')} style={signedAt(s.x, rg.top, rg.bot)} />}
+              {s.y != null && <i className={'b' + (s.y < 0 ? ' neg' : '')} style={signedAt(s.y, rg.top, rg.bot)} />}
+              <em>{s.tick}</em>
+            </div>
+          ))}
         </div>
         <p className="cvl"><i className="a" />今　<i className="b" />相手（{name}）</p>
         <details className="ctd">
-          <summary>表で見る（時台ごと）</summary>
+          <summary>表で見る（{g === 'h' ? '時台ごと' : GRAIN_LABEL[g]}{slotAvg ? '・1日平均' : ''}）</summary>
           <table className="ctb">
             <thead><tr><th>{longDiff ? '1日平均' : ''}</th><th>今</th><th>相手</th><th>差</th></tr></thead>
             <tbody>
-              {sc.hours.map((h) => { const x = hc.get(h) ?? 0, y = hb.get(h) ?? 0; return (
-                <tr key={h}><th>{h}時台</th><td>{fmt(x)}</td><td>{fmt(y)}</td><td>{x - y > 0 ? '＋' : x - y < 0 ? '−' : '±'}{fmt(Math.abs(x - y))}</td></tr>
-              ); })}
+              {slots.map((s) => (
+                <tr key={s.key}><th>{s.label}</th><td>{s.x == null ? <small className="mut">記録なし</small> : fmt(s.x)}</td><td>{s.y == null ? <small className="mut">記録なし</small> : fmt(s.y)}</td>
+                  <td>{s.x == null || s.y == null ? '—' : `${s.x - s.y > 0 ? '＋' : s.x - s.y < 0 ? '−' : '±'}${fmt(Math.abs(s.x - s.y))}`}</td></tr>
+              ))}
             </tbody>
           </table>
         </details>
