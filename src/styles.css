@@ -869,3 +869,7 @@ button { font: inherit; color: inherit; }
 /* 表：今の条件の結果がまだ来ていない間（前の条件の数字を、今の条件の数字として見せない） */
 .wrap.stale table.tb { opacity: .35; pointer-events: none; transition: opacity .12s; }
 .wrap.stale::before { content: "集計中…"; position: sticky; top: 40%; left: 0; z-index: 5; display: block; width: fit-content; margin: 0 auto -28px; padding: 4px 12px; border-radius: 14px; background: var(--zone); color: var(--mut); font-size: 12px; }
+
+/* 日×時間帯：記録のある日に売上が無いときの 0、取得状況の説明 */
+.mx td.t.z { color: var(--mut); }
+.mxn { margin: 8px 0 0; font-size: 11px; line-height: 1.6; }

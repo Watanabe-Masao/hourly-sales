@@ -25,7 +25,7 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
     setBusy(true); setErr(''); setMsg('読み込みを始めます…');
     try {
       const add = !!prev && mode === 'add';
-      const ds = await runImport(files, add ? prev! : null, setMsg);
+      const { ds, audit } = await runImport(files, add ? prev! : null, setMsg);
       // 集計用の表を作って確かめ、端末へ保存できてから、表と画面を切り替える。どこかで失敗したら、前のまま（食い違いを作らない）
       setMsg('集計の準備をしています…');
       await showData(ds, async () => {
@@ -37,7 +37,10 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
       if (add) {
         const old = new Set(prev!.dates.map((d) => d.ymd)), nd = ds.dates.filter((d) => !old.has(d.ymd));
         const ns = ds.stores.filter((x) => !prev!.stores.includes(x));
-        toast(`${nd.length ? `${nd.length}日分（${nd[0].label}〜${nd[nd.length - 1].label}）を追加` : '新しい日はありません（同じ日は上書き）'}${ns.length ? `・${ns.join('、')}店を追加` : ''}`);
+        // 差し替えたもの：新しいファイルの期間に入る、前のデータの店×日。金額が変わったかも知らせる（古い CSV で戻していないか気づけるように）
+        const k = (x: number) => Math.round(x / 1000).toLocaleString() + '千円';
+        const rp = audit && audit.replacedDays ? `・${audit.replacedDays}店日を差し替え（${audit.before === audit.after ? `金額は同じ ${k(audit.after)}` : `前 ${k(audit.before)} → 今 ${k(audit.after)}`}）` : '';
+        toast(`${nd.length ? `${nd.length}日分（${nd[0].label}〜${nd[nd.length - 1].label}）を追加` : '新しい日はありません'}${ns.length ? `・${ns.join('、')}店を追加` : ''}${rp}`);
       } else toast(`${ds.dates.length}日分・${ds.stores.length}店を読み込みました`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -56,7 +59,7 @@ export function ImportScreen({ onClose }: { onClose?: () => void }) {
             <button role="radio" aria-checked={mode === 'add'} aria-pressed={mode === 'add'} onClick={() => setMode('add')}>追加する</button>
             <button role="radio" aria-checked={mode === 'replace'} aria-pressed={mode === 'replace'} onClick={() => setMode('replace')}>置き換える</button>
           </div>
-          <p className="note">{mode === 'add' ? '前のデータに足します。同じ店・日・商品は新しいファイルのほうで上書きします。' : '前のデータは消えて、選んだファイルだけになります。'}</p>
+          <p className="note">{mode === 'add' ? '前のデータに足します。新しいファイルが含む期間（店ごと・最初の日〜最後の日）は、前のデータを丸ごと新しいファイルに入れ替えます（訂正した CSV で消えた商品が残らないように）。' : '前のデータは消えて、選んだファイルだけになります。'}</p>
         </div>
       )}
       <input ref={inp} type="file" accept=".zip,.csv" multiple hidden onChange={(e) => go([...(e.target.files || [])])} />

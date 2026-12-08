@@ -88,7 +88,7 @@ export type Pair = {
 
 export type Trend = {
   /** 週ごとの合計（記録のある分すべて）。全体と、1つ下の階層ごと */ tot: number[]; kids: Map<number, number[]>;
-  /** 週ごとの、記録のある（店×曜日）の数。full＝どの週にも欠けが無いときの数 */ have: number[]; full: number;
+  /** 週ごとの、記録のある（店×曜日）の数・あるはずの数。full＝どれかの週に記録のある店×曜日の数 */ have: number[]; exp: number[]; full: number;
   /** 欠けの無い週か */ ok: boolean[];
   /** 中にマイナスの項目がある週（＝構成比を出せない週） */ neg: boolean[];
   /** i 番目の週と、その前の週を、そろう分だけで比べる。i が 0 なら null */ pair: (i: number) => Pair | null;
@@ -97,14 +97,16 @@ export type Trend = {
 /**
  * 問い合わせの結果を、週ごとに足す（mi：0＝数量、1＝金額）。
  * rows＝trendSql の結果、have＝haveSql の結果、dates＝取り込んだ日の並び（曜日をそろえるのに使う）
+ * expect＝取り込んだ期間に入る店×日（lib/coverage.ts。{ x: 日, s: 店 }）。渡せば、週ごとに「あるはずの数」をこれで数える。
+ *   渡さなければ、どれかの週に記録のある店×曜日を「あるはず」とみなす（毎週同じ曜日が欠けていると、欠けに気づけない。レビュー R07）
  */
-export function shapeTrend(rows: Record<string, unknown>[], have: Record<string, unknown>[], weeks: Week[], dates: { ymd: string }[], mi: number): Trend {
+export function shapeTrend(rows: Record<string, unknown>[], have: Record<string, unknown>[], weeks: Week[], dates: { ymd: string }[], mi: number, expect?: Record<string, unknown>[]): Trend {
   const W = weeks.length;
   // 日 → [何番目の週, 週の中の何日目（0〜6。7日ずつなので、同じ番号は同じ曜日）]
   const at = new Map<number, [number, number]>();
   weeks.forEach((w, i) => w.dates.forEach((d) => at.set(d, [i, dayNo(dates[d].ymd) - w.from])));
   const sid = new Map<number, number>();
-  for (const r of have) { const s = Number(r.s); if (at.has(Number(r.x)) && !sid.has(s)) sid.set(s, sid.size); }
+  for (const r of [...have, ...(expect ?? [])]) { const s = Number(r.s); if (at.has(Number(r.x)) && !sid.has(s)) sid.set(s, sid.size); }
   const C = Math.max(1, sid.size) * 7; // マス＝店×曜日
   const cell = (r: Record<string, unknown>): [number, number] | null => {
     const a = at.get(Number(r.x)), s = sid.get(Number(r.s));
@@ -116,6 +118,14 @@ export function shapeTrend(rows: Record<string, unknown>[], have: Record<string,
   for (let i = 0; i < W; i++) for (let c = 0; c < C; c++) if (has[i * C + c]) any[c] = 1;
   const full = any.reduce((a, x) => a + x, 0);
   const haveN = weeks.map((_, i) => { let n = 0; for (let c = 0; c < C; c++) n += has[i * C + c]; return n; });
+  // 週ごとの「あるはずの数」
+  let expN: number[];
+  if (expect) {
+    const ex = new Uint8Array(W * C);
+    for (const r of expect) { const c = cell(r); if (c) ex[c[0] * C + c[1]] = 1; }
+    for (let k = 0; k < W * C; k++) if (has[k]) ex[k] = 1;
+    expN = weeks.map((_, i) => { let n = 0; for (let c = 0; c < C; c++) n += ex[i * C + c]; return n; });
+  } else expN = weeks.map(() => full);
 
   const tot = weeks.map(() => 0), kids = new Map<number, number[]>();
   const cells = new Map<number, Float64Array>();
@@ -139,5 +149,5 @@ export function shapeTrend(rows: Record<string, unknown>[], have: Record<string,
     for (const g of cells.values()) { const [p, q] = sum(g); t[0] += p; t[1] += q; if (p < 0 || q < 0) ng = true; }
     return { n: both.length, tot: t, kid: (id) => { const g = cells.get(id); return g ? sum(g) : [0, 0]; }, neg: ng };
   };
-  return { tot, kids, have: haveN, full, ok: haveN.map((n) => n === full), neg, pair };
+  return { tot, kids, have: haveN, exp: expN, full, ok: haveN.map((n, i) => n === expN[i]), neg, pair };
 }

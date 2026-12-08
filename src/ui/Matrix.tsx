@@ -4,7 +4,8 @@ import { useSql } from '../data/useSql';
 import { useApp, useCond } from '../state/store';
 import { addTo, zero, type Cell } from '../lib/agg';
 import { fmtInt } from '../lib/fmt';
-import { ancestors, matrixSql, nodeName, openDaysSql, type Node, type Scope } from '../lib/scope';
+import { ancestors, matrixSql, nodeName, type Node, type Scope } from '../lib/scope';
+import { DAY_LABEL, DAY_NOTE, dayState } from '../lib/coverage';
 import { Shell } from './Shell';
 import { dText, hLabel } from '../lib/period';
 import { useLongPress } from './useLongPress';
@@ -21,14 +22,14 @@ export function Matrix({ sc, mode0, onClose, onCell, onPeek }: {
   const titleId = useId();
   useHintOnce('sh');
   const n: Node = sc.node;
-  const q = useSql([matrixSql(ds, n, sc, cond), ...(sc.store >= 0 ? [openDaysSql(sc.store, sc.dates)] : [])], ([m, o]) => {
+  const q = useSql([matrixSql(ds, n, sc, cond)], ([m]) => {
     const cells = new Map<string, Cell>(), rowT = new Map<number, Cell>(), colT = new Map<number, Cell>(), all = zero();
     for (const r of m) {
       const d = Number(r.d), h = Number(r.x), c: Cell = [Number(r.q), Number(r.a), Number(r.disc), Number(r.dx)];
       cells.set(d + '|' + h, c);
       rowT.set(d, addTo(rowT.get(d) || zero(), c)); colT.set(h, addTo(colT.get(h) || zero(), c)); addTo(all, c);
     }
-    return { cells, rowT, colT, all, open: o ? new Set(o.map((r) => Number(r.d))) : null };
+    return { cells, rowT, colT, all };
   });
   const hs = useMemo(() => (q.data ? [...q.data.colT.keys()].sort((a, b) => a - b) : []), [q.data]);
   const max = useMemo(() => { let m = 0; q.data?.cells.forEach((c) => { if (c[1] > m) m = c[1]; }); return m; }, [q.data]);
@@ -75,36 +76,43 @@ export function Matrix({ sc, mode0, onClose, onCell, onPeek }: {
             {mode === 'day' ? (
             <tbody>
               <tr className="mt"><th>計</th>{td(q.data.all, false, null, null, 't')}{hs.map((h) => td(q.data!.colT.get(h), false, null, h))}</tr>
-              {sc.dates.map((d) => (q.data!.open && !q.data!.open.has(d)
-                ? <tr key={d}><th>{ds.dates[d].label}</th><td className="off" colSpan={hs.length + 1}>休</td></tr>
-                : <tr key={d}><th>{ds.dates[d].label}</th>{td(q.data!.rowT.get(d), false, [d], null, 't')}{hs.map((h) => td(q.data!.cells.get(d + '|' + h), true, [d], h))}</tr>))}
+              {sc.dates.map((d) => { const st = dayState(ds, sc.store, d); return st !== 'rec'
+                // 店の明細が無い日：休業か、売上が無かったか、取り込んでいないかは、明細だけでは分からない（「休」とは言わない）
+                ? <tr key={d}><th>{ds.dates[d].label}</th><td className="off" colSpan={hs.length + 1}>{DAY_LABEL[st]}</td></tr>
+                : <tr key={d}><th>{ds.dates[d].label}</th>{q.data!.rowT.has(d) ? td(q.data!.rowT.get(d), false, [d], null, 't') : <td className="t z">0</td>}{hs.map((h) => td(q.data!.cells.get(d + '|' + h), true, [d], h))}</tr>; })}
             </tbody>
-            ) : <WdBody ds={ds} dates={sc.dates} data={q.data} hs={hs} td={td} />}
+            ) : <WdBody ds={ds} dates={sc.dates} data={q.data} hs={hs} td={td} rec={(d) => dayState(ds, sc.store, d) === 'rec'} />}
           </table>
       ))}
       </div>
+      {mode === 'day' ? <p className="mut mxn">{DAY_NOTE}</p> : <p className="mut mxn">1日平均＝その曜日の、店の明細がある日（記録のある日）の数で割る。売れなかった日も分母に入れる（売れた日だけで割ると、たまにしか売れない商品の平均が高く出るため）。</p>}
     </Shell>
   );
 }
 
 const WDN = ['日', '月', '火', '水', '木', '金', '土'];
-/** 曜日ごと（月〜日）：その曜日の、売上のあった日の1日平均。マスをタップでその曜日の日をまとめたグラフ */
-function WdBody({ ds, dates, data, hs, td }: {
+/**
+ * 曜日ごと（月〜日）：その曜日の1日平均。分母は、店の明細がある日（記録のある日）。その項目が売れなかった日も入れる
+ * （前は、その項目が売れた日だけで割っていた。たまにしか売れない商品ほど平均が高く出る。レビュー R06）。マスをタップでその曜日の日をまとめたグラフ
+ */
+function WdBody({ ds, dates, data, hs, td, rec }: {
   ds: { dates: { ymd: string }[] }; dates: number[];
   data: { cells: Map<string, Cell>; rowT: Map<number, Cell> }; hs: number[];
   td: (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls?: string, n?: number, mx?: number) => ReactNode;
+  /** 店の明細がある日か */ rec: (d: number) => boolean;
 }) {
   const rows = [1, 2, 3, 4, 5, 6, 0].map((w) => {
-    const dl = dates.filter((d) => new Date(ds.dates[d].ymd + 'T00:00:00').getDay() === w && data.rowT.has(d));
+    const dl = dates.filter((d) => new Date(ds.dates[d].ymd + 'T00:00:00').getDay() === w && rec(d));
+    const sold = dl.filter((d) => data.rowT.has(d)).length;
     const sum = (h: number | null) => { const t = zero(); dl.forEach((d) => { const c = h == null ? data.rowT.get(d) : data.cells.get(d + '|' + h); if (c) addTo(t, c); }); return t; };
-    return { w, dl, tot: sum(null), byH: new Map(hs.map((h) => [h, sum(h)])) };
+    return { w, dl, sold, tot: sum(null), byH: new Map(hs.map((h) => [h, sum(h)])) };
   }).filter((r) => r.dl.length);
   const mx = Math.max(1, ...rows.flatMap((r) => hs.map((h) => r.byH.get(h)![1] / r.dl.length)));
   return (
     <tbody>
       {rows.map((r) => (
         <tr key={r.w}>
-          <th className={r.w === 0 ? 'su' : r.w === 6 ? 'sa' : ''}>{WDN[r.w]}曜<small>{r.dl.length}日</small></th>
+          <th className={r.w === 0 ? 'su' : r.w === 6 ? 'sa' : ''}>{WDN[r.w]}曜<small>{r.dl.length}日{r.sold < r.dl.length ? `（売れた${r.sold}日）` : ''}</small></th>
           {td(r.tot, false, r.dl, null, 't', r.dl.length)}
           {hs.map((h) => td(r.byH.get(h), true, r.dl, h, '', r.dl.length, mx))}
         </tr>
