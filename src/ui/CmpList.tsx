@@ -4,11 +4,14 @@
 //  下：A だけ・B だけに記録のある行
 import { useState } from 'react';
 import { useApp, LV } from '../state/store';
-import { BANDS, bandOf, cmpLines, type Band, type CmpLine } from '../lib/cmplist';
+import { BANDS, bandOf, cmpLines, SORT_LABEL, type Band, type CmpLine, type CmpSort } from '../lib/cmplist';
+
+const MAX = 30;
 import { cmpVal, type Cell } from '../lib/agg';
 import { money, fmtQty } from '../lib/fmt';
 
-export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDrill }: {
+export function CmpList({ cur, base, curTot, baseTot, level, minLevel, onLevel, aName, bName, onDrill }: {
+  /** 行にできるいちばん上の段（今の階層の1つ下）と、行の段を替える（ライン・クラス・単品で並べる。表の行と同じ設定） */ minLevel: number; onLevel: (l: number) => void;
   /** 全体の合計（A は B とそろえた店・日の分。表の差の列と同じ） */ curTot: Cell; baseTot: Cell;
   /** A（今）・B（相手）の行ごとの集計（表の比べる欄と同じ useCompare の結果） */ cur: Map<number, Cell>; base: Map<number, Cell>;
   /** 行の階層 */ level: number; aName: string; bName: string;
@@ -18,22 +21,27 @@ export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDri
   const v = useApp((s) => s.v);
   const [band, setBand] = useState<Band | null>(null);
   const [open, setOpen] = useState<number | null>(null);
-  const lines = cmpLines(cur, base, v.metric);
+  // 並べ方：伸びた額（トップ）・落ちた額（ワースト）・伸び率・落ち率。順位を付けて上から MAX 件（もっと見るで増やす）
+  const [sort, setSort] = useState<CmpSort>('up');
+  const [more, setMore] = useState(1);
+  const lines = cmpLines(cur, base, v.metric, sort);
   const both = lines.filter((x) => !x.only), onlyA = lines.filter((x) => x.only === 'a'), onlyB = lines.filter((x) => x.only === 'b');
   const count = (k: Band) => both.filter((x) => x.band === k).length;
-  const shown = band ? both.filter((x) => x.band === band) : both;
+  const all = band ? both.filter((x) => x.band === band) : both;
+  const shown = all.slice(0, MAX * more);
   const amt = v.metric !== 'q' && v.metric !== 'p';
   const fmt = (x: number | null) => (x == null ? '—' : amt ? money(x, v.unit) : v.metric === 'p' ? `${Math.round(x).toLocaleString()}円` : `${fmtQty(x)}点`);
   const sg = (x: number) => (x > 0 ? '＋' : x < 0 ? '−' : '±');
   const name = (id: number) => ds.levels[level]?.[id]?.[0] ?? '?';
   const mark = (b: Band | null) => BANDS.find((x) => x.k === b)?.mark ?? '';
-  const row = (x: CmpLine) => {
+  const row = (x: CmpLine, n?: number) => {
     const d = x.v.diff.v, r = x.v.rate.v, on = open === x.id;
     const q = cmpVal(x.a, x.b, 'q'), p = cmpVal(x.a, x.b, 'p');
     const rt = (m: number | null) => (m == null ? '—' : `${Math.round((1 + m) * 1000) / 10}%`);
     return (
       <li key={x.id} className={'cl' + (on ? ' on' : '')}>
         <button className="clr" aria-expanded={on} onClick={() => setOpen(on ? null : x.id)}>
+          {n != null && <span className="clrk">{n + 1}</span>}
           <span className={'clb b-' + (x.band ?? 'na')} aria-label={x.band ? BANDS.find((b) => b.k === x.band)!.label : '対比なし'}>{x.only ? '' : mark(x.band)}</span>
           <span className="cln">{name(x.id)}<small>{x.only === 'a' ? `${fmt(x.v.cur.v)}（Bは記録なし）` : x.only === 'b' ? `Bは ${fmt(x.v.base.v)}（Aは記録なし）` : `${fmt(x.v.base.v)} → ${fmt(x.v.cur.v)}`}</small></span>
           {!x.only && <span className="cld"><b className={d == null ? '' : d > 0 ? 'up' : d < 0 ? 'dn' : ''}>{d == null ? '—' : `${sg(d)}${fmt(Math.abs(d))}`}</b><small>{rt(r)}</small></span>}
@@ -73,7 +81,17 @@ export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDri
           </button>
         ))}
       </div>
-      <ul className="cll">{shown.map(row)}</ul>
+      {/* 行の段（ライン・クラス・単品）と並べ方（トップ・ワースト）。どちらも今の範囲の中の全部から順位を付ける */}
+      {minLevel < 3 && (
+        <div className="seg" role="group" aria-label="行の段">
+          {[0, 1, 2, 3].filter((l) => l >= minLevel).map((l) => <button key={l} aria-pressed={level === l} onClick={() => { setOpen(null); setMore(1); onLevel(l); }}>{LV[l]}</button>)}
+        </div>
+      )}
+      <div className="seg" role="group" aria-label="並べ方">
+        {SORT_LABEL.map(([k, l]) => <button key={k} aria-pressed={sort === k} onClick={() => { setSort(k); setMore(1); setOpen(null); }}>{l}</button>)}
+      </div>
+      <ul className="cll">{shown.map((x, n) => row(x, n))}</ul>
+      {all.length > shown.length && <button className="link clmore" onClick={() => setMore((m) => m + 1)}>もっと見る（{shown.length}/{all.length}）</button>}
       {!shown.length && <p className="mut">この段階の{LV[level]}はありません</p>}
       {!band && onlyA.length > 0 && <><h4>A だけで売れた {onlyA.length}</h4><ul className="cll">{onlyA.map(row)}</ul></>}
       {!band && onlyB.length > 0 && <><h4>B だけで売れた {onlyB.length}</h4><ul className="cll">{onlyB.map(row)}</ul></>}

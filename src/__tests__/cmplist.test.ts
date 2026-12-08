@@ -15,4 +15,11 @@ describe('対比の5段階', () => {
     expect(l.map((x) => [x.id, x.only, x.band])).toEqual([[2, null, 'dn'], [1, null, 'up'], [3, 'a', null], [4, 'b', null]]);
     expect(l[0].v.diff.v).toBe(-70);
   });
+  it('トップ・ワースト：伸びた額・落ちた額・伸び率・落ち率で並べ替える', () => {
+    const cur = new Map([[1, c(150)], [2, c(30)], [3, c(12)]]), base = new Map([[1, c(100)], [2, c(100)], [3, c(5)]]);
+    expect(cmpLines(cur, base, 'a', 'up').map((x) => x.id)).toEqual([1, 3, 2]);
+    expect(cmpLines(cur, base, 'a', 'dn').map((x) => x.id)).toEqual([2, 3, 1]);
+    expect(cmpLines(cur, base, 'a', 'rup').map((x) => x.id)).toEqual([3, 1, 2]);
+    expect(cmpLines(cur, base, 'a', 'rdn').map((x) => x.id)).toEqual([2, 1, 3]);
+  });
 });
