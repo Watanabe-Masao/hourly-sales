@@ -29,7 +29,7 @@ import { hasNeg, NEG_NOTE } from '../../lib/net';
 import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, scaled, share, shareBy, shownCell } from '../../lib/metrics';
 import { CmpView } from './CmpView';
 import { recDays } from '../../lib/coverage';
-import { buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
+import { autoGrain, buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -69,9 +69,8 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const [view, setView] = useState<GView>(memo?.view ?? 'h');
   // 値引のグラフ：時間帯ごとか、日ごとか
   const [vAx, setVAx] = useState<'h' | 'd'>(memo?.vAx ?? 'h');
-  // 日の並べ方は表と共通の設定（表の指定の dg）。表で週にしていれば、グラフの日別も週
-  const dg: Grain = v.dg ?? 'd';
-  const setDg = (g: Grain) => set({ dg: g });
+  // 日の並べ方は期間の長さで決める（表と同じ autoGrain。ボタンで選ばせない）
+  const dg: Grain = v.dg ?? autoGrain(ds, psel.calendar);
   const [gPeek, setGPeek] = useState<number | null>(null);
   const memoRef = useRef(onMemo);
   memoRef.current = onMemo;
@@ -260,9 +259,11 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const hasT = weeks.length >= 2;
   const hasV = discAmt(data.cell) > 0;
   const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) || (view === 'v' && !hasV) ? 'h' : view;
-  // 見方の切り替えは、使えないときも消さずに残す（押すと理由を出す）。範囲を変えたら見方が消えた、を作らない（課題9）
-  const tabs = ([['h', '時間帯', ''], ['k', '内訳', kids.length ? '' : 'この中に分けられる内訳がありません'], ['d', '日付', hasD ? '' : '1日だけなので、日付の並びはありません（期間を2日以上にすると出ます）'],
+  // 見方の切り替えは、今の範囲で意味のあるものだけ出す（押しても何も起きないボタンを置かない）。
+  // 選んでいた見方が今の範囲で出せないときは、時間帯に戻したことと理由を1行出す（黙って変えない。課題9）
+  const tabs0 = ([['h', '時間帯', ''], ['k', '内訳', kids.length ? '' : 'この中に分けられる内訳がありません'], ['d', '日付', hasD ? '' : '1日だけなので、日付の並びはありません（期間を2日以上にすると出ます）'],
     ['t', '推移', hasT ? '' : '推移は、同じ曜日の並びが2週以上あるときに出します'], ['v', '値引', hasV ? '' : 'この範囲に値引はありません']] as [GView, string, string][]);
+  const tabs = tabs0.filter(([, , why]) => !why);
   const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
   const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
   const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
@@ -292,15 +293,12 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
       {sibPanel}
       <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => `・単価${fmtInt(x)}円`).replace(/^—$/, '')}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
-      {/* 合計・1日平均（表と共通の設定）。並べているときは並べる欄にある（UI74-09） */}
-      {v.cmp === 'off' && (
-        <div className="gbq" role="group" aria-label="合計か1日平均か">
-          {(['sum', 'day'] as const).map((k) => <button key={k} aria-pressed={per === k} onClick={() => set({ per: k })}>{k === 'sum' ? '合計' : '1日平均'}</button>)}
-        </div>
-      )}
       {onCmp && onCmpOff && <CmpView sc={dsc} cond={cond} mi={mi as 0 | 1} onChange={onCmp} onOff={onCmpOff} />}
-      {(
-        <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l, why]) => <button key={k} role="tab" aria-selected={vw === k} aria-disabled={!!why || undefined} title={why || undefined} onClick={() => { if (why) { toast(why); return; } setDrag(null); setView(k); }}>{l}</button>)}</div>
+      {tabs.length > 1 && (
+        <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
+      )}
+      {view !== vw && (
+        <p className="gbn">{tabs0.find(([k]) => k === view)?.[2]}（時間帯で出しています）</p>
       )}
 
       {vw === 'h' && (
@@ -343,11 +341,6 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
       {vw === 'd' && (
         <section className="ch gb">
           <h4>どの日に売れたか<small>{hLabel(dsc.hours, ds.hours)}・{mi ? '金額' : '数量'}</small></h4>
-          {dIdx.length > 1 && (
-            <div className="gbq" role="group" aria-label="並べ方">
-              {(['d', 'w', 'm'] as const).map((g) => <button key={g} aria-pressed={dg === g} onClick={() => { setDrag(null); setGPeek(null); setDg(g); }}>{GRAIN_LABEL[g]}</button>)}
-            </div>
-          )}
           {hlChip}
           {dg !== 'd' && dIdx.length > 1 ? (() => {
             // 週・月にまとめる（CA04）。値はまとまりの日の和。記録のある日が無いまとまりは 0 ではなく「記録なし」

@@ -3,7 +3,6 @@
 import { useId, useMemo, useState } from 'react';
 import { useApp } from '../state/store';
 import { cmpKey, parseCmp, type Cmp } from '../lib/compare';
-import { periodLabel, presets } from '../lib/period';
 import { selLabel, selOfSpec } from '../lib/datesel';
 import { nodeName, siblings, type Node } from '../lib/scope';
 import { Shell } from './Shell';
@@ -12,15 +11,16 @@ import { Shell } from './Shell';
  * 比べる相手の選び方（「比べる」タブの2つ目の段で、選んだ種類の分だけ出す）。only：期間どうし・店どうし・商品どうし。
  * 同じもの同士は選べない（今の期間と同じ期間・今の店・今の項目は出さないか押せない。課題17）
  */
-export function CmpPicks({ node, store, period, only, onPick, onFind }: {
+export function CmpPicks({ node, store, period, only, noRel, onPick, onFind }: {
+  /** 前日・前週・前の期間を出さない（1つ目の段の「すぐ比べる」と同じボタンを2回置かない） */ noRel?: boolean;
   node: Node; store: number; /** 今の期間（同じ期間を相手に選べないように） */ period: string; only: 'date' | 'store' | 'node';
   onPick: (c: Cmp) => void; onFind: () => void;
 }) {
-  return <CmpSheet node={node} store={store} period={period} only={only} onPick={onPick} onFind={onFind} onClose={() => {}} embed />;
+  return <CmpSheet node={node} store={store} period={period} only={only} noRel={noRel} onPick={onPick} onFind={onFind} onClose={() => {}} embed />;
 }
 
-export function CmpSheet({ node, store, period, only, embed, onPick, onFind, onClose }: {
-  period?: string; only?: 'date' | 'store' | 'node'; embed?: boolean;
+export function CmpSheet({ node, store, period, only, embed, noRel, onPick, onFind, onClose }: {
+  period?: string; only?: 'date' | 'store' | 'node'; embed?: boolean; noRel?: boolean;
   /** 今見ている項目・店 */ node: Node; store: number;
   onPick: (c: Cmp) => void; /** ほかの項目を探して並べる */ onFind: () => void; onClose: () => void;
 }) {
@@ -28,17 +28,6 @@ export function CmpSheet({ node, store, period, only, embed, onPick, onFind, onC
   const cur = useApp((s) => s.v.cmp);
   const c = parseCmp(cur);
   const titleId = useId();
-  // 週（月曜はじまり）：データにある日を週ごとにまとめる
-  const weeks = useMemo(() => {
-    const m = new Map<string, number[]>();
-    ds.dates.forEach((d, i) => {
-      const t = new Date(d.ymd + 'T00:00:00'), mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7));
-      const k = mon.toISOString().slice(0, 10);
-      m.set(k, [...(m.get(k) ?? []), i]);
-    });
-    // 古い順（期間のボタン・カレンダーと同じ並び）
-    return [...m.values()];
-  }, [ds]);
   // 好きな日付の範囲（はじめ〜おわり。UI71-04）。暦の日で選ぶ（データに無い日も、はじめ・おわりにできる。UI75b-02）
   const cs = c.k === 'dates' ? selOfSpec(ds, { period: c.period, from: 0, to: 0 }) : null;
   const ymds = useMemo(() => {
@@ -62,20 +51,20 @@ export function CmpSheet({ node, store, period, only, embed, onPick, onFind, onC
   const show = (k: 'date' | 'store' | 'node') => !only || only === k;
   // 今の期間と同じ期間は相手にできない（自分と自分を比べて ±0 にしない）
   const same = (x: Cmp) => x.k === 'dates' && !!period && x.period === period;
-  const dbtn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} disabled={same(x)} title={same(x) ? '今見ている期間と同じです' : undefined} onClick={() => onPick(x)}>{label}</button>;
   const body = (
       <div className="cmps">
         {show('date') && <>
+        {!noRel && <>
         <h4>{embed ? 'いまの期間とずらして' : '日付'}</h4>
         <div className="opts">
           {btn({ k: 'rel', mode: 'day' }, '前日')}
           {btn({ k: 'rel', mode: 'wk' }, '前週（同じ曜日）')}
           {btn({ k: 'rel', mode: 'prev' }, '前の期間（同じ日数）')}
         </div>
-        <h4>期間を選ぶ<small>長さが違ってもよい（合計と1日平均を出します）</small></h4>
+        </>}
+        <h4>期間を選ぶ<small>長さが違ってもよい（そのときは1日平均で比べます）</small></h4>
         {cs && <p className="mut">いまの相手：{selLabel(ds, cs)}・対象{cs.calendar.length}日{cs.missing.length ? `（取得${cs.dates.length}日）` : ''}</p>}
-        <div className="opts">{presets(ds).filter((p) => p.key !== 'all').map((p) => dbtn({ k: 'dates', period: p.key }, p.label))}</div>
-        <div className="opts">{weeks.map((w) => { const mon = new Date(ds.dates[w[0]].ymd + 'T00:00:00Z'); mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7)); const sun = new Date(mon); sun.setUTCDate(sun.getUTCDate() + 6); const per = `r:${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`; return dbtn({ k: 'dates', period: per }, periodLabel(ds, per).replace(/\(.\)/g, '') + '週'); })}</div>
+        {/* 月・週の決まったボタンは置かない。はじめとおわりの日で選ぶ */}
         <div className="cmpr2">
           <label>はじめ<select value={ra} onChange={(e) => setRa(e.target.value)}>{ymds.map((y) => <option key={y} value={y}>{ylab(y)}</option>)}</select></label>
           <label>おわり<select value={rb} onChange={(e) => setRb(e.target.value)}>{ymds.map((y) => <option key={y} value={y}>{ylab(y)}</option>)}</select></label>

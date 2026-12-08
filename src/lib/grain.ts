@@ -71,7 +71,18 @@ export function mapBucket(ds: Dataset, b: Bucket, f: (y: string) => string | nul
  * 表の列が日別で、並べ方が週・月のとき：列＝期間の暦の枠（記録の無い枠も列に残す。INV-T01）。
  * 列の番号は枠の何番目。日の番号から列、列から日を引ける。表の集計（列の式）・並べる行・最終販売・マスを開く範囲が、すべてこれを使う
  */
-export type DateCols = { keys: number[]; bs: Bucket[]; colOf: Map<number, number> };
+export type DateCols = { keys: number[]; bs: Bucket[]; colOf: Map<number, number>; /** 期間から決めた並べ方 */ g: Grain };
+
+/**
+ * 並べ方は期間の長さで決める（日・週・月を利用者にボタンで選ばせない。意味の無い選択肢を出さない）。
+ * 枠が多くなりすぎない、いちばん細かい並べ方：31日以内なら日、週の枠が16以内なら週、それより長ければ月。
+ * 1日だけなら日（週・月にまとめても1つの枠にしかならない）
+ */
+export function autoGrain(ds: Dataset, ymds: string[]): Grain {
+  const n = new Set(ymds).size;
+  if (n <= 31) return 'd';
+  return buckets(ds, ymds, 'w').length <= 16 ? 'w' : 'm';
+}
 // 列の定義は、期間と並べ方が変わったときだけ作る（同じデータ・同じ指定なら作り直さない。UI73-08）
 const dcCache = new WeakMap<Dataset, Map<string, DateCols>>();
 /**
@@ -80,15 +91,16 @@ const dcCache = new WeakMap<Dataset, Map<string, DateCols>>();
  */
 export function dateCols(ds: Dataset, v: { axis: string; dg?: Grain; period: string; from: number; to: number }): DateCols | null {
   if (v.axis !== 'date') return null;
-  const g = v.dg ?? 'd', key = `${g}|${v.period}|${v.from}|${v.to}`;
+  const key = `${v.dg ?? ''}|${v.period}|${v.from}|${v.to}`;
   let m = dcCache.get(ds);
   if (!m) dcCache.set(ds, (m = new Map()));
   const hit = m.get(key);
   if (hit) return hit;
-  const bs = buckets(ds, selOfView(ds, v).calendar, g);
+  const cal = selOfView(ds, v).calendar, g = v.dg ?? autoGrain(ds, cal);
+  const bs = buckets(ds, cal, g);
   const colOf = new Map<number, number>();
   bs.forEach((b, k) => b.dates.forEach((d) => colOf.set(d, k)));
-  const out = { keys: bs.map((_, k) => k), bs, colOf };
+  const out = { keys: bs.map((_, k) => k), bs, colOf, g };
   m.set(key, out);
   return out;
 }

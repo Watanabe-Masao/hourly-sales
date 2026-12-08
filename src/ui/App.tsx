@@ -1,6 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { statusText } from '../lib/cmpres';
-import { PopBar } from './PopBar';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
@@ -47,7 +46,6 @@ import { Hint, useHintOnce, resetHints } from './hint';
 import { useTable, useCompare, useCmpRow, readyOf } from './useTable';
 import { cmpKey, cmpLabel, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpPage } from './CmpPage';
-import { GRAIN_LABEL } from '../lib/grain';
 
 /** 下の切り替え（見方） */
 type TabKey = 'table' | 'graph' | 'mx' | 'so' | 'cmp';
@@ -465,22 +463,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {/* 日の並べ方（日・週・月）を、数字のすぐ上で切り替える（表の設定の奥だけに置かない。UI73-09）。グラフの日別と同じ設定 */}
       {/* 指定した期間に取り込んだ日が無い：期間はそのまま、記録が無いことを出す。全期間へは自分で切り替える（UI75b-01・INV-D01） */}
       {!vsel.dates.length && <p className="exn" role="status">{selLabel(ds, vsel)}（対象{vsel.calendar.length}日・取得0日）は、このデータに記録がありません。<button className="link" onClick={() => changeView('全期間にしました', () => set({ period: 'all', from: 0, to: 0 }))}>全期間を見る</button></p>}
-      <div className="tgrr">
-        {/* 列（表の横の並び）を、グラフと同じように数字のすぐ上で切り替える（グラフにはあって表には無い、をなくす。課題18） */}
-        <div className="seg tgr" role="group" aria-label="列の並び">
-          {(['date', 'hour'] as const).map((x) => <button key={x} aria-pressed={v.axis === x} onClick={() => set({ axis: x })}>{x === 'date' ? '日付' : '時間帯'}</button>)}
-        </div>
-        {v.axis === 'date' && (
-          <div className="seg tgr" role="group" aria-label="日の並べ方">
-            {(['d', 'w', 'm'] as const).map((g) => <button key={g} aria-pressed={(v.dg ?? 'd') === g} onClick={() => set({ dg: g })}>{GRAIN_LABEL[g]}</button>)}
-          </div>
-        )}
-        {/* 合計・1日平均（表・グラフ・並べる欄で共通の設定。足せる量だけに効く。最終販売は対象外） */}
-        <div className="seg tgr" role="group" aria-label="合計か1日平均か">
-          {(['sum', 'day'] as const).map((x) => <button key={x} aria-pressed={(v.per ?? 'sum') === x} disabled={v.metric === 'l'} onClick={() => set({ per: x })}>{x === 'sum' ? '合計' : '1日平均'}</button>)}
-        </div>
-      </div>
-      {v.per === 'day' && v.metric !== 'l' && <p className="exn">1日平均＝合計 ÷ 記録のある日（列ごと。売れなかった日も入り、記録なし・未取込の日は入りません）。{v.metric === 'p' ? '単価は合計から計算し直すので、1日平均でも同じ値です。' : ''}</p>}
+      {/* 日・週・月は期間の長さで決める（lib/grain.ts autoGrain）。合計・1日平均や列の並びのボタンは置かない（意味の無い選択肢を出さない） */}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">
           <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。表の「計」の下に、相手の行と差（今−相手）の行を出しています（同じ店・期間・時間帯・列）。行ごとの差は、行の中身が違うため出しません{cmpNow.k === 'node' && !sameNode(cmpNow.node, curNode) && (coversNode(ds, curNode, cmpNow.node) ? `。${cmpName}は今（${nodeName(ds, curNode)}）の内訳です（別々のものどうしではありません）` : coversNode(ds, cmpNow.node, curNode) ? `。今（${nodeName(ds, curNode)}）は${cmpName}の内訳です` : '')}</>
@@ -502,8 +485,6 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => pickCmp({ k: 'off' })}>やめる</button>
         </div>
       )}
-      {/* 比べる顔ぶれ（日付の相手）：並べる欄のすぐ下に、切り替えと説明（グラフの並べる欄と同じ部品） */}
-      {cmpNow.k !== 'off' && bq.sides?.pop && <div className="exb popw"><PopBar sides={bq.sides} /></div>}
       {selCount(v.sel) > 0 && (
         <div className="exb selb">
           <span>絞り込み中：{v.sel.map((ids, l) => ids.length ? <b key={l}>{LV[l]} {ids.length === 1 ? ds.levels[l][ids[0]][0] : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`}　</b> : null)}</span>

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { buckets } from '../lib/grain';
+import { autoGrain, buckets } from '../lib/grain';
 import { selDates, selOfSpec, selRange } from '../lib/datesel';
 import { calendarOfPeriod } from '../lib/period';
 // 取り込んだ最初の日〜最後の日の暦の範囲（範囲の指定）。とびとびの日は選んだ日（selDates）
@@ -157,4 +157,12 @@ describe('UI72c-01 年末年始を3年分取り込んだとき', () => {
     const b = trendBlocks(ds3, { period: 'ny', from: 0, to: 0 });
     expect(b.find((x) => x.k === 0)!.dates).toHaveLength(45);
   });
+});
+
+describe('並べ方は期間の長さで決める（ボタンで選ばせない）', () => {
+  const days = (a: string, n: number) => Array.from({ length: n }, (_, i) => { const t = new Date(a + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + i); return t.toISOString().slice(0, 10); });
+  it('1日だけなら日（週・月にしても枠が1つ）', () => expect(autoGrain(ds, ['2025-12-24'])).toBe('d'));
+  it('31日までは日', () => expect(autoGrain(ds, days('2025-12-01', 31))).toBe('d'));
+  it('32日〜週の枠16まで週', () => expect(autoGrain(ds, days('2025-12-01', 38))).toBe('w'));
+  it('それより長ければ月', () => expect(autoGrain(ds, days('2025-01-01', 200))).toBe('m'));
 });
