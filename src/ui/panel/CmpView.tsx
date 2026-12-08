@@ -1,5 +1,6 @@
 // グラフの「並べる」：今見ているもの（基準）と、並べる相手を、同じ時台・同じ指標で並べる（CA01〜CA09）。
 // 並べる相手は共通の設定（表の指定の cmp）。グラフの種類（時間帯・内訳・日別…）を変えても、この欄は残る
+import { PopBar } from '../PopBar';
 import { selLabel } from '../../lib/datesel';
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
@@ -22,7 +23,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const set = useApp((s) => s.set);
   const c = parseCmp(v.cmp);
   // 基準の期間は、範囲が持つ正本（sc.sel）。日の並びから推さない（UI72c-02）
-  const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.sel, sc.store, sc.node), [ds, v.cmp, sc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.sel, sc.store, sc.node, v.cpop), [ds, v.cmp, v.cpop, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
   // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
   // 並べ方：時間帯か日付か（cg）。日付のときの日・週・月は、表・グラフの日別と共通の設定（dg）
@@ -116,9 +117,11 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
           <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
           {noCur || noBase ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dA - dB > 0 ? 'up' : dA - dB < 0 ? 'dn' : ''}>{dA - dB > 0 ? '＋' : dA - dB < 0 ? '−' : '±'}{fmt(Math.abs(dA - dB))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
-        {sides.pairs && !sides.pairs.full && <p className="gbn">{c.k === 'store' ? '両方の店に記録がある日だけで並べています' : '同じ店で両方の日に記録がある組だけで並べています'}（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
+        {/* 比べる顔ぶれ（日付の相手）：切り替えと、どの店×日で比べているか。店を並べるときは、両方の店に記録がある日だけ */}
+        <PopBar sides={sides} />
+        {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
         <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
-        {sc.store < 0 && !mix.sameDays && <p className="gbn neg">{mixNote(ds, mix)}</p>}
+        {sc.store < 0 && !mix.sameDays && (sides.pop !== 'all' || mix.same) && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
         {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
         {(noCur || noBase) && <p className="gbn neg">{noCur ? `今の範囲（${curName}）` : `並べる相手（${baseName}）`}に、記録のある店×日がありません。枠と記録のある側の値は出し、差は出しません（0 とは違います）</p>}
