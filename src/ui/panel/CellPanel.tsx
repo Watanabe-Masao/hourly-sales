@@ -29,7 +29,7 @@ import { hasNeg, NEG_NOTE } from '../../lib/net';
 import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, scaled, share, shareBy, shownCell } from '../../lib/metrics';
 import { CmpView } from './CmpView';
 import { recDays } from '../../lib/coverage';
-import { autoGrain, buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
+import { buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { dayBlocks, haveSql, moveOf, sameDowBlocks, shapeTrend, shareOf, TREND_LABEL, trendModes, trendSql, weekBlocks, weekLabel, type TrendMode } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -70,8 +70,8 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const [view, setView] = useState<GView>(memo?.view ?? 'h');
   // 値引のグラフ：時間帯ごとか、日ごとか
   const [vAx, setVAx] = useState<'h' | 'd'>(memo?.vAx ?? 'h');
-  // 日の並べ方は期間の長さで決める（表と同じ autoGrain。ボタンで選ばせない）
-  const dg: Grain = v.dg ?? autoGrain(ds, psel.calendar);
+  // 見るのグラフの日付は、表と同じくいつも日ごと（週・月の流れは推移で見る）
+  const dg: Grain = v.dg ?? 'd';
   const [gPeek, setGPeek] = useState<number | null>(null);
   const memoRef = useRef(onMemo);
   memoRef.current = onMemo;
