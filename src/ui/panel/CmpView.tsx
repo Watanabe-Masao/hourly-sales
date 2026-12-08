@@ -48,7 +48,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
     : `${name}${sides.baseYmds.length ? `：${ymdText(sides.baseYmds)}` : ''}`;
   const head = (
     <div className="cvh">
-      <span><b>並べる</b>：今と <b>{name}</b>（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>
+      <span><b>比べる</b>：今と <b>{name}</b>（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>
       <button onClick={onChange}>変える</button><button onClick={onOff}>やめる</button>
     </div>
   );
@@ -122,24 +122,29 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
     <section className="ch cv">
       {head}
       {/* 比べる顔ぶれ（日付の相手）：切り替えと、どの店×日で比べているか。集計の有無に関係なく出す（UI76-01） */}
-      <PopBar sides={sides} />
       <SqlNote q={q} what="並べる集計" />
       {/* 集計の失敗・待ちは、比較結果の状態の文で出す（0 にしない。UI77-02） */}
-      {!d ? <p className={'mut' + (q.error ? ' neg' : '')}>{statusText(q.error ? 'error' : 'pending', curName, baseName)}{q.error ? `：${q.error}` : ''}</p> : <>
+      {!d ? <><PopBar sides={sides} /><p className={'mut' + (q.error ? ' neg' : '')}>{statusText(q.error ? 'error' : 'pending', curName, baseName)}{q.error ? `：${q.error}` : ''}</p></> : <>
         <div className="cvt">
           <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{limCur ? '（比べた店×日だけの合計。上の見出しの合計とは違います）' : ''}</small></div>
           <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
           {dif == null ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dif > 0 ? 'up' : dif < 0 ? 'dn' : ''}>{dif > 0 ? '＋' : dif < 0 ? '−' : '±'}{fmt(Math.abs(dif))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
-        {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
-        <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
         {sc.store < 0 && !mix.sameDays && (sides.pop !== 'all' || mix.same) && <p className="gbn neg">{mixNote(ds, mix)}</p>}
-        {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
-        {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
         {res && res.status !== 'ok' && <p className={'gbn' + (res.status === 'net-zero' ? '' : ' neg')}>{statusText(res.status, curName, baseName)}{noCur || noBase ? '。枠と記録のある側の値は出します' : ''}</p>}
-        <p className="gbn"><b>棒と表：{barScale}</b>{topAvg !== barAvg ? '（上の数字とは尺度が違います）' : ''}</p>
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
         {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
+        {/* 比べる顔ぶれ（数え方の切り替え）は答えのあと。集計の有無に関係なく出す（UI76-01） */}
+        <PopBar sides={sides} />
+        {/* 数え方の説明は、答え（上の数字）のあとにたたんでおく。意味が変わる注意（neg）と状態は外に出したまま */}
+        <details className="ctd cvhow">
+          <summary>どう数えた？</summary>
+          {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
+          <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
+          {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
+          {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
+          <p className="gbn"><b>棒と表：{barScale}</b>{topAvg !== barAvg ? '（上の数字とは尺度が違います）' : ''}</p>
+        </details>
         <div className="gbq cvg" role="group" aria-label="並べ方">
           {(['h', 'd', 'w', 'm'] as const).map((k) => <button key={k} aria-pressed={g === k} onClick={() => set(k === 'h' ? { cg: 'h' } : { cg: 'd', dg: k })}>{k === 'h' ? '時間帯' : GRAIN_LABEL[k]}</button>)}
         </div>

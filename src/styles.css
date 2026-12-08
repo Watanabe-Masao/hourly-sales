@@ -582,7 +582,7 @@ button { font: inherit; color: inherit; }
 .app.nb .wrap { max-height: calc(100dvh - 150px - env(safe-area-inset-bottom)); }
 .app.nb .pg { min-height: calc(100dvh - 110px - env(safe-area-inset-bottom)); }
 .app.nb .pg > .csf { bottom: calc(56px + env(safe-area-inset-bottom)); }
-.vtabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--zone); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.vtabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--zone); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .vtabs button { min-height: 56px; border: 0; background: none; color: var(--mut); font-size: 11px; cursor: pointer; display: grid; place-content: center; justify-items: center; gap: 2px; }
 .vtabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .vtabs button[aria-current] { color: var(--link); font-weight: 700; }
@@ -954,3 +954,37 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 /* 見出しの1段目：戻すボタンが出ても「並べる」が隠れないよう、ボタンを少し小さく、右端は薄くして続きがあると分かるように */
 .tr1 .ib { min-width: 34px; }
 .hc.hc2 { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); padding-right: 14px; }
+
+/* 位置の帯：初期のままの指定は控えめ、絞っている指定は色付きで × で外せる */
+.hc2 .pch { flex: none; display: inline-flex; align-items: stretch; }
+.hc2 .pch > button:first-child { border-color: var(--line); background: var(--zone); color: var(--ink); }
+.hc2 .pch.on > button:first-child { border-color: var(--co); background: color-mix(in srgb, var(--co) 16%, var(--zone)); color: var(--link); font-weight: 700; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.hc2 .pch > button[aria-expanded=true]:first-child { background: var(--co); border-color: var(--co); color: #fff; }
+.hc2 .pcx { min-width: 30px; padding: 0 8px; border-color: var(--co); border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; background: color-mix(in srgb, var(--co) 16%, var(--zone)); color: var(--link); }
+.hc2 .rst { border-style: dashed; background: none; color: var(--mut); }
+.tr3 { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: color-mix(in srgb, var(--co) 10%, var(--zone)); border-top: 1px solid var(--line); font-size: 13px; }
+.tr3 > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr3 > span i { font-style: normal; margin-right: 4px; color: var(--co); }
+.tr3 button { flex: none; min-height: 32px; padding: 0 10px; }
+.rsm { flex-wrap: wrap; }
+
+/* 比べるタブ：1 何と何を → 2 2つを選ぶ → 3 結果 */
+.cpg { padding: 8px 12px 96px; display: grid; gap: 14px; }
+.cps { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--zone); }
+.cps h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.cps h3 i { font-style: normal; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--co); color: #fff; font-size: 12px; }
+.cpk { display: grid; gap: 8px; }
+.cpk button { display: grid; gap: 2px; text-align: left; padding: 10px 12px; min-height: 52px; }
+.cpk button small { color: var(--mut); font-weight: 400; }
+.cpk button[aria-pressed=true] { border-color: var(--co); background: color-mix(in srgb, var(--co) 14%, var(--zone)); }
+.cps .lk { margin-left: 6px; min-height: 32px; }
+.cpab { display: grid; gap: 6px; margin-bottom: 10px; }
+.cpab p { margin: 0; }
+.cpab .cpa, .cpab .cpb { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; margin-right: 6px; color: #fff; font-size: 12px; }
+.cpab .cpa { background: var(--co); }
+.cpab .cpb { background: var(--mut); }
+.cvhow summary { cursor: pointer; }
+.gbt button[aria-disabled=true] { opacity: .45; }
+.calt .calm { border: 0; background: none; padding: 4px 0; font: inherit; color: var(--link); display: inline-flex; gap: 8px; align-items: baseline; min-height: 36px; }
+.calt .calm small { font-size: 11px; color: var(--mut); font-weight: 400; }
+.calt .calm[aria-pressed=true] { color: var(--ink); text-decoration: underline; }

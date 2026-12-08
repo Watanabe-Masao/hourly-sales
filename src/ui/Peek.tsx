@@ -24,6 +24,7 @@ export type PeekActions = {
   matrix: (sc: Scope) => void;
   ranking: (n: Node) => void;
   stockout: (item: number, store: number) => void;
+  /** これと比べる（今見ている項目と、この項目を「比べる」タブで比べる） */ compare?: (n: Node) => void;
 };
 type Page = { ic: string; lb: string; menu: string; go: string; act: () => void; body: ReactNode };
 
@@ -211,6 +212,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   const copyTxt = code ? `${name}\t${code}` : name;
   // メニューは行き先ごとに1つ（同じ行き先のページ＝時間帯・中身の一覧はグラフと同じなので、メニューには出さない。カードは残す）
   const menu: [string, string, () => void, number][] = pages.map((p, i): [string, string, () => void, number] => [p.ic, p.menu, p.act, i]).filter((x) => x[1]);
+  if (act.compare && n[0] >= 0) menu.push(['chart', 'これと比べる', () => act.compare!(n), -2]);
   menu.push(['copy', code ? '名前とJANをコピー' : '名前をコピー', () => {
     navigator.clipboard?.writeText(copyTxt).then(() => toast('コピーしました'), () => toast('コピーできませんでした'));
   }, -1]);
@@ -235,7 +237,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
         </div>
         <div className="pkm" role="menu">
           {menu.map(([ic, l, f, i]) => (
-            <button key={l} role="menuitem" className={i === cur ? 'cur' : ''} onClick={() => { if (i >= 0) onClose(); f(); }}>
+            <button key={l} role="menuitem" className={i === cur ? 'cur' : ''} onClick={() => { if (i !== -1) onClose(); f(); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d={MI[ic]} /></svg><span>{l}</span>{i === cur && <em className="pkme">プレビュー中</em>}
             </button>
           ))}

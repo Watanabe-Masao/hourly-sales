@@ -83,7 +83,7 @@ import type { Cond } from './cond';
 import { coversOf, recDays } from './coverage';
 
 export type Pop = 'all' | 'st' | 'pair';
-export const POP_LABEL: Record<Pop, string> = { all: '取得実績', st: '共通店舗', pair: '共通店舗・対応日' };
+export const POP_LABEL: Record<Pop, string> = { all: '記録すべて', st: '両方にある店だけ', pair: '店と日をそろえる' };
 export const POP_Q: Record<Pop, string> = { all: '取り込めた売上はどう変わったか', st: '同じ店の顔ぶれではどう変わったか', pair: '店と日をそろえるとどう変わったか' };
 
 export type Cmp =
@@ -210,7 +210,7 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
     const asked = pop ?? popDefault(c);
     // 対応日が作れない（長さの違う期間）ときは共通店舗にして、選んだ方式と実際の方式を両方出す（UI76-05）
     const use: Pop = avail.includes(asked) ? asked : 'st';
-    const fall = use !== asked ? '長さの違う期間は日を1日ずつ対応させられないので、共通店舗で比べています' : null;
+    const fall = use !== asked ? '長さの違う期間は日を1日ずつ対応させられないので、「両方にある店だけ」で比べています' : null;
     const storesOf = (sds: number[]) => [...new Set(sds.map((x) => Math.floor(x / SD)))].sort((a, b) => a - b);
     const out = (cur: number[], base: number[], pairs: Sides['pairs'], dayMap: Map<string, string> | null = null, wdDiff = 0) => {
       const used = storesOf(cur);

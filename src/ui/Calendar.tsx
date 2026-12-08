@@ -101,7 +101,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
         <>
           <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
           <SqlNote q={dq} what="日ごとの売上の集計" />
-            <Days ds={ds} months={months} sel={sel} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} />
+            <Days ds={ds} months={months} sel={sel} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} onMonth={(k) => pickPreset(`m:${k}`)} />
         </>
       ) : (
         <>
@@ -122,7 +122,8 @@ type Month = { key: string; m: number; lead: number; days: Map<number, number>; 
  *  ・「範囲を選ぶ」を押すと、はじめの日 → おわりの日 の2回のタップで範囲（なぞらなくても選べるように。なぞる操作だけに頼らない）
  *  ・Shift を押しながら選ぶと、はじめの日からそこまでの範囲（キーボード・マウス用）
  */
-function Days({ ds, months, sel, day, off: offOf, dmax, onPick }: {
+function Days({ ds, months, sel, day, off: offOf, dmax, onPick, onMonth }: {
+  /** 月の見出しを押したら、その月を選ぶ（課題7） */ onMonth?: (key: string) => void;
   ds: Dataset; months: Month[]; /** いまの指定（正本）。塗る日・はじめ・おわりはここから（INV-D04） */ sel: DateSelection; day: Map<number, number> | null; off: (i: number) => string | null; dmax: number; onPick: (lo: string, hi: string) => void;
 }) {
   // 暦の日（YYYY-MM-DD）で扱う。データに無い日も、指定の範囲の中なら塗る
@@ -192,7 +193,7 @@ function Days({ ds, months, sel, day, off: offOf, dmax, onPick }: {
       <div className="calb" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
         {months.map((mo) => (
           <section key={mo.key} className="cal">
-            <h4 className="calt">{mo.key.slice(0, 4)}年{mo.m}月</h4>
+            <h4 className="calt">{onMonth ? <button className="calm" aria-pressed={sel.spec.period === `m:${mo.key}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => onMonth(mo.key)}>{mo.key.slice(0, 4)}年{mo.m}月<small>この月を選ぶ</small></button> : `${mo.key.slice(0, 4)}年${mo.m}月`}</h4>
             <div className="calg">
               {WD.map((w, k) => <span key={w} className={'wd' + (k === 0 ? ' su' : k === 6 ? ' sa' : '')}>{w}</span>)}
               {Array.from({ length: mo.lead }, (_, k) => <span key={'l' + k} />)}
