@@ -177,6 +177,12 @@ export function sideWhere(ds: Dataset, cmp: Cmp, c: Cond, n: Node, side: 'cur' |
   return [...nodeWhere(n), ...condWhere(ds, side === 'cur' ? cc.cur : cc.base, n)];
 }
 
+/** 並べる片方の日ごとの合計（日・週・月に並べるとき。条件は時台ごとと同じ） */
+export function sideDaysSql(ds: Dataset, cmp: Cmp, n: Node, sds: number[], hours: number[], c: Cond, side: 'cur' | 'base') {
+  const w = [`(store * ${SD} + d) IN ${inList(sds.length ? sds : [-1])}`, 'h IN ' + inList(hours.length ? hours : [-1]), ...sideWhere(ds, cmp, c, n, side)];
+  return `SELECT d AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
+}
+
 /** 並べる片方の時台ごとの合計（店×日の組・項目・時間帯・条件）。lib/compare.ts の cmpSides で作った組を渡す */
 export function sideHoursSql(ds: Dataset, cmp: Cmp, n: Node, sds: number[], hours: number[], c: Cond, side: 'cur' | 'base') {
   const w = [`(store * ${SD} + d) IN ${inList(sds.length ? sds : [-1])}`, 'h IN ' + inList(hours.length ? hours : [-1]), ...sideWhere(ds, cmp, c, n, side)];

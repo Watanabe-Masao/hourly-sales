@@ -38,13 +38,12 @@ export function storeDays(ds: Dataset): Set<number> {
  * 比べる組：同じ店で、今の日と比べる日の両方に売上がある組だけ。
  * 差・増減率・差の並べ替えは、今の側も比べる側も、この組だけで集計する（片方しかない日で差を作らない）
  */
-export function comparePairs(ds: Dataset, pdates: number[], mode: CmpMode, store: number) {
-  const { dates } = compareDates(ds, pdates, mode);
-  if (!dates.length) return { cur: [] as number[], base: [] as number[], n: 0, want: mode === 'off' ? 0 : pdates.length, have: 0, from: '', to: '' };
+export function comparePairs(ds: Dataset, pdates: number[], mode: CmpMode, store: number, shiftDays?: number) {
+  if (mode === 'off' || !pdates.length) return { cur: [] as number[], base: [] as number[], n: 0, want: mode === 'off' ? 0 : pdates.length, have: 0, from: '', to: '' };
   const has = storeDays(ds);
   const idx = new Map(ds.dates.map((d, i) => [d.ymd, i]));
   const a = ds.dates[pdates[0]].ymd, b = ds.dates[pdates[pdates.length - 1]].ymd;
-  const shift = shiftOf(mode, Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1);
+  const shift = shiftDays ?? shiftOf(mode, Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1);
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const cur: number[] = [], base: number[] = [], days = new Set<number>(), bdays: number[] = [];
   let have = 0;
@@ -75,6 +74,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 //  ・項目：同じ店×日で、項目だけを替える
 import type { Node } from './scope';
 import type { Cond } from './cond';
+import { calendarOf, calendarOfPeriod } from './grain';
 
 export type Cmp =
   | { k: 'off' }
@@ -103,6 +103,8 @@ export type Sides = {
   /** 数えた日の数（店をまたいで同じ日は1日） */ curDays: number; baseDays: number;
   /** 組にできた日の数・組にしたかった日の数・すべての店×日が組になったか（相対・店のとき。ほかは null） */ pairs: { n: number; want: number; full: boolean } | null;
   /** 相手の日の表示 */ baseDates: number[];
+  /** それぞれの側の暦の日（記録の無い日も入る）。日・週・月の枠はこれで決める（UI72-01） */ curYmds: string[]; baseYmds: string[];
+  /** 相対の相手（前日・前週・前の期間）のずらす日数。相手の枠は、基準の枠の日をこの日数だけずらして作る（UI72b-01）。相対でなければ null */ shift: number | null;
   /** 長さの違う期間：差・増減率・時台ごとの棒と表を、どれも1日平均（記録のある日あたり）でそろえる（UI71-01） */ perDay: boolean;
   /** 相手が基準の内訳（全店と個店・部門とその中の商品など）。別々のものどうしではない（UI71-05） */ part: 'base-in-cur' | 'cur-in-base' | null;
 };
@@ -135,13 +137,15 @@ export function storeMix(s: Sides): { cur: number; base: number; same: boolean; 
 }
 
 /** 今の範囲（店・日・項目）と並べる相手から、2つの側を作る。並べないとき・相手が作れないときは null */
-export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, node: Node): Sides | null {
+/** cal：基準の暦（期間の指定から calendarOfPeriod で作ったもの）。無ければ日の番号から推す */
+export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, node: Node, cal?: string[]): Sides | null {
   if (c.k === 'off' || !dates.length) return null;
   const has = storeDays(ds);
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
-  const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs']): Sides => ({
-    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs,
+  const curYmds = cal ?? calendarOf(ds, dates);
+  const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null): Sides => ({
+    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs, curYmds, baseYmds, shift,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
     perDay: c.k === 'dates' && daysOf(cur) !== daysOf(base) && daysOf(cur) > 0 && daysOf(base) > 0,
     part: c.k === 'store' ? (store < 0 ? 'base-in-cur' : null) : c.k === 'node' ? (covers(node, c.node) ? 'base-in-cur' : covers(c.node, node) ? 'cur-in-base' : null) : null,
@@ -154,12 +158,15 @@ export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, no
     return x[0] === a[0] && x[1] === a[1] && !(b[0] === a[0] && b[1] === a[1]);
   };
   if (c.k === 'rel') {
-    const p = comparePairs(ds, dates, c.mode, store);
-    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have });
+    // ずらす日数は暦の範囲で決め、組（店×日）と枠の両方に同じ日数を使う（前の期間＝暦の日数。データの欠けで変えない）
+    const span = curYmds.length ? Math.round((Date.parse(curYmds[curYmds.length - 1]) - Date.parse(curYmds[0])) / 864e5) + 1 : 0;
+    const sh = shiftOf(c.mode, span);
+    const p = comparePairs(ds, dates, c.mode, store, sh);
+    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have }, curYmds.map((y) => addDays(y, -sh)), sh);
   }
   if (c.k === 'dates') {
     const other = periodDates(ds, c.period);
-    return mk(rec(stores, dates), rec(stores, other), node, null);
+    return mk(rec(stores, dates), rec(stores, other), node, null, calendarOfPeriod(ds, c.period));
   }
   if (c.k === 'store') {
     if (c.store < 0 || c.store >= ds.stores.length) return null;

@@ -931,3 +931,8 @@ button { font: inherit; color: inherit; }
 .cmpr2 button { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: inherit; }
 .cmpr2 button[aria-pressed=true] { background: var(--co); color: #fff; border-color: var(--co); }
 tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg)); }
+
+/* 並べる枠：記録なし＝点線の枠、0＝細い線（UI72b-06） */
+.cvc i.nr { height: 30%; background: none; border: 1.5px dashed var(--mut); border-bottom: 0; }
+.cvc i.zr { height: 2px !important; }
+.cvl i.nr { background: none; border: 1.5px dashed var(--mut); }
