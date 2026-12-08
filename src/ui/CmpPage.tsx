@@ -20,7 +20,8 @@ const KIND: [Kind, string, string][] = [
 ];
 export const kindOf = (c: Cmp): Kind | null => (c.k === 'rel' || c.k === 'dates' ? 'date' : c.k === 'store' ? 'store' : c.k === 'node' ? 'node' : null);
 
-export function CmpPage({ sc, view, kind, setKind, base, level, onDrill, onPick, onOpenB }: {
+export function CmpPage({ sc, view, kind, setKind, base, level, minLevel, onLevel, onDrill, onPick, onOpenB }: {
+  minLevel: number; onLevel: (l: number) => void;
   /** B の選び方を開く（期間＝暦・店＝店の一覧・商品＝探す。見出しの B と同じ） */ onOpenB: (k: Kind) => void;
   /** 見方（下の切り替え）：表＝行ごとの一覧、グラフ＝A・B の棒、時間帯＝時台ごとの A・B・差 */ view: 'table' | 'graph' | 'mx';
   /** 行ごとの比べた集計（表の比べる欄と同じ）。集計中・項目どうしは null */ base: Base; /** 表の行の階層 */ level: number | null; onDrill: (id: number) => void;
@@ -79,7 +80,7 @@ export function CmpPage({ sc, view, kind, setKind, base, level, onDrill, onPick,
             <>
               <h3>{KIND.find(([x]) => x === k)?.[1]}の中身{base?.sides.perDay ? <small>日数が違うので1日平均</small> : null}</h3>
               {/* D3 の比較画面と同じ、行ごとの A・B・対比・率・差 */}
-              {base && level != null ? <CmpList cur={base.cur} base={base.rows} curTot={base.ctot} baseTot={base.tot} level={level} aName={selLabel(ds, sc.sel) + (sc.store < 0 ? '・全店' : `・${ds.stores[sc.store]}店`)} bName={name ?? ''} onDrill={onDrill} /> : <p className="mut">集計中…</p>}
+              {base && level != null ? <CmpList cur={base.cur} base={base.rows} curTot={base.ctot} baseTot={base.tot} level={level} minLevel={minLevel} onLevel={onLevel} aName={selLabel(ds, sc.sel) + (sc.store < 0 ? '・全店' : `・${ds.stores[sc.store]}店`)} bName={name ?? ''} onDrill={onDrill} /> : <p className="mut">集計中…</p>}
             </>
           )}
           {/* 項目どうしは中身が別々なので、表でも A・B の数字と棒で見る */}

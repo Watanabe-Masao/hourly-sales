@@ -660,7 +660,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </LoadGuard>
       )}
       {top?.k === 'cmp' && data && (
-        <CmpPage sc={baseScope(tableNode)} view={top.view} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onOpenB={(k) => { if (k === 'node') { setFindFor('cmp'); setSrch(true); } else openB(k); }}
+        <CmpPage sc={baseScope(tableNode)} view={top.view} minLevel={v.path.length} onLevel={(l) => changeView(`${LV[l]}で並べました`, () => set({ flat: l === v.path.length ? null : l }))} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onOpenB={(k) => { if (k === 'node') { setFindFor('cmp'); setSrch(true); } else openB(k); }}
           base={bq.data} level={data?.level ?? null} onDrill={(id) => { if (data && data.level < 3) changeView(`${ds.levels[data.level][id][0]}の中を比べます`, () => set({ path: chainOf(ds, data.level, id), flat: null })); }} />
       )}
       {top?.k === 'tl' && data && <div className="tlpg"><TrendHours sc={baseScope(tableNode)} psel={vsel} /></div>}
