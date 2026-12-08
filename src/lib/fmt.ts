@@ -34,5 +34,7 @@ export const rateTxt = (c: Cell) => { const r = discRate(c); return r == null ? 
 export const unitLabel = (v: View) => (v.metric === 'l' ? '中央値' : v.metric === 'q' ? '点' : v.metric === 'p' ? '円' : v.unit === 'k' ? '千円' : '円');
 export const metricLabel: Record<View['metric'], string> = { a: '金額', q: '数量', p: '単価', d: '値引', l: '最終販売' };
 
+/** 最終販売の大きい数字・小さい数字の意味（画面に書き添える。metrics.ts の lastAgg・lastRange） */
+export const LAST_DEF = '最終販売：大きい数字＝店×日ごとの「最後に売れた時台」の中央値（典型的な店）。小さい数字＝真ん中の半分の範囲（店×日が4つ以上のとき）。売れなかった店×日・記録の無い日は数えません。';
 /** 値引率の定義（画面に書き添える） */
 export const DISC_DEF = '値引率＝値引（税抜）÷（売上＋値引）。値引前の売価に対する割合（売変率と同じ考え方）。';

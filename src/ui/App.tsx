@@ -6,6 +6,9 @@ import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
 import { hourIn, pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
 import { money } from '../lib/fmt';
+import { decompose, WHY_LONG } from '../lib/metrics';
+
+const sgnMoney = (x: number, unit: View['unit']) => (x > 0 ? '＋' : x < 0 ? '−' : '±') + money(Math.abs(x), unit);
 import { exKey, exNode } from '../lib/sql';
 import { ImportScreen } from './ImportScreen';
 import { SalesTable, chainOf, rankColors } from './SalesTable';
@@ -280,7 +283,13 @@ function Main({ onImport }: { onImport: () => void }) {
       {v.cmp !== 'off' && (
         <div className="exb cmpbar">
           <span>{bq.stale ? '比べる期間を集計中…' : bq.error ? `比べる期間を集計できませんでした：${bq.error}` : base
-            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{!base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}）　金額の差 <b>{base.ctot[1] - base.tot[1] >= 0 ? '＋' : '−'}{money(Math.abs(base.ctot[1] - base.tot[1]), v.unit)}</b>。「差」の見出しで落ちた順・伸びた順</>
+            ? <>比べる期間：<b>{base.from}〜{base.to}</b>（{CMP_LABEL[v.cmp]}{!base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}）　金額の差 <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>{(() => {
+              // 数量の分・単価の分（metrics.ts の decompose。足すと金額の差。部門などの単価の分には商品の組み合わせの変化も入る）
+              const dc = decompose(base.tot[0], base.tot[1], base.ctot[0], base.ctot[1]);
+              return dc.qty.v != null && dc.price.v != null
+                ? <>（数量で {sgnMoney(dc.qty.v, v.unit)}・単価で {sgnMoney(dc.price.v, v.unit)}。単価の分には、商品の組み合わせの変化も入ります）</>
+                : <>（数量と単価には分けられません：{WHY_LONG[dc.qty.why!]}）</>;
+            })()}。「差」の見出しで落ちた順・伸びた順</>
             : <>比べる日がデータにありません（{CMP_LABEL[v.cmp]}）</>}</span>
           <button onClick={() => changeView('比較をやめました', () => set({ cmp: 'off' }))}>比較をやめる</button>
         </div>

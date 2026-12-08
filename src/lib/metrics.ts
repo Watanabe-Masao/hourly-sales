@@ -12,14 +12,18 @@
 /** 金額などのセル：[数量, 金額（税抜・差し引き）, 値引（税込・マイナス）, 値引（税抜・マイナス）] */
 export type Cell4 = readonly [number, number, number, number] | (number[] & { length: 4 });
 
+/** 範囲（第1〜第3四分位）を出す最小の件数 */
+export const MIN_RANGE = 4;
+
 /** 出せない理由 */
-export type Why = 'empty' | 'zero-den' | 'negative' | 'neg-part' | 'over';
+export type Why = 'empty' | 'zero-den' | 'negative' | 'neg-part' | 'over' | 'few';
 export const WHY: Record<Why, string> = {
   'empty': '—',
   'zero-den': '算出不可',
   'negative': '算出対象外',
   'neg-part': '算出対象外',
   'over': '算出対象外',
+  'few': '件数不足',
 };
 export const WHY_LONG: Record<Why, string> = {
   'empty': '値がありません',
@@ -27,6 +31,7 @@ export const WHY_LONG: Record<Why, string> = {
   'negative': '差し引きがマイナスで、この指標としては読めません',
   'neg-part': '分母を作る項目にマイナス（返品など）があり、割合として読めません',
   'over': '分子が分母を超えていて、割合として読めません',
+  'few': `数が少なく、範囲を出せません（${MIN_RANGE} つ以上で出します）`,
 };
 
 /** 計算の結果：値か、出せない理由か */
@@ -50,7 +55,10 @@ export const DEFS: Def[] = [
   { id: 'share', name: '構成比', kind: '算出値', unit: '%', formula: '項目 ÷ 分母。分母＝同じ分け方（同じ階層）の項目の和', sum: '同じ分母どうしなら足せる', zero: '分母 0 なら算出不可', minus: '分母を作る項目に 1 つでもマイナスがあれば算出対象外（分子・分母がプラスでも）', round: '小数1桁。表示の合計が 100% にならなくても、中の値は書き換えない' },
   { id: 'reach', name: '○%に届く時台（累積）', kind: '算出値', unit: '時台', formula: '時台の順に足して、合計の ○% に初めて届いた時台（時台の終わりまでに届いた、という意味）', sum: '足せない', zero: '合計 0 なら —', minus: '並びに 1 つでもマイナスがあれば算出対象外', round: '時台（1時間）。時台の中を補って分を出すことはしない' },
   { id: 'last', name: '最終販売（売れた最後の時台）', kind: '算出値', unit: '時台', formula: '対象の中の、時台ごとの差し引き数量がプラスの、最後の時台。数量で決める（金額ではない）', sum: '足せない（合計行も、対象全体の時台ごとの数量から求める。行の最大は取らない）', zero: '売れた時台が無ければ —', minus: '返品だけの時台・売れた分と同じだけ返品がある時台は数えない', round: '時台' },
-  { id: 'lastAgg', name: '最終販売のまとめ（複数の店・日）', kind: '統計的要約', unit: '時台', formula: '店×日ごとの最終販売 → 日ごとに店のうち遅いほう → 日の中央値（偶数なら下側）', sum: '足せない', zero: '売れた店×日が無ければ —', minus: '最終販売の決まりに従う', round: '時台' },
+  { id: 'lastAgg', name: '最終販売のまとめ（複数の店・日）', kind: '統計的要約', unit: '時台', formula: '店×日ごとの最終販売を並べた中央値（店×日を同じ重さで数える。典型的な店の最終販売）。売れた時台のある店×日だけを数え、記録なし・未取込・売れなかった店×日は数えない', sum: '足せない（店×日の値を並べ直して求める）', zero: '売れた店×日が無ければ出さない', minus: '売れた時台の決まり（差し引き数量がプラス）に従う', round: '時台は整数。件数が偶数なら真ん中の2つのうち早いほう（下側。時台は間を取らない）' },
+  { id: 'lastRange', name: '最終販売の範囲（真ん中の半分）', kind: '統計的要約', unit: '時台', formula: '店×日ごとの最終販売の、第1四分位〜第3四分位。分位点 p は、早い順に並べて ceil(p×件数) 番目（間を取らない）', sum: '足せない', zero: `店×日が ${MIN_RANGE} つ未満なら出さない（件数不足）`, minus: '最終販売と同じ', round: '時台は整数' },
+  { id: 'lastTop', name: '遅い店の最終販売（日ごと）', kind: '統計的要約', unit: '時台', formula: '日ごとに、店のうち最も遅い最終販売 → その日の値の中央値（下側）。全店のどこかで販売が続いている時刻', sum: '足せない', zero: '売れた日が無ければ出さない', minus: '最終販売と同じ', round: '時台は整数。偶数なら下側' },
+  { id: 'decomp', name: '金額の差の分け方（数量・単価）', kind: '算出値', unit: '円', formula: '数量の分＝(今の数量−前の数量)×(今の単価＋前の単価)÷2、単価の分＝(今の単価−前の単価)×(今の数量＋前の数量)÷2。2つを足すと金額の差にちょうどなる', sum: '足せない（部門などの単価の分には、商品の組み合わせの変化も入る）', zero: 'どちらかの期間の数量が 0 なら分けない', minus: 'どちらかの期間の数量か金額がマイナスなら分けない（算出対象外）', round: '表示で円に丸める' },
   { id: 'dayAvg', name: '1日平均', kind: '統計的要約', unit: '円・点', formula: '合計 ÷ 店の明細がある日（記録のある日）の数。売れなかった日も分母に入れる', sum: '足せない', zero: '記録のある日が 0 なら —', minus: '差し引きのまま割る', round: '表示のときだけ' },
   { id: 'shareDiff', name: '構成比の差', kind: '算出値', unit: 'pt（ポイント）', formula: '今の週の構成比 − 前の週の構成比。両方の週に記録のある店×曜日だけで比べる', sum: '足せない', zero: '構成比を出せない週があれば —', minus: '構成比の決まりに従う', round: '小数1桁' },
   { id: 'lost', name: '売り逃しの数・金額（目安）', kind: '推定値', unit: '点・円', formula: '早く止まった日の、ふだんの売れ方から見た残りの数。単価はプラスの時台の金額 ÷ プラスの時台の数量', sum: '足すと目安の和（代わりの商品が売れた分は差し引いていない）', zero: '条件に満たなければ出さない', minus: 'プラスの時台だけで数える', round: '「約」を付ける' },
@@ -121,6 +129,35 @@ export function lastPos(qty: readonly number[]): number {
 /** 1日平均：合計 ÷ 記録のある日の数 */
 export function dayAvg(total: number, recDays: number): M {
   return recDays > 0 ? ok(total / recDays) : no('empty');
+}
+
+/**
+ * 時台などの「間を取らない」分位点：早い順に並べて ceil(p×件数) 番目。p＝0.5 で件数が偶数なら下側の中央値。
+ * 一般の数量の中央値（間を取る）とは別の定義（時台は 15.5 時台のような値を持たないため）
+ */
+export function quantileLow(sorted: readonly number[], p: number): number | null {
+  const n = sorted.length;
+  if (!n) return null;
+  return sorted[Math.min(n - 1, Math.max(0, Math.ceil(p * n) - 1))];
+}
+/** 店×日などの時台の並びの要約：中央値・第1〜第3四分位（MIN_RANGE 件未満は範囲を出さない） */
+export function hourDist(hs: readonly number[]): { n: number; med: M; q1: M; q3: M } {
+  const xs = [...hs].sort((a, b) => a - b), n = xs.length;
+  if (!n) return { n, med: no('empty'), q1: no('empty'), q3: no('empty') };
+  const r = (p: number): M => (n < MIN_RANGE ? no('few') : ok(quantileLow(xs, p)!));
+  return { n, med: ok(quantileLow(xs, 0.5)!), q1: r(0.25), q3: r(0.75) };
+}
+
+/**
+ * 金額の差を、数量の分と単価の分に分ける（両方の平均で重みをつける、対称な分け方）。qty.v + price.v ＝ 差（ちょうど）
+ * どちらかの期間の数量が 0 以下・金額がマイナスなら分けない
+ */
+export function decompose(q0: number, a0: number, q1: number, a1: number): { diff: number; qty: M; price: M } {
+  const diff = a1 - a0;
+  if (q0 < 0 || q1 < 0 || a0 < 0 || a1 < 0) return { diff, qty: no('negative'), price: no('negative') };
+  if (q0 === 0 || q1 === 0) return { diff, qty: no('zero-den'), price: no('zero-den') };
+  const p0 = a0 / q0, p1 = a1 / q1;
+  return { diff, qty: ok((q1 - q0) * (p1 + p0) / 2), price: ok((p1 - p0) * (q1 + q0) / 2) };
 }
 
 // ---------------------------------------------------------------- 表示

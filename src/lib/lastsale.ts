@@ -1,6 +1,8 @@
 // 表の指標「最終販売」：行（部門・ライン・クラス・商品）ごとの、その日に売れた最後の時台
-//  ・まとめ方は1つ：店・日ごとの最終販売を、日ごとに「店のうち遅いほう」にし、複数の日なら日の中央値（下側）
-//    日別の列＝その日（全店なら遅い店）、店の列＝その店の日の中央値、合計＝日の中央値
+//  ・まとめ方（統計の段階で変えた。レビュー R13・第2回審査 5）：マスに入る店×日の最終販売を並べた中央値（下側）。
+//    店×日を同じ重さで数える＝典型的な店の最終販売。あわせて真ん中の半分（第1〜第3四分位）と、
+//    「日ごとの遅い店」の中央値（全店のどこかで販売が続いている時刻）を持つ。定義は metrics.ts（lastAgg・lastRange・lastTop）
+//  ・数えるのは売れた時台のある店×日だけ。記録なし・未取込・売れなかった店×日を 0 時台などとして数えない
 //  ・時台を出すだけで、店全体と比べた判定（早い・遅い）はしない（渡辺さん 2026-12-05「余計な判定は今は不用」）
 //  ・営業時間や在庫は取り込んでいないので、閉店・欠品とは呼ばない
 //  ・「売れた時台」の決まり（表・最終販売の詳細・売り切れで同じ。レビュー R13）：その時台の、対象の中の差し引き数量がプラス。
@@ -11,6 +13,10 @@ import { rowLevel } from '../state/store';
 import { effectiveEx, exFlag, tableWhere, type TableData, type Cell } from './agg';
 import { LCOL } from './sql';
 import { SD } from './compare';
+import { hourDist, quantileLow } from './metrics';
+
+/** マスの最終販売の要約。n＝数えた店×日、q1・q3＝真ん中の半分（件数不足なら null）、top＝日ごとの遅い店の中央値 */
+export type LastStat = { n: number; q1: number | null; q3: number | null; top: number };
 
 /** 行×店・日の最終販売。hx＝外した項目を除いて、ha＝除かずに（自分が外された行は自分の値を見せる） */
 export function lastRowsSql(ds: Dataset, v: View): string {
@@ -27,14 +33,20 @@ export function lastRowsSql(ds: Dataset, v: View): string {
     ) GROUP BY 1, 2`;
 }
 
-/** 店・日ごとの値を、日ごとに店のうち遅いほう → 日の中央値（下側）にまとめる */
-export function lastOf(vals: Map<number, number>, keep?: (sd: number) => boolean): number | null {
-  const day = new Map<number, number>();
-  for (const [sd, h] of vals) { if (keep && !keep(sd)) continue; const d = sd % SD; day.set(d, Math.max(day.get(d) ?? -1, h)); }
-  if (!day.size) return null;
-  const xs = [...day.values()].sort((a, b) => a - b);
-  return xs[Math.floor((xs.length - 1) / 2)];
+/** 店・日ごとの最終販売を、店×日の中央値（下側）と範囲・日ごとの遅い店の中央値にまとめる */
+export function lastStat(vals: Map<number, number>, keep?: (sd: number) => boolean): { med: number; st: LastStat } | null {
+  const hs: number[] = [], day = new Map<number, number>();
+  for (const [sd, h] of vals) {
+    if (keep && !keep(sd)) continue;
+    hs.push(h);
+    const d = sd % SD; day.set(d, Math.max(day.get(d) ?? -1, h));
+  }
+  const m = hourDist(hs);
+  if (m.med.v == null) return null;
+  return { med: m.med.v, st: { n: m.n, q1: m.q1.v, q3: m.q3.v, top: quantileLow([...day.values()].sort((a, b) => a - b), 0.5)! } };
 }
+/** 店×日の中央値（下側）だけ */
+export const lastOf = (vals: Map<number, number>, keep?: (sd: number) => boolean): number | null => lastStat(vals, keep)?.med ?? null;
 
 type Raw = { id: number; sd: number; hx: number | null; ha: number | null }[];
 
@@ -54,8 +66,8 @@ export function fillLast(v: View, t: TableData, raw: Raw): TableData {
   const inCol = (k: number) => (sd: number) => (v.axis === 'date' ? sd % SD === k : Math.floor(sd / SD) === k);
   const put = (c: Cell | undefined, m: Map<number, number> | undefined, keep?: (sd: number) => boolean) => {
     if (!c || !m) return;
-    const x = lastOf(m, keep);
-    if (x != null) c.l = x;
+    const x = lastStat(m, keep);
+    if (x) { c.l = x.med; c.ls = x.st; }
   };
   for (const r of t.rows) {
     const m = byRow.get(r.id);

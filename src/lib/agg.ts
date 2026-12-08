@@ -10,7 +10,7 @@ import { viewDays, trendBlocks } from './period';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
 /** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
-export type Cell = [number, number, number, number] & { l?: number };
+export type Cell = [number, number, number, number] & { l?: number; /** 最終販売の要約（lib/lastsale.ts） */ ls?: import('./lastsale').LastStat };
 export const zero = (): Cell => [0, 0, 0, 0];
 export const addTo = (a: Cell, b: Cell) => { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; a[3] += b[3]; return a; };
 
