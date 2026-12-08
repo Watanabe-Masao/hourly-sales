@@ -260,7 +260,9 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const hasT = weeks.length >= 2;
   const hasV = discAmt(data.cell) > 0;
   const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) || (view === 'v' && !hasV) ? 'h' : view;
-  const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日付'], ['t', '推移'], ['v', '値引']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : k === 'd' ? hasD : k === 't' ? hasT : hasV));
+  // 見方の切り替えは、使えないときも消さずに残す（押すと理由を出す）。範囲を変えたら見方が消えた、を作らない（課題9）
+  const tabs = ([['h', '時間帯', ''], ['k', '内訳', kids.length ? '' : 'この中に分けられる内訳がありません'], ['d', '日付', hasD ? '' : '1日だけなので、日付の並びはありません（期間を2日以上にすると出ます）'],
+    ['t', '推移', hasT ? '' : '推移は、同じ曜日の並びが2週以上あるときに出します'], ['v', '値引', hasV ? '' : 'この範囲に値引はありません']] as [GView, string, string][]);
   const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
   const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
   const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
@@ -297,8 +299,8 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
         </div>
       )}
       {onCmp && onCmpOff && <CmpView sc={dsc} cond={cond} mi={mi as 0 | 1} onChange={onCmp} onOff={onCmpOff} />}
-      {tabs.length > 1 && (
-        <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
+      {(
+        <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l, why]) => <button key={k} role="tab" aria-selected={vw === k} aria-disabled={!!why || undefined} title={why || undefined} onClick={() => { if (why) { toast(why); return; } setDrag(null); setView(k); }}>{l}</button>)}</div>
       )}
 
       {vw === 'h' && (

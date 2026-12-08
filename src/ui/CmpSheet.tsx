@@ -8,7 +8,19 @@ import { selLabel, selOfSpec } from '../lib/datesel';
 import { nodeName, siblings, type Node } from '../lib/scope';
 import { Shell } from './Shell';
 
-export function CmpSheet({ node, store, onPick, onFind, onClose }: {
+/**
+ * 比べる相手の選び方（「比べる」タブの2つ目の段で、選んだ種類の分だけ出す）。only：期間どうし・店どうし・商品どうし。
+ * 同じもの同士は選べない（今の期間と同じ期間・今の店・今の項目は出さないか押せない。課題17）
+ */
+export function CmpPicks({ node, store, period, only, onPick, onFind }: {
+  node: Node; store: number; /** 今の期間（同じ期間を相手に選べないように） */ period: string; only: 'date' | 'store' | 'node';
+  onPick: (c: Cmp) => void; onFind: () => void;
+}) {
+  return <CmpSheet node={node} store={store} period={period} only={only} onPick={onPick} onFind={onFind} onClose={() => {}} embed />;
+}
+
+export function CmpSheet({ node, store, period, only, embed, onPick, onFind, onClose }: {
+  period?: string; only?: 'date' | 'store' | 'node'; embed?: boolean;
   /** 今見ている項目・店 */ node: Node; store: number;
   onPick: (c: Cmp) => void; /** ほかの項目を探して並べる */ onFind: () => void; onClose: () => void;
 }) {
@@ -47,10 +59,14 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
   const on = (x: Cmp) => cmpKey(x) === cmpKey(c);
   const btn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} onClick={() => onPick(x)}>{label}</button>;
   const sib = node[0] >= 0 ? siblings(ds, node).filter((id) => id !== node[1]) : [];
-  return (
-    <Shell titleId={titleId} title={<b id={titleId}>並べる</b>} sub={`いま：${nodeName(ds, node)}・${store < 0 ? '全店' : ds.stores[store] + '店'}。店・日付・時間帯はそのままで、並べる相手だけを選びます`} onClose={onClose}>
+  const show = (k: 'date' | 'store' | 'node') => !only || only === k;
+  // 今の期間と同じ期間は相手にできない（自分と自分を比べて ±0 にしない）
+  const same = (x: Cmp) => x.k === 'dates' && !!period && x.period === period;
+  const dbtn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} disabled={same(x)} title={same(x) ? '今見ている期間と同じです' : undefined} onClick={() => onPick(x)}>{label}</button>;
+  const body = (
       <div className="cmps">
-        <h4>日付</h4>
+        {show('date') && <>
+        <h4>{embed ? 'いまの期間とずらして' : '日付'}</h4>
         <div className="opts">
           {btn({ k: 'rel', mode: 'day' }, '前日')}
           {btn({ k: 'rel', mode: 'wk' }, '前週（同じ曜日）')}
@@ -58,22 +74,32 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
         </div>
         <h4>期間を選ぶ<small>長さが違ってもよい（合計と1日平均を出します）</small></h4>
         {cs && <p className="mut">いまの相手：{selLabel(ds, cs)}・対象{cs.calendar.length}日{cs.missing.length ? `（取得${cs.dates.length}日）` : ''}</p>}
-        <div className="opts">{presets(ds).filter((p) => p.key !== 'all').map((p) => btn({ k: 'dates', period: p.key }, p.label))}</div>
-        <div className="opts">{weeks.map((w) => { const mon = new Date(ds.dates[w[0]].ymd + 'T00:00:00Z'); mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7)); const sun = new Date(mon); sun.setUTCDate(sun.getUTCDate() + 6); const per = `r:${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`; return btn({ k: 'dates', period: per }, periodLabel(ds, per).replace(/\(.\)/g, '') + '週'); })}</div>
+        <div className="opts">{presets(ds).filter((p) => p.key !== 'all').map((p) => dbtn({ k: 'dates', period: p.key }, p.label))}</div>
+        <div className="opts">{weeks.map((w) => { const mon = new Date(ds.dates[w[0]].ymd + 'T00:00:00Z'); mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7)); const sun = new Date(mon); sun.setUTCDate(sun.getUTCDate() + 6); const per = `r:${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`; return dbtn({ k: 'dates', period: per }, periodLabel(ds, per).replace(/\(.\)/g, '') + '週'); })}</div>
         <div className="cmpr2">
           <label>はじめ<select value={ra} onChange={(e) => setRa(e.target.value)}>{ymds.map((y) => <option key={y} value={y}>{ylab(y)}</option>)}</select></label>
           <label>おわり<select value={rb} onChange={(e) => setRb(e.target.value)}>{ymds.map((y) => <option key={y} value={y}>{ylab(y)}</option>)}</select></label>
-          <button aria-pressed={on(rangeCmp())} onClick={() => onPick(rangeCmp())}>この日付と並べる</button>
+          <button aria-pressed={on(rangeCmp())} disabled={same(rangeCmp())} onClick={() => onPick(rangeCmp())}>この日付と比べる</button>
         </div>
-        <h4>店</h4>
+        </>}
+        {show('store') && <>
+        <h4>{embed ? '相手の店' : '店'}</h4>
         <div className="opts">{ds.stores.map((x, i) => (i === store ? null : btn({ k: 'store', store: i }, `${x}店`)))}</div>
-        <h4>同じ{node[0] >= 0 ? ['部門', 'ライン', 'クラス', '商品'][node[0]] : '階層'}<small>売れていないものも選べます</small></h4>
+        </>}
+        {show('node') && <>
+        <h4>同じ{node[0] >= 0 ? ['部門', 'ライン', 'クラス', '商品'][node[0]] : '階層'}の中から<small>売れていないものも選べます</small></h4>
         <div className="opts">
           {sib.slice(0, 40).map((id) => btn({ k: 'node', node: [node[0], id] }, ds.levels[node[0]][id][0]))}
           <button onClick={onFind}>ほかを探す…</button>
         </div>
-        {c.k !== 'off' && <div className="opts"><button className="danger" onClick={() => onPick({ k: 'off' })}>並べるのをやめる</button></div>}
+        </>}
+        {!embed && c.k !== 'off' && <div className="opts"><button className="danger" onClick={() => onPick({ k: 'off' })}>比べるのをやめる</button></div>}
       </div>
+  );
+  if (embed) return body;
+  return (
+    <Shell titleId={titleId} title={<b id={titleId}>比べる</b>} sub={`いま：${nodeName(ds, node)}・${store < 0 ? '全店' : ds.stores[store] + '店'}。店・日付・時間帯はそのままで、比べる相手だけを選びます`} onClose={onClose}>
+      {body}
     </Shell>
   );
 }
