@@ -463,7 +463,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       {/* 比べる顔ぶれ（日付の相手）：並べる欄のすぐ下に、切り替えと説明（グラフの並べる欄と同じ部品） */}
-      {cmpNow.k !== 'off' && base?.sides.pop && <div className="exb popw"><PopBar sides={base.sides} /></div>}
+      {cmpNow.k !== 'off' && bq.sides?.pop && <div className="exb popw"><PopBar sides={bq.sides} /></div>}
       {selCount(v.sel) > 0 && (
         <div className="exb selb">
           <span>絞り込み中：{v.sel.map((ids, l) => ids.length ? <b key={l}>{LV[l]} {ids.length === 1 ? ds.levels[l][ids[0]][0] : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`}　</b> : null)}</span>

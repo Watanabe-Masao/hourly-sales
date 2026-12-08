@@ -38,7 +38,7 @@ const perDay = (t: { rows: Map<number, Cell>; tot: Cell }, n: number) => {
 };
 
 /** 比べる期間の集計（行ごとの合計と全体）。比べないとき・比べる日がないときは null */
-export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /** 記録の無い側（並べられない） */ empty: 'cur' | 'base' | null } {
+export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /** 記録の無い側（並べられない） */ empty: 'cur' | 'base' | null; /** 集計の前の2つの側（比べ方の切り替え・説明は、集計の有無に関係なく出す。UI76-01） */ sides: Sides | null } {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
   // 並べる相手（共通の設定）から、基準と相手の店×日の組を作る。項目を並べるのは表では出さない（グラフで見る）
@@ -59,7 +59,7 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
   }, [ds, v, cp]);
   const empty = cp ? (!cp.base.length ? 'base' : !cp.cur.length ? 'cur' : null) : null;
   // 今の相手の集計が届くまで、前の相手の数字は出さない（グラフの並べる欄と同じ。UI71c-03）
-  return { ...q, empty, data: sqls && q.fresh ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
+  return { ...q, empty, sides: cp, data: sqls && q.fresh ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
 }
 
 /**

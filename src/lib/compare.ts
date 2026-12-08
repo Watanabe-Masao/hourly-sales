@@ -118,8 +118,15 @@ export type Sides = {
   /** 長さの違う期間：差・増減率・時台ごとの棒と表を、どれも1日平均（記録のある日あたり）でそろえる（UI71-01） */ perDay: boolean;
   /** 相手が基準の内訳（全店と個店・部門とその中の商品など）。別々のものどうしではない（UI71-05） */ part: 'base-in-cur' | 'cur-in-base' | null;
   /** 比べる顔ぶれ（日付の相手のとき。店・項目を並べるときは null）。選べるもの（avail）と、選んだが使えなかった理由（fall） */
-  pop: Pop | null; popAvail: Pop[]; popFall: string | null;
-  /** 店の顔ぶれ：両方にある店・今だけの店・相手だけの店（取得実績で数えた顔ぶれ） */ popStores: { common: number[]; onlyCur: number[]; onlyBase: number[] } | null;
+  pop: Pop | null; popAvail: Pop[]; popFall: string | null; /** 選んだ顔ぶれ（使えなければ pop と違う。UI76-05） */ popAsked: Pop | null;
+  /**
+   * 店の顔ぶれ（取得実績で数えた顔ぶれ）：両方にある店・今だけの店・相手だけの店。
+   * used＝実際に比べた組に入った店、noPair＝両方にあるが対応する日が無く除いた店（対応日のとき。UI76-03）
+   */
+  popStores: { common: number[]; onlyCur: number[]; onlyBase: number[]; used: number[]; noPair: number[] } | null;
+  /** 比べた店×日の数と、それぞれの側の記録のある店×日の数（両方の側。UI76-06） */ popCount: { curUsed: number; curAll: number; baseUsed: number; baseAll: number } | null;
+  /** 日の対応（基準の暦の日 → 相手の暦の日）。対応日で比べるときだけ。日・週・月の相手の枠はこれで作る（UI76-02） */ dayMap: Map<string, string> | null;
+  /** 対応させた日のうち、曜日が違う日の数（同じ日数でも販売の条件は同じとは限らない。UI76-04） */ wdDiff: number;
 };
 
 /** 比べる顔ぶれの既定（相手の種類ごと）。今までの数え方と同じ */
@@ -166,8 +173,8 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   // 数えるのは、その側の組（店×日）に入る日だけ（前日・前週なら組にできた日、店を並べるなら両方の店に記録がある日）
   const recOf = (sds: number[], st: number) => recDays(ds, st, new Set(sds.map((x) => x % SD)));
   const baseStore = c.k === 'store' ? c.store : store;
-  type PopInfo = Pick<Sides, 'pop' | 'popAvail' | 'popFall' | 'popStores'>;
-  const noPop: PopInfo = { pop: null, popAvail: [], popFall: null, popStores: null };
+  type PopInfo = Pick<Sides, 'pop' | 'popAvail' | 'popFall' | 'popAsked' | 'popStores' | 'popCount' | 'dayMap' | 'wdDiff'>;
+  const noPop: PopInfo = { pop: null, popAvail: [], popFall: null, popAsked: null, popStores: null, popCount: null, dayMap: null, wdDiff: 0 };
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null, pi: PopInfo = noPop): Sides => ({
     cmp: c, cur, base, curNode: node, baseNode, curDays: recOf(cur, store), baseDays: recOf(base, baseStore), pairs, curYmds, baseYmds, shift,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
@@ -192,29 +199,41 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
     const rawCur = rec(stores, toIdx(cy)), rawBase = rec(stores, toIdx(by));
     const sc = new Set(rawCur.map((x) => Math.floor(x / SD))), sb = new Set(rawBase.map((x) => Math.floor(x / SD)));
     const common = [...sc].filter((x) => sb.has(x)).sort((a, b) => a - b);
-    const popStores = { common, onlyCur: [...sc].filter((x) => !sb.has(x)).sort((a, b) => a - b), onlyBase: [...sb].filter((x) => !sc.has(x)).sort((a, b) => a - b) };
+    const onlyCur = [...sc].filter((x) => !sb.has(x)).sort((a, b) => a - b), onlyBase = [...sb].filter((x) => !sc.has(x)).sort((a, b) => a - b);
     const avail: Pop[] = map ? ['all', 'st', 'pair'] : ['all', 'st'];
     const asked = pop ?? popDefault(c);
-    // 対応日が作れない（長さの違う期間）ときは共通店舗にして、理由を出す
+    // 対応日が作れない（長さの違う期間）ときは共通店舗にして、選んだ方式と実際の方式を両方出す（UI76-05）
     const use: Pop = avail.includes(asked) ? asked : 'st';
     const fall = use !== asked ? '長さの違う期間は日を1日ずつ対応させられないので、共通店舗で比べています' : null;
-    const pi: PopInfo = { pop: use, popAvail: avail, popFall: fall, popStores };
-    if (use === 'all') return mk(rawCur, rawBase, node, null, by, shift, pi);
+    const storesOf = (sds: number[]) => [...new Set(sds.map((x) => Math.floor(x / SD)))].sort((a, b) => a - b);
+    const out = (cur: number[], base: number[], pairs: Sides['pairs'], dayMap: Map<string, string> | null = null, wdDiff = 0) => {
+      const used = storesOf(cur);
+      const pi: PopInfo = {
+        pop: use, popAvail: avail, popFall: fall, popAsked: asked,
+        popStores: { common, onlyCur, onlyBase, used, noPair: use === 'pair' ? common.filter((x) => !used.includes(x)) : [] },
+        popCount: { curUsed: cur.length, curAll: rawCur.length, baseUsed: base.length, baseAll: rawBase.length }, dayMap, wdDiff,
+      };
+      return mk(cur, base, node, pairs, by, shift, pi);
+    };
+    if (use === 'all') return out(rawCur, rawBase, null);
     const cs = new Set(common);
-    if (use === 'st') return mk(rawCur.filter((x) => cs.has(Math.floor(x / SD))), rawBase.filter((x) => cs.has(Math.floor(x / SD))), node, null, by, shift, pi);
+    if (use === 'st') return out(rawCur.filter((x) => cs.has(Math.floor(x / SD))), rawBase.filter((x) => cs.has(Math.floor(x / SD))), null);
     // 対応日：同じ店で、対応する日の両方に記録がある組だけ
-    const cur: number[] = [], base: number[] = [], days = new Set<number>();
-    let have = 0;
+    const cur: number[] = [], base: number[] = [], days = new Set<number>(), dayMap = new Map<string, string>();
+    let wdDiff = 0;
+    const wd = (y: string) => new Date(y + 'T00:00:00Z').getUTCDay();
+    for (const y of cy) { const b = map!(y); if (b) { dayMap.set(y, b); if (wd(y) !== wd(b)) wdDiff++; } }
     for (const s of stores) for (const y of cy) {
       const i = idx.get(y);
       if (i == null || !has.has(s * SD + i)) continue;
-      have++;
-      const by1 = map!(y), j = by1 == null ? undefined : idx.get(by1);
+      const by1 = dayMap.get(y), j = by1 == null ? undefined : idx.get(by1);
       if (j == null || !has.has(s * SD + j)) continue;
       cur.push(s * SD + i); base.push(s * SD + j); days.add(i);
     }
+    // そろったか：両方の側の記録のある店×日がすべて組に入り、指定した暦の日がすべて組になったか（相手の側で除いた記録も見る。UI76-03）
     // そろえたい日数は指定した暦の日数（取得できた日の数で決めない。UI75-10）
-    return mk(cur, base, node, { n: days.size, want: cy.length, full: cur.length === have && days.size === cy.length, have }, by, shift, pi);
+    const full = cur.length === rawCur.length && base.length === rawBase.length && days.size === cy.length;
+    return out(cur, base, { n: days.size, want: cy.length, full, have: rawCur.length }, dayMap, wdDiff);
   };
   if (c.k === 'rel') {
     // ずらす日数は暦の範囲で決め、組（店×日）と枠の両方に同じ日数を使う（前の期間＝暦の日数。データの欠けで変えない）
@@ -250,20 +269,28 @@ export function cmpLabel(ds: Dataset, c: Cmp, nodeName: (n: Node) => string): st
 
 /** 比べる顔ぶれの説明（表とグラフで同じ文）。どの店×日で比べているか */
 export function popNote(ds: Dataset, s: Sides): string {
-  if (!s.pop || !s.popStores) return '';
+  if (!s.pop || !s.popStores || !s.popCount) return '';
   const nm = (xs: number[]) => xs.map((x) => ds.stores[x] + '店').join('・');
-  const { common, onlyCur, onlyBase } = s.popStores;
-  const out = [s.popFall ?? ''];
+  const { common, onlyCur, onlyBase, used, noPair } = s.popStores, n = s.popCount;
+  const out: string[] = [];
+  if (s.popFall) out.push(s.popFall);
   if (s.pop === 'all') {
     out.push(`それぞれの側の、記録のある店×日すべて（今 ${common.length + onlyCur.length}店・相手 ${common.length + onlyBase.length}店）`);
     if (onlyCur.length || onlyBase.length) out.push(`店の顔ぶれが違います（${[onlyCur.length ? `今だけ：${nm(onlyCur)}` : '', onlyBase.length ? `相手だけ：${nm(onlyBase)}` : ''].filter(Boolean).join('・')}）。同じ店でそろえるなら「共通店舗」`);
   } else {
+    // 両方の側に記録がある店（共通）と、実際に比べた店を分けて書く（UI76-03）
     const drop = [...onlyCur, ...onlyBase].sort((a, b) => a - b);
-    out.push(`共通${common.length}店舗${common.length && common.length <= 6 ? `（${nm(common)}）` : ''}${drop.length ? `。${nm(drop)}を両方の側から除いています` : ''}`);
-    if (s.pop === 'pair' && s.pairs) out.push(`同じ店で、対応する日の両方に記録がある組だけ（${s.pairs.want}日のうち${s.pairs.n}日${s.pairs.have != null && s.pairs.have > s.cur.length ? `。今の記録 ${s.pairs.have}店×日のうち ${s.cur.length}店×日` : ''}）`);
-    else out.push('日は、それぞれの側の記録のある日すべて（対応させていません）');
+    out.push(`両方の側に記録がある店 ${common.length}店${common.length && common.length <= 6 ? `（${nm(common)}）` : ''}${drop.length ? `。${nm(drop)}は片方にしか記録が無いので除いています` : ''}`);
+    if (s.pop === 'pair') {
+      out.push(`対応する日の両方に記録がある組で比べた店 ${used.length}店${noPair.length ? `（対応する日が無く除いた店：${nm(noPair)}）` : ''}`);
+      if (s.pairs) out.push(`対応した日 ${s.pairs.want}日のうち${s.pairs.n}日`);
+    } else out.push('日は、それぞれの側の記録のある日すべて（対応させていません）');
   }
-  return out.filter(Boolean).join('。');
+  // 比べた店×日の割合を両方の側で（UI76-06）
+  out.push(`比べた店×日：今 ${n.curUsed}/${n.curAll}・相手 ${n.baseUsed}/${n.baseAll}${n.curAll - n.curUsed || n.baseAll - n.baseUsed ? `（今 ${n.curAll - n.curUsed}件・相手 ${n.baseAll - n.baseUsed}件の記録を除いています）` : ''}`);
+  // 同じ日数でも、曜日が違う日を対応させていれば書く（前日は曜日がずれるのが当たり前なので書かない。UI76-04）
+  if (s.pop === 'pair' && s.wdDiff && !(s.cmp.k === 'rel' && s.cmp.mode === 'day')) out.push(`曜日の違う日どうしを対応させています（${s.wdDiff}日）。同じ曜日で比べるなら「前週」を使ってください`);
+  return out.join('。');
 }
 
 /** 店の顔ぶれ・取得日数が違うときの注意書き（表とグラフで同じ文） */
