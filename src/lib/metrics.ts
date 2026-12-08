@@ -65,6 +65,36 @@ export const DEFS: Def[] = [
   { id: 'lost', name: '売り逃しの数・金額（目安）', kind: '推定値', unit: '点・円', formula: '早く止まった日の、ふだんの売れ方から見た残りの数。単価はプラスの時台の金額 ÷ プラスの時台の数量', sum: '足すと目安の和（代わりの商品が売れた分は差し引いていない）', zero: '条件に満たなければ出さない', minus: 'プラスの時台だけで数える', round: '「約」を付ける' },
 ];
 
+// ---------------------------------------------------------------- 合計・1日平均（集計の尺度）
+//
+// どの指標を 1日平均 にできるかは、ここだけで決める（画面で決めない）。
+//  ・sum：足せる量（金額・数量・値引）。合計か、合計 ÷ 記録のある日（分母は coverage.ts の recDays。どの画面も同じ）
+//  ・ratio：足した値から計算し直す（単価・値引率・構成比）。1日平均にしても値は変わらない（分子も分母も同じ日数で割るため）。日数で割らない
+//  ・stat：統計的要約（最終販売）。合計・1日平均の対象外
+//  ・est：推定値（売り逃し）。合計だけ
+// 1日平均は、いつも「元の合計 ÷ 元の分母」から計算し直す。週や月の1日平均を平均しない（700÷7 と 600÷3 の平均 150 ではなく、1300÷10＝130）
+export type Scale = 'sum' | 'ratio' | 'stat' | 'est';
+export const SCALE: Record<string, { scale: Scale; per: string }> = {
+  amount: { scale: 'sum', per: '合計 ÷ 記録のある日' }, qty: { scale: 'sum', per: '合計 ÷ 記録のある日' }, disc: { scale: 'sum', per: '合計 ÷ 記録のある日' },
+  price: { scale: 'ratio', per: '集計後に計算し直す（日数で割らない）' }, discRate: { scale: 'ratio', per: '集計後に計算し直す（日数で割らない）' }, share: { scale: 'ratio', per: '集計後に計算し直す（日数で割らない）' },
+  reach: { scale: 'ratio', per: '集計後に計算し直す' }, shareDiff: { scale: 'ratio', per: '集計後に計算し直す' },
+  last: { scale: 'stat', per: '対象外' }, lastAgg: { scale: 'stat', per: '対象外（店×日の中央値）' }, lastRange: { scale: 'stat', per: '対象外' }, lastTop: { scale: 'stat', per: '対象外' },
+  decomp: { scale: 'sum', per: '1日平均どうしの差を分ける（期間の長さが違うとき）' }, cmpDiff: { scale: 'sum', per: '1日平均どうしで差・増減率（期間の長さが違うとき）' },
+  dayAvg: { scale: 'sum', per: 'それ自身が 合計 ÷ 記録のある日' }, lost: { scale: 'est', per: '合計だけ' },
+};
+/** 表の指標（View の metric）を 1日平均 にできるか */
+export const metricScale = (m: 'a' | 'q' | 'd' | 'p' | 'l'): Scale => (m === 'a' || m === 'q' || m === 'd' ? 'sum' : m === 'p' ? 'ratio' : 'stat');
+/**
+ * 1日平均：合計 ÷ 記録のある日。足せる量だけ（ratio・stat に使わない）。記録のある日が 0 なら「—」
+ * セル（数量・金額・値引）を丸ごと割るので、同じセルから計算し直す単価・値引率は変わらない
+ */
+export function perDayCell<T extends number[]>(c: T, recDays: number): T | null {
+  if (recDays <= 0) return null;
+  const out = c.slice() as T;
+  for (let i = 0; i < out.length; i++) out[i] = out[i] / recDays;
+  return out;
+}
+
 // ---------------------------------------------------------------- 計算
 
 /** 単価（金額 ÷ 数量） */
@@ -196,8 +226,8 @@ export function renderDefs(): string {
     '',
     '計算できないときは数字を出さず、理由を出します：' + (Object.keys(WHY) as Why[]).map((k) => `${WHY[k] === '—' ? '「—」' : `「${WHY[k]}」`}＝${WHY_LONG[k]}`).join('／') + '。',
     '',
-    '| 指標 | 種類 | 単位 | 式 | 足し合わせ | 0 のとき | マイナスのとき | 丸め |',
-    '|---|---|---|---|---|---|---|---|',
+    '| 指標 | 種類 | 単位 | 式 | 足し合わせ | 1日平均 | 0 のとき | マイナスのとき | 丸め |',
+    '|---|---|---|---|---|---|---|---|---|',
   ];
-  return [...head, ...DEFS.map((d) => `| ${esc(d.name)}（\`${d.id}\`） | ${d.kind} | ${esc(d.unit)} | ${esc(d.formula)} | ${esc(d.sum)} | ${esc(d.zero)} | ${esc(d.minus)} | ${esc(d.round)} |`), ''].join('\n');
+  return [...head, ...DEFS.map((d) => `| ${esc(d.name)}（\`${d.id}\`） | ${d.kind} | ${esc(d.unit)} | ${esc(d.formula)} | ${esc(d.sum)} | ${esc(SCALE[d.id]?.per ?? '')} | ${esc(d.zero)} | ${esc(d.minus)} | ${esc(d.round)} |`), ''].join('\n');
 }

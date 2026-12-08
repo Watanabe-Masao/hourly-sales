@@ -2,6 +2,7 @@
 // 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
+import { metricScale, perDayCell } from '../lib/metrics';
 import { cmpDiffVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
@@ -74,7 +75,15 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   // 列の名前は集計結果と一組（data.colLabels）。今の指定から作り直さない（UI73-02）
   const colLabel = (k: number) => data.colLabels?.get(k) ?? colLabelOf(ds, v, k);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
-  const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
+  // 1日平均（v.per）：足せる量だけ、列ごとの記録のある日で割る（分母は集計結果の den・denTot。lib/metrics.ts の perDayCell）。
+  // 単価・値引率は同じセルから計算し直すので変わらない。最終販売は対象外
+  const perOn = v.per === 'day' && metricScale(v.metric) !== 'stat';
+  const shown = <T extends Cell | null | undefined>(c: T, k: number | null): T | undefined => {
+    if (!c || !perOn) return c;
+    const n = k == null ? data.denTot ?? 0 : data.den?.get(k) ?? 0;
+    return (perDayCell(c, n) ?? undefined) as T | undefined;
+  };
+  const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = shown(r.c.get(k), k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   // 差は「落ちた順」から（どこが落ちたかを先に見たいので）。ほかは大きい順から
   const first = (k: string) => (k === 'chg' ? 'a' : 'd') as 'a' | 'd';
   const sortBy = (k: string) => set((s) => (!s.sx || s.sk !== k ? { sk: k, sd: first(k), sx: true } : s.sd === first(k) ? { sd: first(k) === 'a' ? 'd' : 'a' } : { sk: 'tot', sd: 'd', sx: false }));
@@ -116,7 +125,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
     const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtInt(Math.abs(d));
     return <td className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{txt}</td>;
   };
-  const td = (c: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
+  const td = (c0: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
+    const c = shown(c0, k);
     const ox = k != null && outH(k);
     // 数量・金額が 0 でも、値引があれば空欄にしない（値引だけの明細を見落とさない）
     if (!c || (!c[0] && !c[1] && !c[2])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
@@ -144,8 +154,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
               {mg && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setMg(false); }}>閉じる</button>}
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
-            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `合計(${unitLabel(v)})`}{arrow('tot')}</th>
-            {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{base?.sides.perDay ? '（1日平均）' : ''}{arrow('chg')}</th>}
+            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `${perOn ? '1日平均' : '合計'}(${unitLabel(v)})`}{arrow('tot')}</th>
+            {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{base?.sides.perDay || perOn ? '（1日平均）' : ''}{arrow('chg')}</th>}
             {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>
         </thead>
@@ -171,8 +181,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
               return <td key={k} className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{t}</td>;
             };
             return <>
-              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">⇄ {cmpRow.name}</span></span></td>{plain(cmpRow.tot, 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => plain(cmpRow.col.get(k), k))}</tr>
-              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">差（今−{cmpRow.name}）</span></span></td>{dif(data.tot, cmpRow.tot, 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => dif(data.totCol.get(k), cmpRow.col.get(k), k))}</tr>
+              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">⇄ {cmpRow.name}</span></span></td>{plain(shown(cmpRow.tot, null), 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => plain(shown(cmpRow.col.get(k), k), k))}</tr>
+              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">差（今−{cmpRow.name}）</span></span></td>{dif(shown(data.tot, null), shown(cmpRow.tot, null), 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => dif(shown(data.totCol.get(k), k), cmpRow.col.get(k) === null ? null : shown(cmpRow.col.get(k), k), k))}</tr>
             </>;
           })()}
           {rows.map((r) => {

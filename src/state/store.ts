@@ -34,11 +34,13 @@ export type View = {
   dg: 'd' | 'w' | 'm';
   /** 日・週・月で並べるときの枠の値：自動・合計・1日平均（UI72-05） */
   cs: 'auto' | 'sum' | 'avg';
+  /** 合計か1日平均か（表・グラフ・並べる欄で共通。足せる量だけに効く。lib/metrics.ts の SCALE） */
+  per: 'sum' | 'day';
 };
 
 export const initialView: View = {
   path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', sub: 'q', sub2: 'none', unit: 'k',
-  sk: 'tot', sd: 'd', sx: false, ex: [], sel: NOSEL, hideEx: false, cv: 'band', abc: null, cmp: 'off', cg: 'h', dg: 'd', cs: 'auto',
+  sk: 'tot', sd: 'd', sx: false, ex: [], sel: NOSEL, hideEx: false, cv: 'band', abc: null, cmp: 'off', cg: 'h', dg: 'd', cs: 'auto', per: 'sum',
 };
 
 const LS = 'hourly-sales.view';

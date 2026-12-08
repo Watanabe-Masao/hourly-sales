@@ -70,3 +70,13 @@ export function inCovers(next: Cover[]) {
 
 /** 追加で取り込んだときの記録（差し替えた店×日と、その前後の金額） */
 export type ImportAudit = { replacedDays: number; before: number; after: number; addedDays: number };
+
+/**
+ * 記録のある日の数（1日平均の分母。どの画面も、この関数で数える）。店を選んでいればその店、全店ならどこかの店に記録がある日。
+ * 売れなかった日（記録はある）も数える。記録なし・未取込の日は数えない
+ */
+export function recDays(ds: Dataset, store: number, dates: Iterable<number>): number {
+  let n = 0;
+  for (const d of dates) if (dayState(ds, store, d) === 'rec') n++;
+  return n;
+}

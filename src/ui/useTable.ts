@@ -51,7 +51,8 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
     const tb = shapeCompare(rb as unknown as Parameters<typeof shapeCompare>[0]);
     const tc = shapeCompare(rc as unknown as Parameters<typeof shapeCompare>[0]);
     // 長さの違う期間は、両方を1日平均（記録のある日あたり）にそろえて差を出す（UI71-01）
-    if (cp!.perDay) { perDay(tb, cp!.baseDays); perDay(tc, cp!.curDays); }
+    // 1日平均を選んでいるときも、両方の側をそれぞれの記録のある日で割る（v.per。表のマスと同じ尺度）
+    if (cp!.perDay || v.per === 'day') { perDay(tb, cp!.baseDays); perDay(tc, cp!.curDays); }
     const bd = cp!.baseDates;
     return { rows: tb.rows, tot: tb.tot, cur: tc.rows, ctot: tc.tot, n: cp!.pairs?.n ?? cp!.curDays, want: cp!.pairs?.want ?? cp!.curDays, full: cp!.pairs?.full ?? true, from: bd.length ? ds!.dates[bd[0]].label : '', to: bd.length ? ds!.dates[bd[bd.length - 1]].label : '', sides: cp! } as Base;
   }, [ds, v, cp]);

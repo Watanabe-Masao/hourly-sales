@@ -8,7 +8,7 @@ import { SD } from './compare';
 import { selWhere } from './cond';
 import { viewDays, trendBlocks } from './period';
 import { dateCols } from './grain';
-import { dayState } from './coverage';
+import { dayState, recDays } from './coverage';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
 /** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
@@ -127,7 +127,8 @@ export function shapeCompare(res: { id: unknown; q: number; a: number; disc: num
 
 export type TableRow = { id: number; t: Cell; c: Map<number, Cell>; ex: 'own' | 'anc' | null };
 /** colLabels：列の名前。集計した時の指定で作り、結果と一組で持つ（並べ方を変えた直後に、前の数字へ新しい見出しが付かないように。UI73-02） */
-export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[]; colLabels?: Map<number, string>; /** 集計した時の指定（列の番号・見出し・開く範囲は、この指定で読む） */ view?: View };
+export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[]; colLabels?: Map<number, string>; /** 集計した時の指定（列の番号・見出し・開く範囲は、この指定で読む） */ view?: View;
+  /** 1日平均の分母：列ごと・合計の、記録のある日の数（coverage.ts の recDays） */ den?: Map<number, number>; denTot?: number };
 type Res = { id: number; k: number; x?: boolean | number; q: number; a: number; disc: number; dx: number };
 
 /**
@@ -160,7 +161,11 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else if (v.axis === 'trend') colKeys = trendBlocks(ds, v).map((b) => b.k);
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
-  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys, colLabels: new Map(colKeys.map((k) => [k, colLabelOf(ds, v, k)])), view: v };
+  // 1日平均の分母（記録のある日）。列ごとに、その列の店・日で数える。合計の列は、表の合計に入る店・日で数える
+  const days = v.axis === 'trend' ? trendBlocks(ds, v).find((b) => b.k === 0)?.dates ?? [] : viewDays(ds, v);
+  const colDays = (k: number): [number, number[]] => (v.axis === 'store' ? [k, days] : v.axis === 'date' || v.axis === 'trend' ? [v.store, colDatesOf(ds, v, k, days)] : [v.store, days]);
+  const den = new Map(colKeys.map((k) => { const [st, dd] = colDays(k); return [k, recDays(ds, st, dd)]; }));
+  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys, colLabels: new Map(colKeys.map((k) => [k, colLabelOf(ds, v, k)])), view: v, den, denTot: recDays(ds, v.store, days) };
 }
 
 /** 並べ替え（降順→昇順→解除） */
