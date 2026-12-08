@@ -1,0 +1,73 @@
+// 比べた結果の一覧（D3 の比較画面をスマホの縦に直したもの）。
+//  上：対比の5段階ごとの件数（押すとその段階だけに絞る）
+//  中：1行ずつ 名前・B→A・対比・率・差（動いた額の大きい順）。行を押すと、数量と平均単価の A・B・率を開く（D3 では横に並ぶ列）
+//  下：A だけ・B だけに記録のある行
+import { useState } from 'react';
+import { useApp, LV } from '../state/store';
+import { BANDS, cmpLines, type Band, type CmpLine } from '../lib/cmplist';
+import { cmpVal, type Cell } from '../lib/agg';
+import { money, fmtQty } from '../lib/fmt';
+
+export function CmpList({ cur, base, level, aName, bName, onDrill }: {
+  /** A（今）・B（相手）の行ごとの集計（表の比べる欄と同じ useCompare の結果） */ cur: Map<number, Cell>; base: Map<number, Cell>;
+  /** 行の階層 */ level: number; aName: string; bName: string;
+  /** 行の中へ（その中で同じように比べる） */ onDrill?: (id: number) => void;
+}) {
+  const ds = useApp((s) => s.ds)!;
+  const v = useApp((s) => s.v);
+  const [band, setBand] = useState<Band | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const lines = cmpLines(cur, base, v.metric);
+  const both = lines.filter((x) => !x.only), onlyA = lines.filter((x) => x.only === 'a'), onlyB = lines.filter((x) => x.only === 'b');
+  const count = (k: Band) => both.filter((x) => x.band === k).length;
+  const shown = band ? both.filter((x) => x.band === band) : both;
+  const amt = v.metric !== 'q' && v.metric !== 'p';
+  const fmt = (x: number | null) => (x == null ? '—' : amt ? money(x, v.unit) : v.metric === 'p' ? `${Math.round(x).toLocaleString()}円` : `${fmtQty(x)}点`);
+  const sg = (x: number) => (x > 0 ? '＋' : x < 0 ? '−' : '±');
+  const name = (id: number) => ds.levels[level]?.[id]?.[0] ?? '?';
+  const mark = (b: Band | null) => BANDS.find((x) => x.k === b)?.mark ?? '';
+  const row = (x: CmpLine) => {
+    const d = x.v.diff.v, r = x.v.rate.v, on = open === x.id;
+    const q = cmpVal(x.a, x.b, 'q'), p = cmpVal(x.a, x.b, 'p');
+    const rt = (m: number | null) => (m == null ? '—' : `${Math.round((1 + m) * 1000) / 10}%`);
+    return (
+      <li key={x.id} className={'cl' + (on ? ' on' : '')}>
+        <button className="clr" aria-expanded={on} onClick={() => setOpen(on ? null : x.id)}>
+          <span className={'clb b-' + (x.band ?? 'na')} aria-label={x.band ? BANDS.find((b) => b.k === x.band)!.label : '対比なし'}>{x.only ? '' : mark(x.band)}</span>
+          <span className="cln">{name(x.id)}<small>{x.only === 'a' ? `${fmt(x.v.cur.v)}（Bは記録なし）` : x.only === 'b' ? `Bは ${fmt(x.v.base.v)}（Aは記録なし）` : `${fmt(x.v.base.v)} → ${fmt(x.v.cur.v)}`}</small></span>
+          {!x.only && <span className="cld"><b className={d == null ? '' : d > 0 ? 'up' : d < 0 ? 'dn' : ''}>{d == null ? '—' : `${sg(d)}${fmt(Math.abs(d))}`}</b><small>{rt(r)}</small></span>}
+        </button>
+        {on && (
+          <div className="clx">
+            <table className="ctb">
+              <thead><tr><th /><th>B</th><th>A</th><th>対比</th></tr></thead>
+              <tbody>
+                <tr><th>金額</th><td>{money(x.b?.[1] ?? 0, v.unit)}</td><td>{money(x.a?.[1] ?? 0, v.unit)}</td><td>{rt(cmpVal(x.a, x.b, 'a').rate.v)}</td></tr>
+                <tr><th>数量</th><td>{fmtQty(x.b?.[0] ?? 0)}点</td><td>{fmtQty(x.a?.[0] ?? 0)}点</td><td>{rt(q.rate.v)}</td></tr>
+                <tr><th>平均単価</th><td>{p.base.v == null ? '—' : `${Math.round(p.base.v).toLocaleString()}円`}</td><td>{p.cur.v == null ? '—' : `${Math.round(p.cur.v).toLocaleString()}円`}</td><td>{rt(p.rate.v)}</td></tr>
+              </tbody>
+            </table>
+            {onDrill && level < 3 && <button className="link" onClick={() => onDrill(x.id)}>{name(x.id)}の中を比べる ›</button>}
+          </div>
+        )}
+      </li>
+    );
+  };
+  return (
+    <div className="cml">
+      <p className="mut">A：{aName}　B：{bName}・{LV[level]}ごと・{amt ? '金額' : v.metric === 'p' ? '単価' : '数量'}</p>
+      {/* 対比の5段階の件数。押すとその段階だけ（もう一度押すと全部） */}
+      <div className="clbs" role="group" aria-label="対比の段階で絞る">
+        {BANDS.map((b) => (
+          <button key={b.k} aria-pressed={band === b.k} disabled={!count(b.k)} onClick={() => setBand(band === b.k ? null : b.k)}>
+            <span className={'clb b-' + b.k}>{b.mark}</span><b>{count(b.k)}</b><small>{b.label}</small>
+          </button>
+        ))}
+      </div>
+      <ul className="cll">{shown.map(row)}</ul>
+      {!shown.length && <p className="mut">この段階の{LV[level]}はありません</p>}
+      {!band && onlyA.length > 0 && <><h4>A だけで売れた {onlyA.length}</h4><ul className="cll">{onlyA.map(row)}</ul></>}
+      {!band && onlyB.length > 0 && <><h4>B だけで売れた {onlyB.length}</h4><ul className="cll">{onlyB.map(row)}</ul></>}
+    </div>
+  );
+}

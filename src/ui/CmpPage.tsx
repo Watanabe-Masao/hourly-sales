@@ -9,6 +9,8 @@ import { selLabel } from '../lib/datesel';
 import { hLabel } from '../lib/period';
 import { CmpPicks } from './CmpSheet';
 import { CmpView } from './panel/CmpView';
+import { CmpList } from './CmpList';
+import type { Base } from './useTable';
 
 export type Kind = 'date' | 'store' | 'node';
 const KIND: [Kind, string, string][] = [
@@ -18,12 +20,12 @@ const KIND: [Kind, string, string][] = [
 ];
 export const kindOf = (c: Cmp): Kind | null => (c.k === 'rel' || c.k === 'dates' ? 'date' : c.k === 'store' ? 'store' : c.k === 'node' ? 'node' : null);
 
-export function CmpPage({ sc, kind, setKind, onPick, onFind, onStore, onTable }: {
+export function CmpPage({ sc, kind, setKind, base, level, onDrill, onPick, onFind, onStore }: {
+  /** 行ごとの比べた集計（表の比べる欄と同じ）。集計中・項目どうしは null */ base: Base; /** 表の行の階層 */ level: number | null; onDrill: (id: number) => void;
   /** 選んでいる種類（見出しの A・B と共有するので、外で持つ） */ kind: Kind | null; setKind: (k: Kind | null) => void;
   /** 今見ている範囲（A の側） */ sc: Scope;
   onPick: (c: Cmp) => void; onFind: () => void;
   /** A の店を替える（店どうしのとき） */ onStore: (i: number) => void;
-  /** 中身の差を表で見る（dir：a＝下がった順、d＝伸びた順） */ onTable: (dir: 'a' | 'd') => void;
 }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
@@ -72,11 +74,13 @@ export function CmpPage({ sc, kind, setKind, onPick, onFind, onStore, onTable }:
           <h3><i>3</i>結果</h3>
           <p className="mut">A：{aTxt}</p>
           <CmpView sc={sc} cond={cond} mi={mi as 0 | 1} onOff={() => { setKind(null); onPick({ k: 'off' }); }} />
-          <h4>中身の差</h4>
-          <div className="opts">
-            <button onClick={() => onTable('a')}>下がった順に表で見る</button>
-            <button onClick={() => onTable('d')}>伸びた順に表で見る</button>
-          </div>
+          {/* 中身の差：D3 の比較画面と同じ、行ごとの A・B・対比・率・差（項目どうしは中身が別々なので出さない） */}
+          {c.k !== 'node' && (
+            <>
+              <h4>中身の差{base?.sides.perDay ? <small>日数が違うので1日平均</small> : null}</h4>
+              {base && level != null ? <CmpList cur={base.cur} base={base.rows} level={level} aName={selLabel(ds, sc.sel) + (sc.store < 0 ? '・全店' : `・${ds.stores[sc.store]}店`)} bName={name ?? ''} onDrill={onDrill} /> : <p className="mut">集計中…</p>}
+            </>
+          )}
         </section>
       )}
     </div>

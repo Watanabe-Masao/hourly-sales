@@ -1003,3 +1003,25 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .tr2 .crb .ab { background: var(--mut); }
 .tr2 .crb .pcx { min-width: 30px; border: 1px solid var(--mut); border-left: 0; border-radius: 0 999px 999px 0; background: color-mix(in srgb, var(--mut) 16%, var(--zone)); color: var(--ink); }
 .tr2 .crb.un > button:first-child { border-style: dashed; color: var(--mut); }
+
+/* 比べた結果の一覧（D3 の比較画面の形） */
+.cml { display: grid; gap: 8px; }
+.cml .mut { margin: 0; font-size: 12px; }
+.clbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.clbs button { display: grid; justify-items: center; gap: 1px; padding: 6px 2px; min-height: 60px; border: 1px solid var(--line); border-radius: 8px; background: var(--zone); color: var(--ink); }
+.clbs button[aria-pressed=true] { border-color: var(--co); background: color-mix(in srgb, var(--co) 14%, var(--zone)); }
+.clbs button:disabled { opacity: .4; }
+.clbs b { font-size: 16px; }
+.clbs small { font-size: 9px; color: var(--mut); }
+.clb { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; font-weight: 700; color: #111; flex: none; }
+.clb.b-up { background: #e3ef62; } .clb.b-up2 { background: #8fe0a0; } .clb.b-flat { background: #5ad0e6; } .clb.b-dn2 { background: #f0a050; } .clb.b-dn { background: #e2463c; color: #fff; } .clb.b-na { background: var(--line); }
+.cll { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.cl { border-bottom: 1px solid var(--line); }
+.clr { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 2px; border: 0; background: none; color: var(--ink); text-align: left; min-height: 48px; }
+.cln { flex: 1; min-width: 0; display: grid; }
+.cln small { color: var(--mut); font-size: 11px; }
+.cld { display: grid; justify-items: end; flex: none; }
+.cld b.up { color: var(--up); } .cld b.dn { color: var(--dn); }
+.cld small { color: var(--mut); font-size: 11px; }
+.clx { padding: 0 2px 10px 32px; display: grid; gap: 6px; }
+.clx .link { justify-self: start; border: 0; background: none; color: var(--link); padding: 4px 0; min-height: 32px; }
