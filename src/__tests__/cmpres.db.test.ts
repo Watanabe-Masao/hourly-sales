@@ -5,8 +5,8 @@ import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
 import { cmpSides, parseCmp, type Pop } from '../lib/compare';
-import { cmpResult, cmpResultKey, sidesStatus, statusText } from '../lib/cmpres';
-import { compareSql, shapeCompare, type Cell } from '../lib/agg';
+import { cmpResult, cmpResultKey, sidesStatus, statusText, tableCmpKey } from '../lib/cmpres';
+import { cmpVal, compareSql, shapeCompare, shapeTable, tableSql, withBaseRows, type Cell } from '../lib/agg';
 import { sideDaysSql, sideHoursSql, ROOT } from '../lib/scope';
 import { selOfView, selRange } from '../lib/datesel';
 import { initialView, type View } from '../state/store';
@@ -100,19 +100,119 @@ describe('算出の状態（記録なし・全日未取込・共通店舗なし�
     expect(st('r:2025-12-08:2025-12-09', 'wk', 'st', d2)).toBe('ok');
     expect(statusText('no-pair', '今', '前週')).toMatch(/対応日なし/);
   });
-  it('販売ゼロ：両方に記録はあるが売れていない → 0 として出す（記録なしとは別）', () => {
+  it('差し引き0：両方に記録はあるが差し引きの数量・金額・値引が 0 → 0 として出す。「売れていない」とは言わない（T77-04）', () => {
     const r: Rec[] = [];
-    for (const ymd of ['2025-12-01', '2025-12-08']) r.push({ store: '01', ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 0, a: 0, d: 0 }] });
+    // 今週は 10個売って10個返品（差し引き 0）、前週は売れていない
+    r.push({ store: '01', ymd: '2025-12-01', label: '12-01', dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 0, a: 0, d: 0 }] });
+    r.push({ store: '01', ymd: '2025-12-08', label: '12-08', dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 10, a: 1000, d: 0 }, { h: 11, q: -10, a: -1000, d: 0 }] });
     const d = buildDataset(r, ['t.csv']);
     const s = cmpSides(d, parseCmp('wk'), selRange(d, '2025-12-08', '2025-12-08'), -1, ROOT)!;
     const res = cmpResult(d, s, [0, 0, 0, 0] as Cell, [0, 0, 0, 0] as Cell, 'a', 'sum', '');
-    expect(res.status).toBe('zero');
+    expect(res.status).toBe('net-zero');
     expect([res.amt.cur.v, res.amt.base.v, res.amt.diff.v]).toEqual([0, 0, 0]);
     expect(res.amt.rate.v).toBeNull();
+    expect(statusText('net-zero', '', '')).toMatch(/差し引き/);
+    expect(statusText('net-zero', '', '')).not.toMatch(/売れていません/);
+    // 値引だけの記録があれば差し引き0ではない
+    expect(cmpResult(d, s, [0, 0, -50, 0] as Cell, [0, 0, 0, 0] as Cell, 'd', 'sum', '').status).toBe('ok');
+  });
+  it('T77-03 集計が届いていない・失敗した側を 0 にしない（pending・error）', () => {
+    const s = cmpSides(ds, parseCmp('wk'), selRange(ds, '2025-12-08', '2025-12-14'), -1, ROOT)!;
+    const p = cmpResult(ds, s, [1, 100, 0, 0] as Cell, null, 'a', 'sum', '');
+    expect(p.status).toBe('pending');
+    expect([p.amt.base.v, p.amt.diff.v, p.amt.rate.v]).toEqual([null, null, null]);
+    const e = cmpResult(ds, s, [1, 100, 0, 0] as Cell, [1, 80, 0, 0] as Cell, 'a', 'sum', '', '接続が切れました');
+    expect(e.status).toBe('error');
+    expect(e.amt.diff.v).toBeNull();
+  });
+  it('T77-01・02 全日未取込は、その店の取得範囲で決める（ほかの店の記録では決めない）。取得範囲の中で明細の無い日は記録なし', () => {
+    const r: Rec[] = [];
+    const add = (store: string, ymd: string) => r.push({ store, ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 1, a: 1000, d: 0 }] });
+    // 01店：12/1・12/2・12/3。05店：12/1 と 12/3（12/2 は取得範囲の中で明細なし）。07店：12/1 だけ（12/2・12/3 は未取込）
+    add('01', '2025-12-01'); add('01', '2025-12-02'); add('01', '2025-12-03'); add('05', '2025-12-01'); add('05', '2025-12-03'); add('07', '2025-12-01');
+    const d = buildDataset(r, ['t.csv']);
+    const at = (store: number) => sidesStatus(cmpSides(d, parseCmp('day'), selRange(d, '2025-12-02', '2025-12-02'), store, ROOT)!);
+    expect(at(2)).toBe('no-data');
+    expect(at(1)).toBe('no-cur');
+    expect(at(0)).toBe('ok');
+  });
+  it('T77-08 表の鮮度の key：店・階層・時間帯・除外・絞り込みが違えば別の結果', () => {
+    const v0 = view({});
+    const k0 = tableCmpKey(v0);
+    for (const p of [{ store: 0 }, { path: [0] }, { h1: 10, h2: 12 }, { ex: ['3:0'] }, { sel: [[0], [], [], []] }, { cpop: 'st' as const }, { per: 'day' as const }]) expect(tableCmpKey({ ...v0, ...p })).not.toBe(k0);
   });
   it('鮮度の key：比べ方・尺度・指標が違えば別の結果（古い結果を新しい条件で出さない。T76-10）', () => {
     const base = { cmp: 'wk', per: 'sum' as const, metric: 'a' as const };
     expect(cmpResultKey({ ...base, cpop: 'st' }, 'x')).not.toBe(cmpResultKey({ ...base, cpop: 'pair' }, 'x'));
     expect(cmpResultKey({ ...base, per: 'day' }, 'x')).not.toBe(cmpResultKey(base, 'x'));
+  });
+});
+
+// 複数の商品・時間帯・値引・返品・欠けのあるデータ（T77-07・09）
+const recs7: Rec[] = [];
+for (let t = Date.UTC(2025, 10, 24); t <= Date.UTC(2025, 11, 14); t += 864e5) {
+  const ymd = new Date(t).toISOString().slice(0, 10), dd = new Date(t).getUTCDate();
+  for (const [si, store] of ['01', '05', '07'].entries()) {
+    if (store === '07' && ymd >= '2025-12-08') continue; // 07店は今週未取込
+    if (store === '05' && dd % 5 === 0) continue; // 05店は5の倍数の日に記録なし
+    for (const [ii, item] of [['1', 'みかん'], ['2', 'りんご']].entries()) {
+      if (item[0] === '2' && store === '01' && ymd >= '2025-12-08') continue; // りんごは今週の01店で売れていない
+      const a = 1000 * (si + 1) * (ii + 1) + dd * 10;
+      recs7.push({ store, ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: item as [string, string],
+        hours: [{ h: 10, q: 3, a, d: dd % 3 === 0 ? -30 : 0 }, { h: 15, q: dd % 7 === 0 ? -1 : 2, a: dd % 7 === 0 ? -200 : a / 2, d: 0 }] });
+    }
+  }
+}
+const ds7 = buildDataset(recs7, ['t.csv']);
+let con7: DuckDBConnection;
+const q7 = async (sql: string) => (await con7.runAndReadAll(sql)).getRowObjectsJS().map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v])));
+beforeAll(async () => {
+  con7 = await (await DuckDBInstance.create(':memory:')).connect();
+  const f = ds7.facts;
+  await con7.run('CREATE TABLE facts (store SMALLINT, d SMALLINT, dept INTEGER, line INTEGER, cls INTEGER, item INTEGER, h TINYINT, q INTEGER, a DOUBLE, disc DOUBLE, disc_ex DOUBLE)');
+  await con7.run(`INSERT INTO facts VALUES ${[...f.a].map((_, i) => `(${f.store[i]},${f.d[i]},${f.dept[i]},${f.line[i]},${f.cls[i]},${f.item[i]},${f.h[i]},${f.q[i]},${f.a[i]},${f.disc[i]},${f.discEx[i]})`).join(',')}`);
+});
+const v7 = (p: Partial<View>): View => ({ ...initialView, store: -1, period: 'r:2025-12-08:2025-12-14', from: 0, to: 0, axis: 'hour', cmp: 'wk', flat: 3, ...p });
+
+describe('複数の商品・時間帯・値引・返品・欠けがあっても、表とグラフ・枠と全体が合う（T77-07・09）', () => {
+  for (const cmp of ['wk', 'prev', 'p:r:2025-11-24:2025-11-30']) for (const pop of ['all', 'st', 'pair'] as Pop[]) {
+    it(`${cmp}・${pop}：数量・金額・値引が表とグラフで同じ`, async () => {
+      const v = v7({ cmp, cpop: pop });
+      const s = cmpSides(ds7, parseCmp(cmp), selOfView(ds7, v), -1, ROOT, pop)!;
+      const tot = async (sd: number[]) => shapeCompare((await q7(compareSql(ds7, v, sd))) as never).tot;
+      const gcell = async (sd: number[], side: 'cur' | 'base', by: 'h' | 'd') => { const t = [0, 0, 0, 0] as Cell; for (const x of await q7((by === 'h' ? sideHoursSql : sideDaysSql)(ds7, parseCmp(cmp), ROOT, sd, ds7.hours, { ex: [], sel: [[], [], [], []] }, side))) { t[0] += Number(x.q); t[1] += Number(x.a); t[2] += Number(x.disc); t[3] += Number(x.dx); } return t; };
+      const t = cmpResult(ds7, s, await tot(s.cur), await tot(s.base), 'a', 'sum', '');
+      for (const by of ['h', 'd'] as const) {
+        const g = cmpResult(ds7, s, await gcell(s.cur, 'cur', by), await gcell(s.base, 'base', by), 'a', 'sum', '');
+        expect(g.raw).toEqual(t.raw);
+        expect(g.amt.diff.v).toBeCloseTo(t.amt.diff.v!, 6);
+        expect(g.decomp.qty.v ?? null).toEqual(t.decomp.qty.v ?? null);
+      }
+    });
+  }
+  it('T77-09 日・週・月の列の合計は、期間全体の合計と同じ（時間帯の表の合計とも同じ）', async () => {
+    const totOf = async (v: View) => shapeTable(ds7, v, (await q7(tableSql(ds7, v))) as never);
+    const hourTot = (await totOf(v7({ cmp: 'off', axis: 'hour' }))).tot;
+    for (const dg of ['d', 'w', 'm'] as const) {
+      const t = await totOf(v7({ cmp: 'off', axis: 'date', dg }));
+      const colSum = [...t.totCol.values()].reduce((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2]], [0, 0, 0]);
+      expect(colSum.map(Math.round)).toEqual([t.tot[0], t.tot[1], t.tot[2]].map(Math.round));
+      expect([t.tot[0], t.tot[1]]).toEqual([hourTot[0], hourTot[1]]);
+    }
+  });
+  it('T77-05 期間の日がすべて未取込でも、日・週・月の表の SQL が通る', async () => {
+    for (const axis of ['date', 'trend'] as const) for (const dg of ['d', 'w', 'm'] as const) {
+      const v = v7({ cmp: 'off', axis, dg, period: 'r:2026-03-01:2026-03-20' });
+      await expect(q7(tableSql(ds7, v))).resolves.toBeDefined();
+    }
+  });
+  it('T77-06 新しく売れた行と、今は売れていない行を対称に扱う：行の差の合計＝全体の差', async () => {
+    // 前週 みかん100・りんご80、今週 みかん120・いちご50 → 行の差 ＋20・−80・＋50 ＝ −10
+    const mk = (id: number, a: number): [number, Cell] => [id, [1, a, 0, 0] as Cell];
+    const cur = new Map([mk(0, 120), mk(2, 50)]), base = new Map([mk(0, 100), mk(1, 80)]);
+    const rows = withBaseRows([...cur].map(([id, t]) => ({ id, t, c: new Map(), ex: null })), { rows: base });
+    expect(rows.map((r) => r.id).sort()).toEqual([0, 1, 2]);
+    const sum = rows.reduce((s, r) => s + cmpVal(cur.get(r.id), base.get(r.id), 'a').diff.v!, 0);
+    expect(sum).toBe(-10);
   });
 });

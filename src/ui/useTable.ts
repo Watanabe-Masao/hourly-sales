@@ -9,7 +9,7 @@ import { SUMS } from '../lib/sql';
 import { useApp, type View } from '../state/store';
 import type { Dataset } from '../data/importer';
 import { cmpSides, parseCmp, SD, storeDays, type Sides } from '../lib/compare';
-import { cmpResult, cmpResultKey, sidesStatus, type CmpResult, type CmpStatus } from '../lib/cmpres';
+import { cmpResult, tableCmpKey, sidesStatus, type CmpResult, type CmpStatus } from '../lib/cmpres';
 import { ROOT, type Node } from '../lib/scope';
 import { fillLast, lastRowsSql } from '../lib/lastsale';
 
@@ -50,7 +50,7 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
   // 比べるための集計は、表の SQL とは別（列の並べ方に左右されない。lib/agg.ts の compareSql）。店は組の中に入っているので、店の絞り込みは外す
   // 記録の無い側があれば並べない（0 として差を作らない。UI71-02）
   // 鮮度の key（どの条件の比較結果か）。期間・店・項目・時間帯・絞り込み・除外も入れる
-  const key = cmpResultKey(v, JSON.stringify([v.period, v.from, v.to, v.store, v.path, v.h1, v.h2, v.sel, v.ex]));
+  const key = tableCmpKey(v);
   const sqls = useMemo(() => (ds && cp && cp.base.length && cp.cur.length ? [compareSql(ds, { ...v, store: -1 }, cp.base), compareSql(ds, { ...v, store: -1 }, cp.cur)] : null), [ds, v, cp]);
   const q = useSql(sqls, ([rb, rc]) => {
     const tb = shapeCompare(rb as unknown as Parameters<typeof shapeCompare>[0]);

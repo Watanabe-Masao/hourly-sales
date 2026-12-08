@@ -3,9 +3,9 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { metricScale, shownCell } from '../lib/metrics';
-import { cmpDiffVal, cmpVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { cmpDiffVal, cmpVal, colLabelOf, sortRows, metricVal, withBaseRows, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange } from '../lib/period';
-import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
+import { cellMain, cellSub, fmtInt, fmtQty, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { Delta } from './Delta';
@@ -67,7 +67,10 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const gsize = useMemo(() => new Map((ds.groups ?? []).map((g) => [g.id, g.members.length])), [ds]);
   const swallowed = () => swipe.swallowed() || lp.fired();
 
-  const sorted = useMemo(() => sortRows(ds, v, data.rows, base?.rows, base?.cur), [ds, v, data.rows, base]);
+  // 並べているときは、今の行と相手の行の和集合（相手だけにある行＝今は売れていない行も出す。差の列の合計が全体の差と合う。UI77-05）
+  const rowsAll = useMemo(() => withBaseRows(data.rows, base), [data.rows, base]);
+  const onlyBase = useMemo(() => new Set(rowsAll.filter((r) => !data.rows.includes(r)).map((r) => r.id)), [rowsAll, data.rows]);
+  const sorted = useMemo(() => sortRows(ds, v, rowsAll, base?.rows, base?.cur), [ds, v, rowsAll, base]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
   const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
@@ -125,7 +128,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
     if (base === undefined) return null;
     const d = cv(rowId)?.diff.v;
     if (d == null) return <td className="n chg" tabIndex={-1}>—</td>;
-    const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtInt(Math.abs(d));
+    // 数量の差は 1日平均で小数になるので fmtQty（表のマスと同じ。UI77-09）
+    const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtQty(Math.abs(d));
     return <td className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{txt}</td>;
   };
   const td = (c0: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
@@ -208,6 +212,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
                     )}
                     <span className="tx">{name}{lvl === 3 && gn ? <small className="gmk" title={`${gn}つの商品をまとめた単品`}>まとめ {gn}</small> : lvl === 3 && code ? <small>{code}</small> : null}</span>
                     {r.ex && <i className="exg">除外</i>}
+                    {onlyBase.has(r.id) && <i className="exg" title="並べる相手では売れていて、今の範囲では売れていない行">今は売れていない</i>}
                     {mg && lvl === 3 && (
                       <button className="ck2 mk2" aria-pressed={picked.has(r.id)} aria-label={`${name}をまとめる商品に選ぶ`}
                         onClick={(e) => { e.stopPropagation(); pick(r.id); }}>
@@ -261,3 +266,4 @@ export function chainOf(ds: { levels: [string, number, string][][] }, l: number,
   for (let k = l; k >= 0; k--) { ids.unshift(x); x = ds.levels[k][x][1]; }
   return ids;
 }
+

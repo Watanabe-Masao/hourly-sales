@@ -1,6 +1,6 @@
 // 表の集計：SQL を組み立て、結果を表の形にする
 import { unitPrice } from './net';
-import { discRate as mDiscRate, diffRate, no, ok, type M } from './metrics';
+import { discRate as mDiscRate, diffRate, no, ok, type M, type Why } from './metrics';
 import type { Dataset } from '../data/importer';
 import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
@@ -40,10 +40,11 @@ export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour
 export function colExpr(ds: Dataset, v: View): string {
   // 日別で週・月にまとめるとき：日を枠の番号に読み替える（lib/grain.ts の dateCols。表・並べる行・最終販売で同じ読み替え）
   const dc = dateCols(ds, v);
-  if (dc) return `CASE ${dc.bs.map((b, k) => (b.dates.length ? `WHEN d IN ${inList(b.dates)} THEN ${k}` : '')).filter(Boolean).join(' ')} ELSE -1 END`;
+  // 取り込んだ日が1日も無い枠は WHEN を作らない。1つも無ければ CASE を作らず -1（全日未取込の期間でも SQL が成り立つ。UI77-04）
+  const caseOf = (ws: string[]) => (ws.length ? `CASE ${ws.join(' ')} ELSE -1 END` : '-1');
+  if (dc) return caseOf(dc.bs.flatMap((b, k) => (b.dates.length ? [`WHEN d IN ${inList(b.dates)} THEN ${k}`] : [])));
   if (v.axis !== 'trend') return colKeyOf(v);
-  const bs = trendBlocks(ds, v);
-  return `CASE ${bs.map((b) => `WHEN d IN ${inList(b.dates)} THEN ${b.k | 0}`).join(' ')} ELSE -1 END`;
+  return caseOf(trendBlocks(ds, v).flatMap((b) => (b.dates.length ? [`WHEN d IN ${inList(b.dates)} THEN ${b.k | 0}`] : [])));
 }
 
 /** 集計から外す項目が、この項目自身かその上の階層にあるか（'own'＝自分を外した、'anc'＝上の階層ごと外れている） */
@@ -192,9 +193,10 @@ export function sortRows(ds: Dataset, v: View, rows: TableRow[], base?: Map<numb
  */
 export type CmpVal = { cur: M; base: M; diff: M; rate: M };
 export function cmpVal(a: Cell | null | undefined, b: Cell | null | undefined, m: View['metric']): CmpVal {
-  const side = (c: Cell | null | undefined): M => { if (c === null) return no('empty'); const x = metricVal(c ?? zero(), m); return x == null ? no('zero-den') : ok(x); };
+  // 算出できない理由を落とさない（単価は数量が 0 以下なら zero-den、最終販売が無ければ empty。UI77-08）
+  const side = (c: Cell | null | undefined): M => { if (c === null) return no('empty'); const x = metricVal(c ?? zero(), m); return x == null ? no(m === 'p' ? 'zero-den' : 'empty') : ok(x); };
   const cur = side(a), base = side(b);
-  if (cur.v == null || base.v == null) return { cur, base, diff: no('empty'), rate: no('empty') };
+  if (cur.v == null || base.v == null) { const why = (cur.v == null ? cur.why : base.why) as Why; return { cur, base, diff: no(why), rate: no(why) }; }
   return { cur, base, diff: ok(cur.v - base.v), rate: diffRate(cur.v, base.v) };
 }
 /** 数値どうし（グラフの枠・時台など、すでに尺度をかけた値）の 今・相手・差・増減率。null＝記録なし。cmpVal と同じ決まり */
@@ -237,4 +239,15 @@ export const colDatesOf = (ds: Dataset, v: View, k: number, vsel: DateSelection)
 export function openableSel(ds: Dataset, v: View, k: number, vsel: DateSelection): DateSelection | null {
   const s = colSelOf(ds, v, k, vsel);
   return s.dates.some((d) => dayState(ds, v.store, d) === 'rec') ? s : null;
+}
+
+/**
+ * 並べているときの行：今の行に、相手だけにある行（今の範囲では売れていない）を足す（UI77-05）。
+ * 足した行の今の値は 0（今の側に記録はあるので、売れていない＝0。差の列は cmpVal が相手の値の分だけマイナスにする）
+ */
+export function withBaseRows(rows: TableRow[], base: { rows: Map<number, Cell> } | null | undefined): TableRow[] {
+  if (!base) return rows;
+  const have = new Set(rows.map((r) => r.id));
+  const add = [...base.rows.keys()].filter((id) => !have.has(id)).map((id): TableRow => ({ id, t: [0, 0, 0, 0] as Cell, c: new Map(), ex: null }));
+  return add.length ? [...rows, ...add] : rows;
 }

@@ -80,7 +80,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 // 既定は、前日・前週・前の期間＝対応日、選んだ期間＝取得実績（今までと同じ）。表の指定の cpop で選ぶ（表・グラフで共通）
 import type { Node } from './scope';
 import type { Cond } from './cond';
-import { recDays } from './coverage';
+import { dayStates, recDays } from './coverage';
 
 export type Pop = 'all' | 'st' | 'pair';
 export const POP_LABEL: Record<Pop, string> = { all: '取得実績', st: '共通店舗', pair: '共通店舗・対応日' };
@@ -177,9 +177,11 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   const baseStore = c.k === 'store' ? c.store : store;
   type PopInfo = Pick<Sides, 'pop' | 'popAvail' | 'popFall' | 'popAsked' | 'popStores' | 'popCount' | 'dayMap' | 'wdDiff'>;
   const noPop: PopInfo = { pop: null, popAvail: [], popFall: null, popAsked: null, popStores: null, popCount: null, dayMap: null, wdDiff: 0 };
-  const impOf = (ys: string[]) => ys.filter((y) => ymdIdx.has(y)).length;
+  // 取り込んだ日：その側の店（店を並べるなら相手の店）のファイルの取得範囲に入る暦の日（coverage.ts。データ全体に日があるかではない。UI77-01）
+  const cov = dayStates(ds).covered;
+  const impOf = (ys: string[], sts: number[]) => ys.filter((y) => { const i = ymdIdx.get(y); return i != null && sts.some((s) => cov.has(s * SD + i)); }).length;
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null, pi: PopInfo = noPop): Sides => ({
-    curImp: impOf(curYmds), baseImp: impOf(baseYmds),
+    curImp: impOf(curYmds, stores), baseImp: impOf(baseYmds, c.k === 'store' ? [c.store] : stores),
     cmp: c, cur, base, curNode: node, baseNode, curDays: recOf(cur, store), baseDays: recOf(base, baseStore), pairs, curYmds, baseYmds, shift,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
     // 日数が違えば、上の数字・差は1日平均でそろえる（日付の相手で、対応日でそろえていないとき）

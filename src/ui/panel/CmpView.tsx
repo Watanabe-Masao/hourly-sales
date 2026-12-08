@@ -8,7 +8,7 @@ import { useApp } from '../../state/store';
 import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from '../../lib/compare';
 import { signedAt, signedRange } from './GraphB';
 import { pct, scaled } from '../../lib/metrics';
-import { cmpResult, sidesStatus, statusText } from '../../lib/cmpres';
+import { cmpResult, cmpResultKey, sidesStatus, statusText } from '../../lib/cmpres';
 import { numVal, type Cell } from '../../lib/agg';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
 import { buckets, GRAIN_LABEL, mapBucket, shiftBucket, type Bucket } from '../../lib/grain';
@@ -17,7 +17,7 @@ import { hLabel, ymdText } from '../../lib/period';
 import { money, fmtQty } from '../../lib/fmt';
 import { SqlNote } from '../SqlNote';
 
-type Row = { x: number; q: number; a: number };
+type Row = { x: number; q: number; a: number; disc?: number; dx?: number };
 
 export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Cond; mi: 0 | 1; onChange: () => void; onOff: () => void }) {
   const ds = useApp((s) => s.ds)!;
@@ -68,8 +68,10 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 1日平均は共通の scaled（元の合計 ÷ 記録のある日。0日なら算出不可）
   const topPer: 'sum' | 'day' = sides.perDay || perDay ? 'day' : 'sum', barPer: 'sum' | 'day' = perDay ? 'day' : 'sum';
   // 上の数字・差・増減率は、比較結果の正本（lib/cmpres.ts。表の並べる欄と同じ作り方）から読む。ここで差や率を計算しない
-  const cell = (r: Row[]): Cell => { const t: Cell = [0, 0, 0, 0] as Cell; for (const x of r) { t[0] += Number(x.q); t[1] += Number(x.a); } return t; };
-  const res = d ? cmpResult(ds, sides, cell(d.cur), cell(d.base), mi ? 'a' : 'q', perDay ? 'day' : 'sum', v.cmp) : null;
+  // 元の集計値は、数量・金額・値引・外税値引の4つとも持つ（表と同じ形。UI77-07）
+  const cell = (r: Row[]): Cell => { const t: Cell = [0, 0, 0, 0] as Cell; for (const x of r) { t[0] += Number(x.q); t[1] += Number(x.a); t[2] += Number(x.disc ?? 0); t[3] += Number(x.dx ?? 0); } return t; };
+  // 鮮度の key は表と同じ作り方（比べ方・尺度・指標と、範囲の条件すべて。UI77-06）
+  const res = d ? cmpResult(ds, sides, cell(d.cur), cell(d.base), mi ? 'a' : 'q', perDay ? 'day' : 'sum', cmpResultKey({ ...v, metric: mi ? 'a' : 'q' }, JSON.stringify([sc.sel.spec, sc.store, sc.node, sc.hours, cond, g]))) : null;
   const A = res?.val.cur.v ?? 0, B = res?.val.base.v ?? 0;
   const scaleMap = (m: Map<number, number>, days: number) => new Map([...m].map(([h, x]) => [h, scaled(x, days, barPer).shown.v ?? 0]));
   const hc = d ? scaleMap(byH(d.cur), sides.curDays) : new Map<number, number>(), hb = d ? scaleMap(byH(d.base), sides.baseDays) : new Map<number, number>();
@@ -112,6 +114,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 尺度の表示は、実際の計算から決める（INV-T05）。上の数字と、棒・表（枠）は別々に書く（UI72b-03）
   const topAvg = topPer === 'day', barAvg = g === 'h' ? barPer === 'day' : slotAvg;
   const barScale = barAvg ? '1日平均（記録のある日あたり）' : '合計';
+  // 比べた店×日に絞った合計か（通常の実績の合計と区別して書く。UI77-10）
+  const limCur = !!sides.popCount && sides.popCount.curUsed < sides.popCount.curAll || (!!sides.pairs && !sides.pairs.full);
   const dif = res?.val.diff.v ?? null, r = res?.val.rate ?? { v: null, why: 'empty' as const };
   const nSD = (x: number[]) => `${new Set(x.map((y) => Math.floor(y / SD))).size}店・${x.length}店×日・${new Set(x.map((y) => y % SD)).size}日`;
   return (
@@ -120,9 +124,10 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
       {/* 比べる顔ぶれ（日付の相手）：切り替えと、どの店×日で比べているか。集計の有無に関係なく出す（UI76-01） */}
       <PopBar sides={sides} />
       <SqlNote q={q} what="並べる集計" />
-      {!d ? <p className="mut">並べる相手を集計中…</p> : <>
+      {/* 集計の失敗・待ちは、比較結果の状態の文で出す（0 にしない。UI77-02） */}
+      {!d ? <p className={'mut' + (q.error ? ' neg' : '')}>{statusText(q.error ? 'error' : 'pending', curName, baseName)}{q.error ? `：${q.error}` : ''}</p> : <>
         <div className="cvt">
-          <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{sides.pairs && !sides.pairs.full ? '（組にできた分）' : ''}</small></div>
+          <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{limCur ? '（比べた店×日だけの合計。上の見出しの合計とは違います）' : ''}</small></div>
           <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
           {dif == null ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dif > 0 ? 'up' : dif < 0 ? 'dn' : ''}>{dif > 0 ? '＋' : dif < 0 ? '−' : '±'}{fmt(Math.abs(dif))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
@@ -131,7 +136,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         {sc.store < 0 && !mix.sameDays && (sides.pop !== 'all' || mix.same) && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
         {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
-        {res && res.status !== 'ok' && <p className={'gbn' + (res.status === 'zero' ? '' : ' neg')}>{statusText(res.status, curName, baseName)}{noCur || noBase ? '。枠と記録のある側の値は出します' : ''}</p>}
+        {res && res.status !== 'ok' && <p className={'gbn' + (res.status === 'net-zero' ? '' : ' neg')}>{statusText(res.status, curName, baseName)}{noCur || noBase ? '。枠と記録のある側の値は出します' : ''}</p>}
         <p className="gbn"><b>棒と表：{barScale}</b>{topAvg !== barAvg ? '（上の数字とは尺度が違います）' : ''}</p>
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
         {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}

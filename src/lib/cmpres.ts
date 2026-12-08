@@ -10,19 +10,23 @@ import { decompose, scaled, type M } from './metrics';
 import type { View } from '../state/store';
 
 /**
- * 算出の状態（集計の前に、比べる組から決まる。zero だけは集計の後）。
- *  ok：比べられる／zero：両方に記録はあるが、どちらも売れていない（販売ゼロ。0 として出す）／
+ * 算出の状態（集計の前に、比べる組から決まる。net-zero・pending・error は集計の後）。
+ *  ok：比べられる／net-zero：両方の側の差し引きの数量・金額・値引が 0（売れなかったのか、返品などで相殺されたのかは集計からは分からない。0 として出す）／
+ *  pending：集計がまだ届いていない／error：集計に失敗した（どちらも 0 にしない。UI77-02）／
  *  no-data：今の側の暦に取り込んだ日が1日も無い（全日未取込）／no-base-data：相手の側が全日未取込／
  *  no-cur・no-base：取り込んだ日はあるが、その側に記録のある店×日が無い（記録なし）／
  *  no-common：両方の側に記録のある店が無い（共通店舗なし）／no-pair：共通の店はあるが、対応する日の両方に記録がある組が無い（対応日なし）
  */
-export type CmpStatus = 'ok' | 'zero' | 'no-data' | 'no-base-data' | 'no-cur' | 'no-base' | 'no-common' | 'no-pair';
+export type CmpStatus = 'ok' | 'net-zero' | 'pending' | 'error' | 'no-data' | 'no-base-data' | 'no-cur' | 'no-base' | 'no-common' | 'no-pair';
 
 /** 状態の説明（表・グラフで同じ文）。どれも「0 とは違うので差は出さない」（zero だけは 0 として出す） */
 export function statusText(st: CmpStatus, curName: string, baseName: string): string {
   switch (st) {
     case 'ok': return '';
-    case 'zero': return 'どちらの側も売れていません（販売ゼロ。記録はあるので 0 として出します）';
+    // 差し引きが 0 なだけで「売れていない」とは言わない（返品・値引だけの記録で相殺された場合もある。UI77-03）
+    case 'net-zero': return '両方の側とも、差し引きの数量・金額・値引は 0 です（売れなかったのか、返品などで差し引き 0 になったのかは、この集計からは分かりません）';
+    case 'pending': return '並べる集計を待っています（まだ数字は出しません）';
+    case 'error': return '並べる集計に失敗しました（0 とは違うので、数字は出しません）';
     case 'no-data': return `今の範囲（${curName}）の日は、1日も取り込まれていません（全日未取込）。差は出しません`;
     case 'no-base-data': return `並べる相手（${baseName}）の日は、1日も取り込まれていません（全日未取込）。差は出しません`;
     case 'no-cur': return `今の範囲（${curName}）に、記録のある店×日がありません（記録なし。0 とは違うので、差は出しません）`;
@@ -60,6 +64,8 @@ export type CmpResult = {
   /** 金額の差の要因（数量の分・単価の分。足すと金額の差。尺度をかけた値で） */ decomp: { qty: M; price: M };
 };
 
+/** 表の比較の鮮度の key：比べ方・尺度・指標と、範囲の条件すべて（期間・店・階層・時間帯・絞り込み・除外。UI77-06・T77-08） */
+export const tableCmpKey = (v: View) => cmpResultKey(v, JSON.stringify([v.period, v.from, v.to, v.store, v.path, v.flat, v.h1, v.h2, v.sel, v.ex]));
 /** 鮮度の key：同じ key の集計だけを、同じ条件の結果として出す */
 export const cmpResultKey = (v: Pick<View, 'cmp' | 'cpop' | 'per' | 'metric'>, extra: string) => [v.cmp, v.cpop ?? '', v.per, v.metric, extra].join('|');
 
@@ -67,8 +73,13 @@ export const cmpResultKey = (v: Pick<View, 'cmp' | 'cpop' | 'per' | 'metric'>, e
  * 比較結果を作る（表の並べる欄・グラフの並べる欄・要約が使う1つの作り方）。
  * cur・base：それぞれの側の合計（元の集計値。null＝まだ集計していない／記録なし）。per：利用者の選んだ尺度
  */
-export function cmpResult(_ds: Dataset, sides: Sides, cur: Cell | null, base: Cell | null, metric: View['metric'], per: 'sum' | 'day', key: string): CmpResult {
-  const st0 = sidesStatus(sides);
+export function cmpResult(_ds: Dataset, sides: Sides, cur: Cell | null, base: Cell | null, metric: View['metric'], per: 'sum' | 'day', key: string, error?: string | null): CmpResult {
+  const s0 = sidesStatus(sides);
+  // 集計の値が届いていない側があれば pending（失敗なら error）。0 で埋めて結果を作らない（UI77-02）。
+  // 組が無い側（記録なし・未取込など）は、集計しないので null のまま（状態は組から決まる）
+  const needCur = sides.cur.length > 0, needBase = sides.base.length > 0;
+  const missing = (needCur && cur == null) || (needBase && base == null);
+  const st0: CmpStatus = error ? 'error' : missing && s0 === 'ok' ? 'pending' : s0;
   const rc = cur ?? zero(), rb = base ?? zero();
   // 上の数字の尺度：選んだ尺度。ただし長さの違う期間（日数が違う）は、比べるための1日平均（そう書く。UI71-01）
   const scale: 'sum' | 'day' = sides.perDay || per === 'day' ? 'day' : 'sum';
@@ -77,7 +88,7 @@ export function cmpResult(_ds: Dataset, sides: Sides, cur: Cell | null, base: Ce
   const ok = st0 === 'ok';
   // 記録の無い側は null（記録なし。0 として差を作らない）
   const a = ok || st0 === 'no-base' || st0 === 'no-base-data' ? sCur : null, b = ok || st0 === 'no-cur' || st0 === 'no-data' ? sBase : null;
-  const status: CmpStatus = ok && !rc[0] && !rc[1] && !rb[0] && !rb[1] ? 'zero' : st0;
+  const status: CmpStatus = ok && !rc[0] && !rc[1] && !rc[2] && !rb[0] && !rb[1] && !rb[2] ? 'net-zero' : st0;
   const dc = decompose(sBase[0], sBase[1], sCur[0], sCur[1]);
   return {
     key, sides, asked: sides.popAsked, pop: sides.pop, status,

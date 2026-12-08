@@ -448,10 +448,11 @@ function Main({ onImport }: { onImport: () => void }) {
             ? <>並べる相手：<b>{cmpName}</b>{cmpNow.k !== 'store' && base.from ? <>（{base.from === base.to ? base.from : `${base.from}〜${base.to}`}）</> : null}
               {cmpNow.k === 'store' ? `・両方の店に記録がある日だけ（${base.want}日のうち${base.n}日）` : ''}
               {`・数えた範囲 今 ${base.sides.cur.length}店×日（${base.sides.curDays}日）／相手 ${base.sides.base.length}店×日（${base.sides.baseDays}日）`}
+              {base.sides.popCount && base.sides.popCount.curUsed < base.sides.popCount.curAll ? '・差の列は比べた店×日だけで出します（表のマスと計は、通常の実績の合計）' : ''}
               {base.sides.part === 'base-in-cur' ? `・相手は今の内訳です（別々の店どうしではありません）` : ''}
               {v.store < 0 && !storeMix(base.sides).sameDays && (base.sides.pop !== 'all' || storeMix(base.sides).same) ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
               {/* 要約は比較結果の正本（base.res）から読む。差・要因を画面で計算し直さない（lib/cmpres.ts） */}
-              {base.res.status === 'zero' ? `・${statusText('zero', '', '')}` : <>　金額の差{base.res.scale === 'day' ? '（1日平均）' : ''} <b>{base.res.amt.diff.v == null ? '—' : sgnMoney(base.res.amt.diff.v, v.unit)}</b>
+              {base.res.status === 'net-zero' ? `・${statusText('net-zero', '', '')}` : <>　金額の差{base.res.scale === 'day' ? '（1日平均）' : ''} <b>{base.res.amt.diff.v == null ? '—' : sgnMoney(base.res.amt.diff.v, v.unit)}</b>
               {base.res.forced ? <>（日数が違うので、差の列も1日平均です。今 {money(base.res.shown.cur[1], v.unit)}・相手 {money(base.res.shown.base[1], v.unit)}）</>
                 : base.res.decomp.qty.v != null && base.res.decomp.price.v != null
                   ? <>（数量で {sgnMoney(base.res.decomp.qty.v, v.unit)}・単価で {sgnMoney(base.res.decomp.price.v, v.unit)}。単価の分には、商品の組み合わせの変化も入ります）</>
