@@ -48,7 +48,7 @@ describe('画面は指標を自分で計算しない', () => {
   });
   it('推移の分母は、その結果を問い合わせたときの週・店から数える。今の条件（sc・dsc・外の weeks）を混ぜない（UI74b-01）', () => {
     const { s } = all.find((x) => x.p.endsWith('CellPanel.tsx'))!;
-    const i = s.indexOf("{vw === 't' && (() => {"), j = s.indexOf('})()}', i);
+    const i = s.indexOf("{vw === 't' && hasT && (() => {"), j = s.indexOf('})()}', i);
     const seg = s.slice(i, j);
     expect(seg).toContain('const weeks = td.weeks');
     expect(seg.match(/recDays\([^)]*\)/g)).toEqual(['recDays(ds, td.store, w.dates)']);

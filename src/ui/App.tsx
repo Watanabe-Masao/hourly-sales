@@ -46,6 +46,7 @@ import { Hint, useHintOnce, resetHints } from './hint';
 import { useTable, useCompare, useCmpRow, readyOf } from './useTable';
 import { cmpKey, cmpLabel, cmpSides, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpPage, kindOf, type Kind } from './CmpPage';
+import { TrendHours } from './TrendHours';
 
 /** 下の切り替え（見方） */
 type TabKey = 'table' | 'graph' | 'mx' | 'so' | 'cmp';
@@ -57,7 +58,7 @@ const TABS: [TabKey, string, string][] = [
 
 /** 重なり画面（積み重ねて、閉じると元へ戻る）。離れたときの状態も持つ */
 /** root：下の切り替えから開いた画面。表の階層に合わせて出し直す */
-type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo; root?: boolean } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope; mode?: 'day' | 'wd'; root?: boolean } | { k: 'cmp'; view: 'table' | 'graph' | 'mx' };
+type Ov = { k: 'cell'; sc: Scope; memo?: PanelMemo; root?: boolean } | { k: 'so'; st: SoState } | { k: 'mx'; sc: Scope; mode?: 'day' | 'wd'; root?: boolean } | { k: 'cmp'; view: 'table' | 'graph' | 'mx' } | { k: 'tl' };
 
 export function App() {
   const ds = useApp((s) => s.ds);
@@ -104,7 +105,10 @@ function Main({ onImport }: { onImport: () => void }) {
   const [cal, setCal] = useState<CalTab | null>(null);
   // 重なり画面の積み重ね：閉じると、開いた元の画面へ戻る
   // モード：見る（1つの範囲）と比べる（A と B）。それぞれの中に 表・グラフ・時間帯 がある。比べるは自分の画面（ovs の cmp）で出す
-  const [mode, setMode] = useState<'see' | 'cmp'>(() => (useApp.getState().v.cmp !== 'off' ? 'cmp' : 'see'));
+  // 推移：同じものを同じ長さのまとまりで時間の順に並べる（表＝推移の列、グラフ＝推移、時間帯＝売れる時間の動き）
+  const [mode, setMode] = useState<'see' | 'cmp' | 'trend'>(() => { const x = useApp.getState().v; return x.cmp !== 'off' ? 'cmp' : x.axis === 'trend' ? 'trend' : 'see'; });
+  /** 推移へ移る前の表の列（見る・比べるに戻ったら戻す） */
+  const lastAxis = useRef<View['axis']>('date');
   /** 見るへ移る前の比べる相手（比べるに戻ったら戻す） */
   const lastCmp = useRef<string>('off');
   const [ovs, setOvs] = useState<Ov[]>(() => (useApp.getState().v.cmp !== 'off' ? [{ k: 'cmp', view: 'table' }] : []));
@@ -124,12 +128,13 @@ function Main({ onImport }: { onImport: () => void }) {
   // 比べるモードでは、いちばん下の比べる画面は閉じない（戻るは、表以外なら表へ、表なら見るモードへ）
   const pop = () => {
     if (mode === 'cmp' && ovs.length === 1 && ovs[0].k === 'cmp') { if (ovs[0].view !== 'table') setOvs([{ k: 'cmp', view: 'table' }]); else enterSee(); return; }
+    if (mode === 'trend' && ovs.length === 1) { setOvs([]); return; }
     if (ovs.length > 1) toast('ひとつ前の画面に戻りました'); setOvs((x) => x.slice(0, -1));
   };
   const saveTop = (o: Ov) => setOvs((x) => x.map((p, i) => (i === x.length - 1 && p.k === o.k ? o : p)));
   const exitAll = () => setOvs(mode === 'cmp' ? [{ k: 'cmp', view: 'table' }] : []);
   const top = ovs[ovs.length - 1];
-  const pageOpen = top?.k === 'cell' || top?.k === 'so' || top?.k === 'mx' || top?.k === 'cmp';
+  const pageOpen = top?.k === 'cell' || top?.k === 'so' || top?.k === 'mx' || top?.k === 'cmp' || top?.k === 'tl';
   // グラフと内訳・日×時間帯を開いている間、指定（≡）はその画面の今の範囲を出し、変えるとその画面に反映する
   // （店・日付・時間帯・条件の開いている項目）。列・表示・比較などは表のまま
   const pageSc = top?.k === 'cell' ? top.memo?.sc ?? top.sc : top?.k === 'mx' ? top.sc : null;
@@ -185,7 +190,7 @@ function Main({ onImport }: { onImport: () => void }) {
       }
       if (o.k === 'mx') return { ...o, sc: followFrame(ds, a, fr, o.sc) };
       // 比べる：表の指定をそのまま使う（自分の範囲を持たない）
-      if (o.k === 'cmp') return o;
+      if (o.k === 'cmp' || o.k === 'tl') return o;
       // 売り切れ：表の指定で日・店を変えたら、詳しく見ていた日・店の選択を外す（前の値が残らないように。UI69-04）
       const st = { ...o.st };
       if (dif.dates) st.d = null;
@@ -321,20 +326,20 @@ function Main({ onImport }: { onImport: () => void }) {
   useBack(mg, () => setMg(false), BACK.check);
   useBack(grp, () => setGrp(false), BACK.cond);
   // 下の切り替えで開いた見方は、表と同じ階層を見ている。戻るは「上の階層へ」が先で、いちばん上まで来たら表へ戻る
-  const tabRoot = ovs.length === 1 && (ovs[0].k === 'so' || ovs[0].k === 'cmp' || ((ovs[0].k === 'cell' || ovs[0].k === 'mx') && !!ovs[0].root));
+  const tabRoot = ovs.length === 1 && (ovs[0].k === 'so' || ovs[0].k === 'cmp' || ovs[0].k === 'tl' || ((ovs[0].k === 'cell' || ovs[0].k === 'mx') && !!ovs[0].root));
   useBack(ovs.length, pop, tabRoot ? BACK.tab : BACK.page);
   useBack(v.path.length + (v.flat != null ? 1 : 0), upLevel, BACK.table);
   // 下の切り替え（見方）。表の今の階層・店・期間・時間帯のまま、見方だけを替える。もう一度押すと、その見方の最初に戻る
   const curNode: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
   /** 表が見ている項目（単品だけに絞っていれば、その単品） */
   const tableNode: Node = v.path.length === 3 && v.sel[3]?.length === 1 ? [3, v.sel[3][0]] : curNode;
-  const tab: TabKey | null = !ovs.length ? 'table' : ovs[0].k === 'cell' ? 'graph' : ovs[0].k === 'mx' ? 'mx' : ovs[0].k === 'so' ? 'so' : ovs[0].k === 'cmp' ? ovs[0].view : null;
+  const tab: TabKey | null = !ovs.length ? 'table' : ovs[0].k === 'cell' ? 'graph' : ovs[0].k === 'mx' ? 'mx' : ovs[0].k === 'so' ? 'so' : ovs[0].k === 'cmp' ? ovs[0].view : ovs[0].k === 'tl' ? 'mx' : null;
   /** いちばん上の画面が見ている項目と範囲（表なら null） */
   const nowScope = (): Scope | null => {
     if (!top) return null;
     if (top.k === 'cell') return top.memo?.sc ?? top.sc;
     if (top.k === 'mx') return top.sc;
-    if (top.k === 'cmp') return baseScope(tableNode);
+    if (top.k === 'cmp' || top.k === 'tl') return baseScope(tableNode);
     // 売り切れは表の指定で範囲を決めている
     return { node: top.st.it != null ? [3, top.st.it] : tableNode, store: v.store, sel: vsel, hours: tableHours };
   };
@@ -343,11 +348,24 @@ function Main({ onImport }: { onImport: () => void }) {
     toTable(sc);
     return { st: sc.store >= 0 ? sc.store : null, d: sc.sel.dates.length === 1 ? sc.sel.dates[0] : null, it: sc.node[0] === 3 ? sc.node[1] : null };
   };
+  /** 推移から出るとき、表の列を推移の前に戻す */
+  const leaveTrend = () => { if (mode === 'trend' || v.axis === 'trend') set({ axis: lastAxis.current === 'trend' ? 'date' : lastAxis.current }); };
+  /** 推移モードへ（見方はそのまま）。比べる相手は覚えて比べるのをやめ、表の列は推移にする */
+  const enterTrend = () => {
+    const vw = tab === 'graph' || tab === 'mx' ? tab : 'table';
+    const cur = nowScope();
+    if (cur && top?.k !== 'cmp' && top?.k !== 'tl') toTable(cur);
+    if (v.cmp !== 'off') { lastCmp.current = v.cmp; set({ cmp: 'off' }); }
+    if (v.axis !== 'trend') { lastAxis.current = v.axis; set({ axis: 'trend' }); }
+    setMode('trend');
+    goTab(vw, 'trend');
+  };
   /** 比べるモードへ（見方はそのまま）。前に比べていた相手があれば戻す */
   const enterCmp = (view?: 'table' | 'graph' | 'mx') => {
     setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false); setTset(false);
     const cur = nowScope();
-    if (cur && top?.k !== 'cmp') toTable(cur);
+    if (cur && top?.k !== 'cmp' && top?.k !== 'tl') toTable(cur);
+    leaveTrend();
     if (v.cmp === 'off' && lastCmp.current !== 'off') set({ cmp: lastCmp.current });
     setMode('cmp');
     setOvs([{ k: 'cmp', view: view ?? (tab === 'graph' || tab === 'mx' ? tab : 'table') }]);
@@ -355,16 +373,18 @@ function Main({ onImport }: { onImport: () => void }) {
   };
   /** 見るモードへ（見方はそのまま）。比べる相手は覚えておき、見るの間は比べない */
   const enterSee = () => {
-    const vw = top?.k === 'cmp' ? top.view : 'table';
-    lastCmp.current = v.cmp;
-    if (v.cmp !== 'off') set({ cmp: 'off' });
+    const vw = top?.k === 'cmp' ? top.view : tab === 'graph' || tab === 'mx' ? tab : 'table';
+    if (v.cmp !== 'off') { lastCmp.current = v.cmp; set({ cmp: 'off' }); }
+    leaveTrend();
     setMode('see');
     goTab(vw, 'see');
   };
-  const goTab = (k: TabKey, m: 'see' | 'cmp' = mode) => {
+  const goTab = (k: TabKey, m: 'see' | 'cmp' | 'trend' = mode) => {
     setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false); setTset(false);
     setGen((g) => g + 1);
     if (m === 'cmp' && (k === 'table' || k === 'graph' || k === 'mx')) { setOvs([{ k: 'cmp', view: k }]); window.scrollTo(0, 0); return; }
+    // 推移：表＝推移の列の表、グラフ＝推移だけのグラフ、時間帯＝売れる時間の動き（表の指定を使う）
+    if (m === 'trend' && k === 'mx') { const cur = nowScope(); if (cur && top?.k !== 'tl') toTable(cur); setOvs([{ k: 'tl' }]); window.scrollTo(0, 0); return; }
     // 見方を変えても、見ている項目と範囲はそのまま（UI-01）。今いちばん上の画面の項目・範囲を、次の見方に渡す
     const cur = nowScope();
     // 表・売り切れは表の指定で範囲を決める画面なので、今の項目と範囲を表の指定にする（単品なら単品だけの表）
@@ -468,7 +488,7 @@ function Main({ onImport }: { onImport: () => void }) {
   /** 初期の見方から変わっているか（店・期間・時間帯・階層・絞り込み・比べる相手） */
   const moved = (x: View) => x.store >= 0 || x.period !== 'all' || x.h1 != null || x.h2 != null || x.path.length > 0 || x.flat != null || selCount(x.sel) > 0 || x.cmp !== 'off';
   /** はじめから：範囲・階層・絞り込み・比べる相手を初期に戻す（列や数字の設定はそのまま）。元に戻せる */
-  const restart = () => { snap(); setMode('see'); setOvs([]); setResume(false); changeView('はじめからにしました', () => set({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, path: [], flat: null, sel: NOSEL, cmp: 'off' })); };
+  const restart = () => { snap(); leaveTrend(); setMode('see'); setOvs([]); setResume(false); changeView('はじめからにしました', () => set({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, path: [], flat: null, sel: NOSEL, cmp: 'off' })); };
   const crumbs = crumb.map((c, j) => (
     <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
   ));
@@ -494,6 +514,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <div className="mode" role="tablist" aria-label="モード">
             <button role="tab" aria-selected={mode === 'see'} onClick={() => { if (mode !== 'see') enterSee(); }}>見る</button>
             <button role="tab" aria-selected={mode === 'cmp'} onClick={() => { if (mode !== 'cmp') enterCmp(); }}>比べる</button>
+            <button role="tab" aria-selected={mode === 'trend'} onClick={() => { if (mode !== 'trend') enterTrend(); }}>推移</button>
           </div>
           {/* 比べている間は、どの画面でも上に出す（黙って比べ続けない）。比べるタブの中では、その画面が出す */}
           {cmpNow.k !== 'off' && !bKind && !(kindNow === 'node' && (!pageOpen || top?.k === 'cmp')) && mode !== 'cmp' && (
@@ -503,7 +524,7 @@ function Main({ onImport }: { onImport: () => void }) {
               <button onClick={() => pickCmp({ k: 'off' })}>やめる</button>
             </div>
           )}
-          {(!pageOpen || top?.k === 'cmp') && (
+          {(!pageOpen || top?.k === 'cmp' || top?.k === 'tl') && (
             <div className="tr2">
               <div className="crumb">{nodeAB && <b className="ab">A</b>}{crumbs}</div>
               {nodeAB && (
@@ -613,12 +634,12 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       <PageCtx.Provider value={true}>
       <PageNavCtx.Provider value={{ back: pop, exit: exitAll, bare: ovs.length === 1 }}>
-      {top?.k === 'cell' && top.root && ovs.length === 1 && data && bandSame && (
+      {top?.k === 'cell' && top.root && ovs.length === 1 && data && bandSame && mode !== 'trend' && (
         ready ? <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(exKey(data.level, id))} onCell={openCell} /> : <p className="mut pad bandwait">集計中…（終わるまで上の帯は出しません）</p>
       )}
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
-        <CellPanel key={ovs.length + ':' + gen} init={top.sc} psel={vsel} tableHours={tableHours}
+        <CellPanel key={ovs.length + ':' + gen} trendOnly={mode === 'trend'} init={top.sc} psel={vsel} tableHours={tableHours}
           onClose={pop} onExit={exitAll} onStockout={(sc) => openSo(soFrom(sc))} onMatrix={(sc) => push({ k: 'mx', sc })} onFind={() => { setFindFor('swap'); setSrch(true); }}
           onCmp={() => enterCmp()} onCmpOff={() => pickCmp({ k: 'off' })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
@@ -629,6 +650,7 @@ function Main({ onImport }: { onImport: () => void }) {
           onStore={(i) => target.set({ store: i })}
           base={bq.data} level={data?.level ?? null} onDrill={(id) => { if (data && data.level < 3) changeView(`${ds.levels[data.level][id][0]}の中を比べます`, () => set({ path: chainOf(ds, data.level, id), flat: null })); }} />
       )}
+      {top?.k === 'tl' && data && <div className="tlpg"><TrendHours sc={baseScope(tableNode)} psel={vsel} /></div>}
       {top?.k === 'so' && (
         <StockoutB key={ovs.length + ':' + gen} init={top.st} onClose={pop}
           onChange={(st) => saveTop({ k: 'so', st })}

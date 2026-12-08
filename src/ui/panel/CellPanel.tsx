@@ -45,7 +45,8 @@ const nodeKey = (n: Node) => n.join(':');
 export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; /** 見ているグラフ（時間帯・内訳・日別・推移） */ view?: GView; /** 値引の並べ方（時間帯ごと・日ごと）。範囲を変えても残す（UI69-07） */ vAx?: 'h' | 'd'; /** 推移で見ている所 */ mv?: ['up' | 'dn', 'amt' | 'share']; /** 日別の並べ方（日・週・月。CA04） */ dg?: Grain };
 type GView = 'h' | 'k' | 'd' | 't' | 'v';
 
-export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout, onMatrix, onFind, onCmp, onCmpOff, memo, onMemo }: {
+export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout, onMatrix, onFind, onCmp, onCmpOff, memo, onMemo, trendOnly }: {
+  /** 推移モードのグラフ：推移だけを出す（見るのグラフには推移を出さない） */ trendOnly?: boolean;
   init: Scope; /** 表の期間（正本） */ psel: DateSelection; tableHours: number[];
   /** ひとつ前の画面へ */ onClose: () => void;
   /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
@@ -90,13 +91,13 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   // B の「推移」：選んだ期間の最後の日から、週（7日）ずつさかのぼって比べる（見ているときだけ問い合わせる）
   // 推移の並べ方：日別・同曜日別・週別。選んだ区間が7日より短ければ同曜日別と日別、7日以上なら週別と日別（意味の無い方は出さない）
   const tms = trendModes(psel.calendar);
-  const [tm0, setTm] = useState<TrendMode | null>(null);
-  const tm: TrendMode = tm0 && tms.includes(tm0) ? tm0 : tms[0];
+  const setTm = (k: TrendMode) => set({ tm: k });
+  const tm: TrendMode = v.tm && tms.includes(v.tm) ? v.tm : tms[0];
   const weeks = useMemo(() => {
     const end = pdates.length ? pdates[pdates.length - 1] : ds.dates.length - 1;
     return tm === 'd' ? dayBlocks(ds.dates, end) : tm === 's' ? sameDowBlocks(ds.dates, psel.calendar) : weekBlocks(ds.dates, end);
   }, [ds, pdates, psel.calendar, tm]);
-  const tq = useSql(view === 't' && weeks.length >= 2 ? [trendSql(ds, sc, weeks, cond), haveSql(sc, weeks)] : null, ([r, h]) => {
+  const tq = useSql((trendOnly || view === 't') && weeks.length >= 2 ? [trendSql(ds, sc, weeks, cond), haveSql(sc, weeks)] : null, ([r, h]) => {
     // あるはずの店×日：取り込んだ期間に入るもの（記録が無い日も、欠けとして数える）
     const cov = dayStates(ds).covered, ex: { x: number; s: number }[] = [];
     for (const w of weeks) for (const d of w.dates) for (let s = 0; s < ds.stores.length; s++) if ((sc.store < 0 || sc.store === s) && cov.has(s * SD + d)) ex.push({ x: d, s });
@@ -265,12 +266,13 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const hasD = dIdx.length > 1;
   const hasT = weeks.length >= 2;
   const hasV = discAmt(data.cell) > 0;
-  const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) || (view === 'v' && !hasV) ? 'h' : view;
+  const vw: GView = trendOnly ? 't' : (view === 'k' && !kids.length) || (view === 'd' && !hasD) || view === 't' || (view === 'v' && !hasV) ? 'h' : view;
   // 見方の切り替えは、今の範囲で意味のあるものだけ出す（押しても何も起きないボタンを置かない）。
   // 選んでいた見方が今の範囲で出せないときは、時間帯に戻したことと理由を1行出す（黙って変えない。課題9）
   const tabs0 = ([['h', '時間帯', ''], ['k', '内訳', kids.length ? '' : 'この中に分けられる内訳がありません'], ['d', '日付', hasD ? '' : '1日だけなので、日付の並びはありません（期間を2日以上にすると出ます）'],
     ['t', '推移', hasT ? '' : '推移は、同じ曜日の並びが2週以上あるときに出します'], ['v', '値引', hasV ? '' : 'この範囲に値引はありません']] as [GView, string, string][]);
-  const tabs = tabs0.filter(([, , why]) => !why);
+  // 推移は推移モードのもの（見るのグラフには出さない。見るに範囲の外の並びを混ぜない）
+  const tabs = tabs0.filter(([k, , why]) => !why && k !== 't');
   const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
   const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
   const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
@@ -301,10 +303,10 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
       {sibPanel}
       <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => `・単価${fmtInt(x)}円`).replace(/^—$/, '')}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
       {onCmp && onCmpOff && <CmpView sc={dsc} cond={cond} mi={mi as 0 | 1} onChange={onCmp} onOff={onCmpOff} />}
-      {tabs.length > 1 && (
+      {!trendOnly && tabs.length > 1 && (
         <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
       )}
-      {view !== vw && (
+      {!trendOnly && view !== vw && (
         <p className="gbn">{tabs0.find(([k]) => k === view)?.[2]}（時間帯で出しています）</p>
       )}
 
@@ -446,7 +448,8 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
         );
       })()}
 
-      {vw === 't' && (() => {
+      {vw === 't' && !hasT && <section className="ch gb"><p className="mut">{tabs0.find(([k]) => k === 't')?.[2]}</p></section>}
+      {vw === 't' && hasT && (() => {
         // 今の条件に対応する結果だけを描く（名前・階層に使う data も、今の条件のものがそろってから）。失敗は失敗として出し、古い結果は出さない（UI74b-01）
         if (tq.error) return <section className="ch gb"><p className="err">集計できませんでした：{tq.error}</p></section>;
         const td = tq.data, t = td?.t;

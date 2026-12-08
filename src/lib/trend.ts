@@ -197,3 +197,14 @@ export function shapeTrend(rows: Record<string, unknown>[], have: Record<string,
   };
   return { tot, kids, have: haveN, exp: expN, full, ok: haveN.map((n, i) => n === expN[i]), neg, pair };
 }
+
+/** 推移の時間帯：まとまりに入る日の、時台ごとの数量・金額（項目・店・時間帯・条件は推移のグラフと同じ） */
+export function trendHoursSql(ds: Dataset, sc: Scope, weeks: Week[], c: Cond): string {
+  const w = ['d IN ' + inList(weeks.flatMap((x) => x.dates)), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(sc.node), ...condWhere(ds, c, sc.node)];
+  return `SELECT d, h, sum(q)::DOUBLE AS q, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
+}
+/** 推移の時間帯：店×日ごとの最後に売れた時台（時間帯で絞らない。最後に売れた時刻は一日の終わりまで見る） */
+export function trendLastSql(ds: Dataset, sc: Scope, weeks: Week[], c: Cond, sd: number): string {
+  const w = ['d IN ' + inList(weeks.flatMap((x) => x.dates)), ...storeW(sc.store), ...nodeWhere(sc.node), ...condWhere(ds, c, sc.node)];
+  return `SELECT store * ${sd} + d AS sd, max(h) FILTER (WHERE q > 0) AS h FROM (SELECT store, d, h, sum(q) AS q FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3) GROUP BY 1`;
+}
