@@ -181,6 +181,11 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
 }) {
   const uid = useId();
   const box = useRef<HTMLDivElement>(null);
+  // 開いている行（内訳を下に出している行）。いくつでも開ける。押した行の開け閉めと、すべて開く・すべて閉じる
+  const [open, setOpen] = useState<Set<number>>(() => new Set(hl != null ? [hl] : []));
+  const ids = rows.map((r) => r.id);
+  const allOpen = ids.length > 0 && ids.every((id) => open.has(id));
+  const toggle = (id: number) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // なぞって読んでいるマス（行・時台）。指を離しても、最後に読んだマスを出しておく
   const [pk, setPk] = useState<{ r: number; k: number } | null>(null);
   const g = useRef<{ x: number; y: number; on: boolean; id: number } | null>(null);
@@ -222,6 +227,9 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
       <p className="gbs gbhp" aria-live="polite">{pr && pk
         ? <><b>{pr.name}</b>・{hl2(hours[pk.k])}　{pr.say ? pr.say(pk.k) : <><b>{amount(pr.a[pk.k] || 0)}</b>・{Math.round(pr.q[pk.k] || 0).toLocaleString()}点</>}</>
         : idle ?? '　'}</p>
+      {expand && rows.length > 1 && (
+        <p className="gbha"><button className="link" aria-pressed={allOpen} onClick={() => setOpen(allOpen ? new Set() : new Set(ids))}>{allOpen ? 'すべて閉じる' : 'すべて開く'}</button></p>
+      )}
       <div ref={box} className="gbhb" onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
         {head && (
           <div className="gbhr hd" style={{ gridTemplateColumns: cols }} aria-hidden="true">
@@ -231,9 +239,11 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
         {rows.map((r, n) => (
           <div key={r.id} className="gbhw">
           <button className={'gbhr' + (head ? '' : ' st') + (hl === r.id ? ' on' : '')} style={{ gridTemplateColumns: cols }} aria-pressed={hl === r.id}
-            aria-expanded={expand ? hl === r.id : undefined}
+            aria-expanded={expand ? open.has(r.id) : undefined}
             aria-label={`${r.name}：${tail === '半分' ? '半分に届くのは' : tail + ' '}${r.half}。押すと${expand ? 'その中の内訳を下に出す' : '選ぶ'}`}
-            onClick={(e) => { if (scrubbed.current) return; read(e.clientX, e.clientY); onPick(r.id); }}>
+            onClick={(e) => { if (scrubbed.current) return; read(e.clientX, e.clientY); if (!expand) { onPick(r.id); return; }
+              // 開くときはその行を選ぶ（上の棒に重ねる）。閉じるときは、選んでいた行なら選ぶのもやめる
+              const was = open.has(r.id); toggle(r.id); if (was ? hl === r.id : hl !== r.id) onPick(r.id); }}>
             <span className="n"><span>{r.name}</span>{r.sub && <small>{r.sub}</small>}</span>
             {share[n].map((u, k) => (
               <span key={k} data-c={`${n}:${k}`} data-u={uid} className={'c' + (pk && pk.r === n && pk.k === k ? ' gbread' : '')}>
@@ -243,7 +253,7 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
             ))}
             <em>{r.half}</em>
           </button>
-          {expand && hl === r.id && expand(r.id)}
+          {expand && open.has(r.id) && expand(r.id)}
           </div>
         ))}
       </div>
