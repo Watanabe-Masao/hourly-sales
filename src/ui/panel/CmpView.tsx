@@ -1,5 +1,6 @@
 // グラフの「並べる」：今見ているもの（基準）と、並べる相手を、同じ時台・同じ指標で並べる（CA01〜CA09）。
 // 並べる相手は共通の設定（表の指定の cmp）。グラフの種類（時間帯・内訳・日別…）を変えても、この欄は残る
+import { selLabel } from '../../lib/datesel';
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
@@ -9,7 +10,7 @@ import { diffRate, pct, scaled } from '../../lib/metrics';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
 import { buckets, GRAIN_LABEL, shiftBucket, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
-import { dText, hLabel } from '../../lib/period';
+import { hLabel, ymdText } from '../../lib/period';
 import { money, fmtInt } from '../../lib/fmt';
 import { SqlNote } from '../SqlNote';
 
@@ -36,11 +37,11 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const fmt = (x: number) => (mi ? money(x, v.unit) : `${fmtInt(x)}点`);
   const sum = (r: Row[]) => r.reduce((s, x) => s + Number(mi ? x.a : x.q), 0);
   const byH = (r: Row[]) => new Map(r.map((x) => [Number(x.x), Number(mi ? x.a : x.q)]));
-  const curName = `${nodeName(ds, sc.node)}・${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.sel.dates)}`;
+  const curName = `${nodeName(ds, sc.node)}・${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${selLabel(ds, sc.sel)}`;
   const baseName = !sides ? name
     : c.k === 'node' ? `${nodeName(ds, sides.baseNode)}（同じ店・日付）`
     : c.k === 'store' ? `${name}（同じ日付）`
-    : `${name}${sides.baseDates.length ? `：${dText(ds, sides.baseDates)}` : ''}`;
+    : `${name}${sides.baseYmds.length ? `：${ymdText(sides.baseYmds)}` : ''}`;
   const head = (
     <div className="cvh">
       <span><b>並べる</b>：今と <b>{name}</b>（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>

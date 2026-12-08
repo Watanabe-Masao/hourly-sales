@@ -25,14 +25,16 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
   out.ex = v.ex.map((e) => { const [l, id] = exNode(e); const j = node(l, id); return j == null ? null : exKey(l, j); }).filter((x): x is string => !!x);
   out.sel = [0, 1, 2, 3].map((l) => (v.sel?.[l] ?? []).map((id) => node(l, id)).filter((x): x is number => x != null));
   if (v.store >= 0) { const j = to.stores.indexOf(from.stores[v.store]); out.store = j; }
-  if (v.period.startsWith('d:')) { const j = day(Number(v.period.slice(2))); out.period = j == null ? 'all' : `d:${j}`; }
+  // 日の番号で持っていた期間（d:・s:・custom）は、前のデータの暦の日に直す。新しいデータに無い日も、選んだ日・範囲のまま残す（UI75-08）
+  const ymdOf = (i: number) => from.dates[i]?.ymd;
+  if (v.period.startsWith('d:')) { const y = ymdOf(Number(v.period.slice(2))); out.period = y ? `r:${y}:${y}` : 'all'; }
   // 並べる相手のうち、日・店・項目の番号を持つものは、新しいデータの番号に付け直す（たどれなければ外す）
   if (v.cmp.startsWith('st:')) { const j = to.stores.indexOf(from.stores[Number(v.cmp.slice(3))]); out.cmp = j >= 0 ? `st:${j}` : 'off'; }
   if (v.cmp.startsWith('n:')) { const [l, id] = v.cmp.slice(2).split(':').map(Number); const j = l < 0 ? 0 : node(l, id); out.cmp = j == null ? 'off' : `n:${l}:${j}`; }
   if (v.cmp.startsWith('p:d:')) { const j = day(Number(v.cmp.slice(4))); out.cmp = j == null ? 'off' : `p:d:${j}`; }
   if (v.cmp.startsWith('p:s:')) { const js = v.cmp.slice(4).split(',').map((x) => day(Number(x))); out.cmp = js.some((x) => x == null) || !js.length ? 'off' : 'p:s:' + js.join(','); }
-  if (v.period.startsWith('s:')) { const js = v.period.slice(2).split(',').map((x) => day(Number(x))).filter((x): x is number => x != null); out.period = js.length ? 's:' + js.join(',') : 'all'; }
-  if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
+  if (v.period.startsWith('s:')) { const ys = v.period.slice(2).split(',').filter((x) => x !== '').map((x) => ymdOf(Number(x))).filter((x): x is string => !!x); out.period = 'y:' + ys.join(','); }
+  if (v.period === 'custom') { const a = ymdOf(Math.min(v.from, v.to)), b = ymdOf(Math.max(v.from, v.to)); out.period = a && b ? `r:${a}:${b}` : 'all'; out.from = 0; out.to = 0; }
   return out;
 }
 

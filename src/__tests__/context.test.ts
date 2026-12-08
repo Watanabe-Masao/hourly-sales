@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
-import { datesPeriod, periodDates, periodLabel, trendBlocks } from '../lib/period';
+import { periodDates, periodLabel, trendBlocks } from '../lib/period';
 import { sanitizeView } from '../lib/remap';
 import { initialView } from '../state/store';
 import type { Scope } from '../lib/scope';
@@ -42,15 +42,16 @@ describe('表の指定を変えたとき、開いている画面は変わった�
 });
 
 describe('とびとびの日は、とびとびのまま（UI-06）', () => {
-  it('12/1 と 12/8 → 2日のまま（12/1〜12/8 の8日にしない）', () => {
-    const p = datesPeriod(ds, [7, 0]);
-    expect(p.period).toBe('s:0,7');
-    expect(periodDates(ds, p.period, p.from, p.to)).toEqual([0, 7]);
+  it('12/1 と 12/8 → 2日のまま（12/1〜12/8 の8日にしない）。選んだ日は暦の日で持つ', () => {
+    const p = selDates(ds, [7, 0]);
+    expect(p.spec.period).toBe('y:2025-12-01,2025-12-08');
+    expect(periodDates(ds, p.spec.period)).toEqual([0, 7]);
   });
-  it('1日・続いた日・全部は、今までの形', () => {
-    expect(datesPeriod(ds, [3]).period).toBe('d:3');
-    expect(datesPeriod(ds, [3, 4, 5])).toEqual({ period: 'custom', from: 3, to: 5 });
-    expect(datesPeriod(ds, ds.dates.map((_, i) => i)).period).toBe('all');
+  it('選んだ日は、番号が続いていても・全部でも選んだ日のまま。0日は0日（UI75-03・05）', () => {
+    expect(selDates(ds, [3, 4, 5]).picked).toHaveLength(3);
+    expect(selDates(ds, ds.dates.map((_, i) => i)).kind).toBe('dates');
+    expect(selDates(ds, []).dates).toEqual([]);
+    expect(selDates(ds, []).kind).toBe('dates');
   });
   it('名前：同じ曜日なら「〜の月曜2日」', () => {
     expect(periodLabel(ds, 's:0,7')).toMatch(/月曜2日/);

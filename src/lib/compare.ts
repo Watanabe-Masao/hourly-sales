@@ -139,7 +139,8 @@ export function storeMix(s: Sides): { cur: number; base: number; same: boolean; 
 /** sel：基準の期間（正本）。暦（sel.calendar）と取得できた日（sel.dates）を、ここで推し直さない（UI72c-02） */
 export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number, node: Node): Sides | null {
   const dates = sel.dates;
-  if (c.k === 'off' || !dates.length) return null;
+  // 取得できた日が無くても、指定した暦があれば両側を作る（相手の暦を消さない。今の側は空＝並べない、と画面が出す。UI75-09）
+  if (c.k === 'off' || !sel.calendar.length) return null;
   const has = storeDays(ds);
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
@@ -166,7 +167,8 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
     const span = curYmds.length ? Math.round((Date.parse(curYmds[curYmds.length - 1]) - Date.parse(curYmds[0])) / 864e5) + 1 : 0;
     const sh = shiftOf(c.mode, span);
     const p = comparePairs(ds, dates, c.mode, store, sh);
-    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have }, curYmds.map((y) => addDays(y, -sh)), sh);
+    // そろえたい日数は指定した暦の日数（取得できた日の数で決めない。UI75-10）
+    return mk(p.cur, p.base, node, { n: p.n, want: sel.calendar.length, full: p.cur.length === p.have && p.n === sel.calendar.length }, curYmds.map((y) => addDays(y, -sh)), sh);
   }
   if (c.k === 'dates') {
     const other = selOfSpec(ds, { period: c.period, from: 0, to: 0 });
@@ -176,7 +178,7 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
     if (c.store < 0 || c.store >= ds.stores.length) return null;
     // 両方に記録がある日だけ（基準が全店なら、どこかの店に記録がある日）
     const both = dates.filter((d) => has.has(c.store * SD + d) && stores.some((s) => has.has(s * SD + d)));
-    return mk(rec(stores, both), rec([c.store], both), node, { n: both.length, want: dates.length, full: both.length === dates.length });
+    return mk(rec(stores, both), rec([c.store], both), node, { n: both.length, want: sel.calendar.length, full: both.length === sel.calendar.length });
   }
   const sds = rec(stores, dates);
   return mk(sds, sds, c.node, null);

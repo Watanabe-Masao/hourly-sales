@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { sameSel, selDates, selOfSpec, selOfView, selRange, selShift, selSpan, selSub, selSubDates } from '../lib/datesel';
+import { sameSpec, sameTarget, selDates, selLabel, selOfSpec, selOfView, selPicked, selRange, selShift, selSpan, selSub, selSubDates } from '../lib/datesel';
 import { cmpSides, parseCmp } from '../lib/compare';
 import { colSelOf } from '../lib/agg';
 import { trendBlocks } from '../lib/period';
@@ -34,7 +34,7 @@ describe('3つを別々に持つ', () => {
     expect(s.picked).toEqual(['2025-12-01', '2025-12-08']);
     expect(s.calendar).toEqual(['2025-12-01', '2025-12-08']);
     expect(s.dates).toEqual([at('2025-12-01'), at('2025-12-08')]);
-    expect(s.span).toEqual([{ from: '2025-12-01', to: '2025-12-08' }]);
+    expect(s.span).toEqual([]); // 選んだ日は範囲を持たない
   });
   it('暦の範囲：欠けた日をまたいでも範囲のまま（欠測で範囲を変えない。INV-T01）', () => {
     const s = selRange(ds, '2025-12-30', '2026-01-02');
@@ -44,7 +44,7 @@ describe('3つを別々に持つ', () => {
   });
   it('指定に戻すと同じ範囲（表へ移すとき、指定をそのまま渡す）', () => {
     for (const s of [sp('m:2026-01'), sp(`s:${at('2025-12-01')},${at('2025-12-08')}`), selRange(ds, '2025-12-30', '2026-01-02'), sp('all')]) {
-      expect(sameSel(selOfView(ds, s.spec), s)).toBe(true);
+      expect(sameSpec(selOfView(ds, s.spec), s) && sameTarget(selOfView(ds, s.spec), s)).toBe(true);
     }
   });
 });
@@ -69,7 +69,11 @@ describe('一部を取り出す（列の枠・グラフで絞る・曜日の行�
   });
   it('ずらす：範囲は暦のまま、選んだ日は選んだ日をずらす', () => {
     expect(selShift(ds, selRange(ds, '2026-01-05', '2026-01-11'), -7).spec.period).toBe('r:2025-12-29:2026-01-04');
-    expect(selShift(ds, sp(`s:${at('2026-01-05')},${at('2026-01-07')}`), -7).calendar).toEqual(['2025-12-29', '2025-12-31'].filter((y) => at(y) >= 0));
+    // T75-01 選んだ日をずらしても、データに無い日（12/31）は消えない：選んだ日は2日、取得できた日は1日、欠けは1日
+    const s = selShift(ds, sp(`s:${at('2026-01-05')},${at('2026-01-07')}`), -7);
+    expect(s.picked).toEqual(['2025-12-29', '2025-12-31']);
+    expect(s.dates).toEqual([at('2025-12-29')]);
+    expect(s.missing).toEqual(['2025-12-31']);
   });
 });
 
@@ -85,8 +89,64 @@ describe('各画面が同じ正本から読む', () => {
     const vs = selOfView(ds, v);
     for (const b of trendBlocks(ds, v)) expect(colSelOf(ds, v, b.k, vs).dates).toEqual(b.dates);
   });
-  it('日を1つずつ選んだときの決まりは1か所（datesPeriod）：続いていれば範囲、とびとびなら選んだ日', () => {
-    expect(selDates(ds, [at('2025-12-01'), at('2025-12-02')]).picked).toBeNull();
-    expect(selDates(ds, [at('2025-12-01'), at('2025-12-03')]).picked).toEqual(['2025-12-01', '2025-12-03']);
+  it('T75-05 日を1つずつ選んだら、番号が続いていても選んだ日（範囲に直さない）', () => {
+    expect(selDates(ds, [at('2025-12-01'), at('2025-12-02')]).picked).toEqual(['2025-12-01', '2025-12-02']);
+    // 12/30 と 1/2 は番号が続いているが、暦では間に2日ある。選んだ2日のまま
+    expect(selDates(ds, [at('2025-12-30'), at('2026-01-02')]).calendar).toEqual(['2025-12-30', '2026-01-02']);
+  });
+});
+
+// 2年分の年末年始（2024-12-24〜2025-01-07、2025-12-24〜2026-01-07）
+const recs2: Rec[] = [];
+for (const [a, b] of [[Date.UTC(2024, 11, 24), Date.UTC(2025, 0, 7)], [Date.UTC(2025, 11, 24), Date.UTC(2026, 0, 7)]]) for (let t = a; t <= b; t += 864e5) {
+  const ymd = new Date(t).toISOString().slice(0, 10);
+  recs2.push({ store: '01', ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 1, a: 100, d: 0 }] });
+}
+const ds2 = buildDataset(recs2, ['t.csv']);
+
+describe('UI75 の受入（データの有無で、指定した分析の範囲を変えない）', () => {
+  it('T75-02 複数年の年末年始を絞っても、期間の外の日は入らない（30日のまま。1つの長い範囲にしない）', () => {
+    const ny = selOfSpec(ds2, { period: 'ny', from: 0, to: 0 });
+    expect(ny.calendar).toHaveLength(30);
+    const s = selSpan(ds2, ny, '2024-12-24', '2026-01-07');
+    expect(s.calendar).toHaveLength(30);
+    expect(s.span).toEqual([{ from: '2024-12-24', to: '2025-01-07' }, { from: '2025-12-24', to: '2026-01-07' }]);
+    expect(selSub(ds2, ny, ny.calendar).calendar).toHaveLength(30);
+  });
+  it('T75-03 空の日の集まりは全期間にならない', () => {
+    const s = selDates(ds, []);
+    expect(s.spec.period).not.toBe('all');
+    expect(s.calendar).toEqual([]);
+    expect(selOfView(ds, s.spec).dates).toEqual([]);
+  });
+  it('T75-04 期間のはじめ・おわりが欠けても、推移の間隔は指定の暦で決まる（14日の範囲なら14日ずつ）', () => {
+    // 12/29〜1/11（14日）。12/31・1/1 は欠け。はじめ・おわりの日が欠けたときも同じ
+    const v = { period: 'r:2025-12-29:2026-01-11', from: 0, to: 0 };
+    const b = trendBlocks(ds, v);
+    expect(b.find((x) => x.k === 1)!.shift).toBe(14);
+    const ds3 = buildDataset(recs.filter((r) => !['2026-01-10', '2026-01-11', '2025-12-29'].includes(r.ymd)), ['t.csv']);
+    expect(trendBlocks(ds3, v).find((x) => x.k === 1)!.shift).toBe(14);
+  });
+  it('T75-06 全日が未取込でも、指定した期間と相手の暦は残る', () => {
+    const s = selRange(ds, '2025-12-31', '2026-01-01');
+    expect(s.calendar).toEqual(['2025-12-31', '2026-01-01']);
+    expect(s.dates).toEqual([]);
+    const c = cmpSides(ds, parseCmp('wk'), s, -1, ROOT)!;
+    expect(c.baseYmds).toEqual(['2025-12-24', '2025-12-25']);
+    expect(c.cur).toEqual([]);
+  });
+  it('T75-08 データを足す前後で、選んだ日（暦の日）は変わらない', () => {
+    const spec = selDates(ds, [at('2025-12-30'), at('2026-01-02')]).spec;
+    const more = buildDataset([...recs, { ...recs[0], ymd: '2025-12-31', label: '12-31' }], ['t.csv']);
+    expect(selOfView(more, spec).calendar).toEqual(['2025-12-30', '2026-01-02']);
+  });
+  it('T75-09 見出しは指定した暦から（取得できた日の端から作らない）', () => {
+    expect(selLabel(ds, selRange(ds, '2025-12-31', '2026-01-02'))).toBe('12/31(水)〜1/2(金)');
+    expect(selLabel(ds, selPicked(ds, ['2025-12-29', '2025-12-31']))).toMatch(/12\/29.*12\/31.*2日/);
+  });
+  it('T75-10 相対の比較のそろえたい日数は、指定した暦の日数', () => {
+    const c = cmpSides(ds, parseCmp('wk'), selRange(ds, '2025-12-29', '2026-01-04'), -1, ROOT)!;
+    expect(c.pairs!.want).toBe(7);
+    expect(c.pairs!.n).toBe(5);
   });
 });

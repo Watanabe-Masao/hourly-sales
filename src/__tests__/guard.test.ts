@@ -69,4 +69,9 @@ describe('画面は指標を自分で計算しない', () => {
     }
     expect(bad).toEqual([]);
   });
+  it('画面で日の番号の期間（d:・s:・custom）を新しく作らない。期間は暦の日（r:・y:）で持つ（UI75-08）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) s.split('\n').forEach((l, i) => { if (/period: `d:|period: 's:|'s:' \+|period: 'custom'/.test(l)) bad.push(`${p}:${i + 1}`); });
+    expect(bad).toEqual([]);
+  });
 });

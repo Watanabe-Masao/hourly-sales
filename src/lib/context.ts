@@ -11,7 +11,7 @@
 //  ・とびとびの日は、とびとびのまま（連続した期間に広げない）
 import type { Dataset } from '../data/importer';
 import type { View } from '../state/store';
-import { sameSel, selOfView } from './datesel';
+import { sameTarget, selOfView } from './datesel';
 import type { Scope } from './scope';
 
 /** 表の指定の、範囲の部分 */
@@ -26,7 +26,7 @@ export const frameHours = (ds: Dataset, v: Pick<View, 'h1' | 'h2'>): number[] =>
 export function frameDiff(ds: Dataset, a: Frame, b: Frame): { store: boolean; dates: boolean; hours: boolean } {
   return {
     store: a.store !== b.store,
-    dates: !sameSel(selOfView(ds, a), selOfView(ds, b)),
+    dates: !sameTarget(selOfView(ds, a), selOfView(ds, b)),
     hours: frameHours(ds, a).join() !== frameHours(ds, b).join(),
   };
 }

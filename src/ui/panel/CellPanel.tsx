@@ -15,8 +15,8 @@ import {
   type Node, type PanelData, type Row, type Scope,
 } from '../../lib/scope';
 import { Shell } from '../Shell';
-import { dText, hLabel, hourLabel, hn } from '../../lib/period';
-import { sameSel, selSpan, type DateSelection } from '../../lib/datesel';
+import { hLabel, hourLabel, hn } from '../../lib/period';
+import { sameSpec, sameTarget, selLabel, selSpan, type DateSelection } from '../../lib/datesel';
 import { chainOf } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
@@ -175,7 +175,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const narrow = (k: 'h' | 'd', lo: number, hi: number) => {
     // 売上の無い時台・日も選べる（売れていないこと自体を調べたいことがある。UI-11）
     if (k === 'h') { const hs = ds.hours.slice(lo, hi + 1); setSc({ ...sc, hours: hs }); toast(`${hLabel(hs, ds.hours)}に絞りました（「元のマスに戻す」で戻せます）`); }
-    else { const d = dIdx.slice(lo, hi + 1), ns = selSpan(ds, psel, ds.dates[d[0]].ymd, ds.dates[d[d.length - 1]].ymd); setSc({ ...sc, sel: ns }); toast(`${dText(ds, ns.dates)}に絞りました（「元のマスに戻す」で戻せます）`); }
+    else { const d = dIdx.slice(lo, hi + 1), ns = selSpan(ds, psel, ds.dates[d[0]].ymd, ds.dates[d[d.length - 1]].ymd); setSc({ ...sc, sel: ns }); toast(`${selLabel(ds, ns)}に絞りました（「元のマスに戻す」で戻せます）`); }
   };
 
   // ---- 読み出し（なぞっている・タップした棒があればその範囲）
@@ -188,7 +188,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
     : { c: sumAt(serH, hIdx), t: hLabel(dsc.hours, ds.hours) + (hk ? '・' + hlName : '') };
   const rdD = dragD
     ? { c: sumAt(serD, range(dragD[0], dragD[1]).map((n) => dIdx[n])), t: (dragD[0] === dragD[1] ? ds.dates[dIdx[dragD[0]]].label : `${dLab(dragD[0])}〜${dLab(dragD[1])}`) + cumTo(dIdx.map((k) => serD[k][mi]), dragD[1]) }
-    : { c: sumAt(serD, dsc.sel.dates), t: dText(ds, dsc.sel.dates) + (hk ? '・' + hlName : '') };
+    : { c: sumAt(serD, dsc.sel.dates), t: selLabel(ds, dsc.sel) + (hk ? '・' + hlName : '') };
 
   // ---- KPI
   // 構成比：分母を作る同じ階層の項目にマイナスがあれば出さない（lib/net.ts）
@@ -205,14 +205,14 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
 
   // ---- 表と範囲がずれたとき：表に反映／表で開く
   const moved = !sameArr(sc.hours, orig.hours) || !sameArr(sc.sel.dates, orig.sel.dates);
-  const diff = moved && (!sameArr(sc.hours, tableHours) || !sameSel(sc.sel, psel));
+  const diff = moved && (!sameArr(sc.hours, tableHours) || !sameTarget(sc.sel, psel));
   const keyMoved = !sameNode(sc.node, init.node);
   const apply = () => {
     const n = sc.node;
     const path = n[0] < 0 ? [] : n[0] < 3 ? chainOf(ds, n[0], n[1]) : chainOf(ds, 2, ds.levels[3][n[1]][1]);
     const all = sameArr(sc.hours, ds.hours);
     // 期間は、絞った範囲の指定（正本）のまま渡す。選んだ日を範囲に広げない（UI-06・UI72c-02）
-    const per = sameSel(sc.sel, psel) ? {} : sc.sel.spec;
+    const per = sameSpec(sc.sel, psel) ? {} : sc.sel.spec;
     (onExit ?? onClose)();
     changeView('表で開きました', () => set({ path, flat: null, h1: all ? null : sc.hours[0], h2: all ? null : sc.hours[sc.hours.length - 1], ...per, ...(sc.store !== v.store ? { store: sc.store } : {}) }));
   };
@@ -230,7 +230,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   );
   const sub = (
     <>
-      {sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・{dText(ds, sc.sel.dates)}・{hLabel(sc.hours, ds.hours)}
+      {sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・{selLabel(ds, sc.sel)}・{hLabel(sc.hours, ds.hours)}
       {moved && <button className="rs" onClick={() => setSc({ ...orig, node: sc.node })}>元のマスに戻す</button>}
     </>
   );
@@ -238,7 +238,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
     ? <button className="nar" onClick={() => narrow(k, drag.lo, drag.hi)}>この{k === 'h' ? '時間' : '日'}に絞る</button> : null);
 
   const foot = diff || keyMoved ? (
-    <div className="csf"><span><b>{diff ? '表と範囲が違います' : name}</b>{diff ? `${dText(ds, sc.sel.dates)}・${hLabel(sc.hours, ds.hours)}` : 'を表で見る'}</span>
+    <div className="csf"><span><b>{diff ? '表と範囲が違います' : name}</b>{diff ? `${selLabel(ds, sc.sel)}・${hLabel(sc.hours, ds.hours)}` : 'を表で見る'}</span>
       <button className="ok" onClick={apply}>{keyMoved ? '表で開く' : '表に反映'}</button></div>
   ) : null;
   const sibPanel = sibOpen && (
@@ -304,7 +304,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
       {vw === 'h' && (
         <>
           <section className="ch gb">
-            <h4>何時に売れるか<small>{dText(ds, dsc.sel.dates)}・{mi ? '金額' : '数量'}・棒と表は{per === 'day' ? (hDays ? `1日平均（記録のある${hDays}日で割る）` : '1日平均：記録のある日が無く算出不可') : '合計'}</small></h4>
+            <h4>何時に売れるか<small>{selLabel(ds, dsc.sel)}・{mi ? '金額' : '数量'}・棒と表は{per === 'day' ? (hDays ? `1日平均（記録のある${hDays}日で割る）` : '1日平均：記録のある日が無く算出不可') : '合計'}</small></h4>
             {hlChip}
             {dragH ? <Readout c={hv1(rdH.c)} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
               : hPart ? <p className="gbs sel"><span><b>{hLabel(dsc.hours, ds.hours)}</b>の売上　<b>{money(hv1(hIn)[1], v.unit)}</b>・{fmtQ(hv1(hIn)[0])}点・1日の{pctOf(hIn, hAll, hv)}</span>{hMoved && <button className="rs" onClick={() => setSc({ ...sc, hours: orig.hours })}>元に戻す</button>}</p>
@@ -361,7 +361,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
               <p className="gbs">{GRAIN_LABEL[dg]}に{bs.length}まとまり。{dg === 'w' ? '週は月曜はじまり。' : ''}期間の端などで日数が足りないまとまりは「一部」（合計は小さく出ます。1日平均もくらべてください）</p>
               <Bars n={bs.length} value={(n) => val(bs[n])} on={(n) => bs[n].dates.every((k) => selS.has(k))}
                 tick={(n) => (dg === 'm' ? bs[n].label : bs.length > 8 && n % 2 ? '' : bs[n].label.split('〜')[0])} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
-                peek={gPeek} onPeek={setGPeek} onNarrow={(lo, hi) => { const ns = selSpan(ds, psel, bs[lo].ymds[0], bs[hi].ymds[bs[hi].ymds.length - 1]), d = ns.dates; if (!d.some((k) => dayState(ds, sc.store, k) === 'rec')) { toast(`${sc.store < 0 ? '' : ds.stores[sc.store] + '店に'}記録のある日が無い枠です（範囲はそのまま）`); return; } setSc({ ...sc, sel: ns }); toast(`${dText(ds, d)}に絞りました（「元のマスに戻す」で戻せます）`); }}
+                peek={gPeek} onPeek={setGPeek} onNarrow={(lo, hi) => { const ns = selSpan(ds, psel, bs[lo].ymds[0], bs[hi].ymds[bs[hi].ymds.length - 1]), d = ns.dates; if (!d.some((k) => dayState(ds, sc.store, k) === 'rec')) { toast(`${sc.store < 0 ? '' : ds.stores[sc.store] + '店に'}記録のある日が無い枠です（範囲はそのまま）`); return; } setSc({ ...sc, sel: ns }); toast(`${selLabel(ds, ns)}に絞りました（「元のマスに戻す」で戻せます）`); }}
                 label={`${GRAIN_LABEL[dg]}の売上・${v.per === 'day' ? '1日平均' : '合計'}（左右の矢印で読む、Enter でそのまとまりに絞る）`} />
               {gPeek != null && <p className="gbs sel"><span><b>{bs[gPeek].label}{bs[gPeek].partial ? '（一部）' : ''}</b>　{val(bs[gPeek]) == null ? '記録なし' : fmt(val(bs[gPeek])!)}</span></p>}
               <details className="ctd" open>
@@ -376,7 +376,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
             </>;
           })() : <>
           {dragD ? <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
-            : dPart ? <p className="gbs sel"><span><b>{dText(ds, dsc.sel.dates)}</b>の売上　<b>{money(dIn[1], v.unit)}</b>・{fmtInt(dIn[0])}点・期間の{pctOf(dIn, dAll, dv)}</span>{dMoved && <button className="rs" onClick={() => setSc({ ...sc, sel: orig.sel })}>元に戻す</button>}</p>
+            : dPart ? <p className="gbs sel"><span><b>{selLabel(ds, dsc.sel)}</b>の売上　<b>{money(dIn[1], v.unit)}</b>・{fmtInt(dIn[0])}点・期間の{pctOf(dIn, dAll, dv)}</span>{dMoved && <button className="rs" onClick={() => setSc({ ...sc, sel: orig.sel })}>元に戻す</button>}</p>
             : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{dRec.length ? fmt(dSum / dRec.length) : '—'}</b><small>（記録のある{dRec.length}日で割る）</small></> : (dv.some((x) => x !== 0) ? 'プラスの売上の日がありません（差し引きはマイナス）' : '売上がありません')}</p>}
           <Bars n={dIdx.length} value={(n) => data.byD[dIdx[n]][mi]} over={hk ? (n) => (hk.D?.[dIdx[n]]?.[mi]) || 0 : undefined} on={(n) => dSelN.has(n)}
             tick={dTick} mark={wd} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
@@ -406,7 +406,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
         return (
           <>
             <section className="ch gb">
-              <h4>いつ値引きしているか<small>{day ? hLabel(dsc.hours, ds.hours) : dText(ds, dsc.sel.dates)}・値引率</small></h4>
+              <h4>いつ値引きしているか<small>{day ? hLabel(dsc.hours, ds.hours) : selLabel(ds, dsc.sel)}・値引率</small></h4>
               {hasD && (
                 <div className="gbq" role="group" aria-label="並べ方">
                   <button aria-pressed={!day} onClick={() => { setDrag(null); setVAx('h'); }}>時間帯ごと</button>
@@ -419,7 +419,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
                   <button onClick={() => setHl(null)}>解除</button></div>
               )}
               {dg ? <p className="gbs sel"><span><b>{dg[0] === dg[1] ? lab(dg[0]) : `${lab(dg[0])}〜${lab(dg[1])}`}</b>　{line(sumAt(cells, range(dg[0], dg[1])))}</span>{peekBtn(k)}</p>
-                : part ? <p className="gbs sel"><span><b>{day ? dText(ds, dsc.sel.dates) : hLabel(dsc.hours, ds.hours)}</b>　{line(inC)}</span>{moved && <button className="rs" onClick={() => setSc(day ? { ...sc, sel: orig.sel } : { ...sc, hours: orig.hours })}>元に戻す</button>}</p>
+                : part ? <p className="gbs sel"><span><b>{day ? selLabel(ds, dsc.sel) : hLabel(dsc.hours, ds.hours)}</b>　{line(inC)}</span>{moved && <button className="rs" onClick={() => setSc(day ? { ...sc, sel: orig.sel } : { ...sc, hours: orig.hours })}>元に戻す</button>}</p>
                 : <p className="gbs">{pa >= 0
                   // 値引があるかどうかは、値引の額で決める（「いちばん高い」の足切りとは別。足切りで選べる所が無くても、額と全体の率は出す）
                   ? <>値引率がいちばん高い {pr >= 0 ? <><b>{lab(pr)}</b> {rateOf(cells[pr])}</> : <b>基準を満たす{day ? '日' : '時台'}なし</b>}・値引がいちばん多い <b>{lab(pa)}</b> {money(discAmt(cells[pa]), v.unit)}・全体 <b>{rateOf(inC)}</b></>

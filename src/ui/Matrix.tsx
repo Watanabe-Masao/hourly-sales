@@ -1,4 +1,5 @@
 // 日×時間帯の表（縦：日付、横：時間帯、マス：上段 金額／下段 数量）。マスをタップでグラフと内訳、長押しでプレビュー
+import { selLabel } from '../lib/datesel';
 import { selSubDates } from '../lib/datesel';
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
@@ -10,7 +11,7 @@ import { fmtInt } from '../lib/fmt';
 import { ancestors, matrixSql, nodeName, type Node, type Scope } from '../lib/scope';
 import { DAY_LABEL, DAY_NOTE, dayState } from '../lib/coverage';
 import { Shell } from './Shell';
-import { dText, hLabel } from '../lib/period';
+import { hLabel } from '../lib/period';
 import { useLongPress } from './useLongPress';
 import { tapRow } from './a11y';
 import { useHintOnce } from './hint';
@@ -61,7 +62,7 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
     );
   };
   const trail = ancestors(ds, n).slice(1).map((a) => nodeName(ds, a)).join(' › ');
-  const sub = [trail, `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.sel.dates)}・${hLabel(sc.hours, ds.hours)}`].filter(Boolean).join('｜');
+  const sub = [trail, `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${selLabel(ds, sc.sel)}・${hLabel(sc.hours, ds.hours)}`].filter(Boolean).join('｜');
   return (
     <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, n)}</b>} sub={sub} onClose={onClose} busy={q.loading}>
       <div className="seg mxm" role="group" aria-label="行のまとめ方">

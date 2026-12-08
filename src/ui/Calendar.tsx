@@ -6,7 +6,7 @@ import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { effectiveEx } from '../lib/agg';
 import { presets, hourLabel, dText } from '../lib/period';
-import { selOfSpec, selOfView } from '../lib/datesel';
+import { selOfSpec, selOfView, selRange } from '../lib/datesel';
 import { inList } from '../lib/sql';
 import { exWhere, nodeWhere, type Node } from '../lib/scope';
 import { DAY_LABEL, dayState } from '../lib/coverage';
@@ -40,7 +40,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const [h1, setH1] = useState(v.h1 ?? hs[0]);
   const [h2, setH2] = useState(v.h2 ?? hs[hs.length - 1]);
   // とびとびの日（曜日別の表などから選んだ日）は、とびとびのまま見せる。日や範囲を選び直したら外れる（UI69-03）
-  const [pick, setPick] = useState<number[] | null>(v.period.startsWith('s:') ? pd0 : null);
+  const [pick, setPick] = useState<number[] | null>(v.period.startsWith('s:') || v.period.startsWith('y:') ? pd0 : null);
   const a = Math.min(f, t), b = Math.max(f, t);
   /** いま選んでいる日（とびとびなら、その日だけ） */
   const days = pick ?? Array.from({ length: b - a + 1 }, (_, k) => a + k);
@@ -76,7 +76,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
 
   const pickPreset = (k: string) => { const d = selOfSpec(ds, { period: k, from: 0, to: 0 }).dates; setPick(null); setP(k); setF(d[0]); setT(d[d.length - 1]); set({ period: k }); };
   /** 日を選んだ（lo＝hi なら1日） */
-  const pickDays = (lo: number, hi: number) => { setPick(null); setP('custom'); setF(lo); setT(hi); set(lo === hi ? { period: `d:${lo}` } : { period: 'custom', from: lo, to: hi }); };
+  const pickDays = (lo: number, hi: number) => { setPick(null); setP('custom'); setF(lo); setT(hi); set(selRange(ds, ds.dates[Math.min(lo, hi)].ymd, ds.dates[Math.max(lo, hi)].ymd).spec); }; // 範囲は暦の日で持つ（データの番号に頼らない。UI75-08）
   const pickH = (k: string) => {
     const r: Record<string, [number, number]> = { all: [hs[0], hs[hs.length - 1]], am: [hs[0], 11], pm: [12, 16], ev: [17, hs[hs.length - 1]] };
     setH1(r[k][0]); setH2(r[k][1]);

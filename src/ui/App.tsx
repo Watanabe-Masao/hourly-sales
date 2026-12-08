@@ -4,7 +4,7 @@ import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel } from '../lib/period';
 import { colSelOf, openableSel, pathExcluded } from '../lib/agg';
-import { sameSel, selOfView } from '../lib/datesel';
+import { sameTarget, selOfView } from '../lib/datesel';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
@@ -360,7 +360,7 @@ function Main({ onImport }: { onImport: () => void }) {
   /** いま見ている項目（グラフなどを開いていればその項目） */
   const nowNode: Node = pageSc?.node ?? tableNode;
   const pickCmp = (c: ReturnType<typeof parseCmp>) => { snap(); setCmpOpen(false); changeView(c.k === 'off' ? '並べるのをやめました' : `${cmpLabel(ds, c, (n) => nodeName(ds, n))}と並べました`, () => set({ cmp: cmpKey(c) })); };
-  const bandSame = (() => { const s = pageSc; return !!s && sameNode(s.node, curNode) && s.store === v.store && sameSel(s.sel, vsel) && sameArr(s.hours, tableHours); })();
+  const bandSame = (() => { const s = pageSc; return !!s && sameNode(s.node, curNode) && s.store === v.store && sameTarget(s.sel, vsel) && sameArr(s.hours, tableHours); })();
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
 
   // 見出しの文字（今の表の範囲）

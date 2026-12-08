@@ -6,7 +6,7 @@
 //  ・見方は2つ：「どこで」（カテゴリー・単品の一覧）と「いつ」（何時台に止まるものが多いか。日ごと・週ごとに並べる）
 //  ・まとめ方を選べる：カテゴリー（部門・ライン・クラス）ごとの合計か、単品ごとか。カテゴリーの行を押すと、その中へ入る（売り逃し分析）
 //  ・定義の文は「判定のしかた」に畳む。判定そのもの（lib/stockout.ts）は今までと同じ
-import { selOfView } from '../lib/datesel';
+import { selOfView, selRange, selSubDates } from '../lib/datesel';
 import { useId, useMemo, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
@@ -231,7 +231,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
             const bp = barPk != null && barPk < n ? barPk : null;
             const cp = cellPk && when.rows[cellPk.r] && cellPk.c < n ? cellPk : null;
             const cr = cp ? when.rows[cp.r] : null;
-            const jump = (dates: number[]) => { upd({ vw: 'list', st: null, it: null }); changeView(dates.length === 1 ? `${ds.dates[dates[0]].label}にしました` : `${cr!.label}にしました`, () => set(dates.length === 1 ? { period: `d:${dates[0]}` } : { period: 'custom', from: dates[0], to: dates[dates.length - 1] })); };
+            const jump = (dates: number[]) => { upd({ vw: 'list', st: null, it: null }); changeView(dates.length === 1 ? `${ds.dates[dates[0]].label}にしました` : `${cr!.label}にしました`, () => set(selSubDates(ds, psel, dates).spec)); }; // 期間の正本の一部（UI72c-02）
             return (
               <>
                 <section className="ch gb">
@@ -327,7 +327,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
                             {r.kind === 'day' ? <HourStrip hours={ds.hours} hq={r.hq} L={r.L} C={r.C} bad={bad} axis={false} /> : <DayStrip ds={ds} dates={pd} bad={r.days} sold={r.sold} axis={false} />}
                           </button>
                           {on && <Detail r={r} pd={pd} day={day} onGraph={() => graph(r)}
-                            onDay={(d) => changeView(`${ds.dates[d].label}にしました`, () => set({ period: `d:${d}` }))} />}
+                            onDay={(d) => changeView(`${ds.dates[d].label}にしました`, () => set(selRange(ds, ds.dates[d].ymd, ds.dates[d].ymd).spec))} />}
                         </li>
                       );
                     })}

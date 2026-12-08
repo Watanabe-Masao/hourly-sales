@@ -1,5 +1,6 @@
 // 長押しのプレビュー：上にカード（左右にスワイプでページ）、下に操作メニュー。
 // カードのページと下のメニューは同じ並び（いま見ているページの項目に「プレビュー中」）。
+import { selLabel } from '../lib/datesel';
 import { NEG_NOTE } from '../lib/net';
 import { dash, discRate, pct, pctFine, price, reachAt, shapeOk, shareBy } from '../lib/metrics';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -11,7 +12,7 @@ import {
   type Node, type Row, type Scope,
 } from '../lib/scope';
 import { trendDates } from '../lib/stockout';
-import { dText, hLabel, hn } from '../lib/period';
+import { hLabel, hn } from '../lib/period';
 import { SoTrend, useItemTrend } from './SoTrend';
 import { buzz } from './useSwipe';
 import { toast } from './toast';
@@ -58,7 +59,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   const name = label ?? nodeName(ds, n);
   const code = n[0] === 3 ? ds.levels[3][n[1]][2] : '';
   const trail = ancestors(ds, n).slice(1).map((a) => nodeName(ds, a)).join(' › ');
-  const when = `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.sel.dates)}・${hLabel(sc.hours, ds.hours)}`;
+  const when = `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${selLabel(ds, sc.sel)}・${hLabel(sc.hours, ds.hours)}`;
 
   const pages: Page[] = [];
   const d = A.data;

@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
 import { buckets } from '../lib/grain';
-import { selDates, selOfSpec } from '../lib/datesel';
+import { selDates, selOfSpec, selRange } from '../lib/datesel';
 import { calendarOfPeriod } from '../lib/period';
-// 日の番号の集まりを、日を選んだときと同じ決まり（datesel.selDates）で暦にする
-const calendarOf = (ds: Parameters<typeof selDates>[0], d: number[]) => selDates(ds, d).calendar;
+// 取り込んだ最初の日〜最後の日の暦の範囲（範囲の指定）。とびとびの日は選んだ日（selDates）
+const rangeCal = (ds: Parameters<typeof selDates>[0]) => selRange(ds, ds.dates[0].ymd, ds.dates[ds.dates.length - 1].ymd).calendar;
 import { cmpSides, parseCmp } from '../lib/compare';
 
 // 2025-12-24（水）〜 2026-01-11（日）の19日。ただし 12/29〜1/4 の週は丸ごと記録なし（データに日が無い）
@@ -21,24 +21,24 @@ const all = ds.dates.map((_, i) => i);
 
 describe('枠は暦で決める', () => {
   it('続いた範囲は、データに無い日も暦に入れる', () => {
-    expect(calendarOf(ds, all)).toHaveLength(19);
+    expect(rangeCal(ds)).toHaveLength(19);
   });
   it('週：月曜はじまり。記録の無い週も枠として残る（UI72-01）。年をまたげば年を書く（UI72-02）', () => {
-    const w = buckets(ds, calendarOf(ds, all), 'w');
+    const w = buckets(ds, rangeCal(ds), 'w');
     expect(w.map((b) => [b.label, b.ymds.length, b.dates.length, b.partial])).toEqual([
       ['2025/12/22〜12/28', 5, 5, true], ['2025/12/29〜1/4', 7, 0, false], ['2026/1/5〜1/11', 7, 7, false],
     ]);
   });
   it('月：暦の日数に足りなければ一部。年をまたげば年を書く', () => {
-    const m = buckets(ds, calendarOf(ds, all), 'm');
+    const m = buckets(ds, rangeCal(ds), 'm');
     expect(m.map((b) => [b.label, b.ymds.length, b.span, b.partial])).toEqual([['2025年12月', 8, 31, true], ['2026年1月', 11, 31, true]]);
   });
   it('どの並べ方でも、暦の日はちょうど1回ずつ入る', () => {
-    const cal = calendarOf(ds, all);
+    const cal = rangeCal(ds);
     for (const g of ['d', 'w', 'm'] as const) expect(buckets(ds, cal, g).flatMap((b) => b.ymds).sort()).toEqual(cal);
   });
   it('とびとびの日は、その日だけ', () => {
-    expect(calendarOf(ds, [0, 5])).toEqual([ds.dates[0].ymd, ds.dates[5].ymd]);
+    expect(selDates(ds, [0, 5]).calendar).toEqual([ds.dates[0].ymd, ds.dates[5].ymd]);
   });
 });
 

@@ -36,7 +36,7 @@ describe('組み立て直したあとの表の条件', () => {
     const v = { ...initialView, path: [0, 0, 0], ex: ['3:0'], store: 0, period: 'd:0' };
     const r = remapView(a, b, v);
     expect(b.stores[r.store!]).toBe('26');
-    expect(b.dates[Number(r.period!.slice(2))].ymd).toBe('2026-01-02');
+    expect(r.period).toBe('r:2026-01-02:2026-01-02'); // 日の番号の期間は、暦の日に直して持つ（データが変わっても同じ日。UI75-08）
     const [, id] = r.ex![0].split(':').map(Number);
     expect(b.levels[3][id][2]).toBe('2');
     expect(r.path).toEqual([0, 0, 0]);
