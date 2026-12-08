@@ -3,9 +3,9 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { metricScale, shownCell } from '../lib/metrics';
-import { cmpDiffVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { cmpDiffVal, cmpVal, colLabelOf, sortRows, metricVal, withBaseRows, zero, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange } from '../lib/period';
-import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
+import { cellMain, cellSub, fmtInt, fmtQty, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { Delta } from './Delta';
@@ -67,7 +67,10 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const gsize = useMemo(() => new Map((ds.groups ?? []).map((g) => [g.id, g.members.length])), [ds]);
   const swallowed = () => swipe.swallowed() || lp.fired();
 
-  const sorted = useMemo(() => sortRows(ds, v, data.rows, base?.rows, base?.cur), [ds, v, data.rows, base]);
+  // 並べているときは、今の行と相手の行の和集合（相手の側にだけ明細がある行も出す。差の列の合計が全体の差と合う。UI77-05）
+  const rowsAll = useMemo(() => withBaseRows(data.rows, base), [data.rows, base]);
+  const onlyBase = useMemo(() => new Set(rowsAll.filter((r) => !data.rows.includes(r)).map((r) => r.id)), [rowsAll, data.rows]);
+  const sorted = useMemo(() => sortRows(ds, v, rowsAll, base?.rows, base?.cur), [ds, v, rowsAll, base]);
   const hidden = v.hideEx && !chk ? sorted.filter((r) => r.ex).length : 0;
   const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
@@ -108,27 +111,33 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
   const cellTap = (rowId: number | null, k: number | null) => { if (!swallowed()) onCell(rowId, k); };
 
-  const dl = (c: Cell, rowId: number | null) => {
+  /**
+   * 比べた値（今・相手・差・増減率）は、行も計も cmpVal の1か所（lib/agg.ts）。画面で差や率を計算し直さない。
+   * 相手の集計が無い（記録なし・集計中）は null。相手に記録はあるがこの行が無い＝売れていない（0）。rowId=-1 は外した行（比べない）
+   */
+  const cv = (rowId: number | null) => {
+    if (base == null || rowId === -1) return null;
+    return cmpVal(rowId == null ? base.ctot : base.cur.get(rowId), rowId == null ? base.tot : base.rows.get(rowId), v.metric);
+  };
+  const dl = (_c: Cell, rowId: number | null) => {
     if (base === undefined) return null;
-    const b = base == null ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
-    const cc = base == null ? c : rowId == null ? base.ctot : base.cur.get(rowId);
-    return <Delta cur={cc ? metricVal(cc, v.metric) : null} base={b ? metricVal(b, v.metric) : null} />;
+    return <Delta m={cv(rowId)?.rate ?? null} />;
   };
   /** 比べる期間との差（今の指標の単位）。rowId=-1 は外した行（比べない） */
-  const diffTd = (c: Cell, rowId: number | null) => {
+  const diffTd = (_c: Cell, rowId: number | null) => {
     if (base === undefined) return null;
-    const b = base == null || rowId === -1 ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
-    const cc = base == null ? c : rowId == null ? base.ctot : base.cur.get(rowId);
-    const x = cc ? metricVal(cc, v.metric) : null, y = b ? metricVal(b, v.metric) : null;
-    if (x == null || y == null) return <td className="n chg" tabIndex={-1}>—</td>;
-    const d = x - y;
-    const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtInt(Math.abs(d));
+    const d = cv(rowId)?.diff.v;
+    if (d == null) return <td className="n chg" tabIndex={-1}>—</td>;
+    // 数量の差は 1日平均で小数になるので fmtQty（表のマスと同じ。UI77-09）
+    const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtQty(Math.abs(d));
     return <td className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{txt}</td>;
   };
   const td = (c0: Cell | undefined, k: number | null, rowId: number | null, heat = true) => {
     const c = shown(c0, k);
     const ox = k != null && outH(k);
     // 数量・金額が 0 でも、値引があれば空欄にしない（値引だけの明細を見落とさない）
+    // 相手にのみ明細がある行の合計のマス：今は 0 の明細として、指標ごとの表示（cellMain）と増減率（−100% など。単価は算出不可で —）を出す（UI77b）
+    if (k == null && rowId != null && onlyBase.has(rowId) && base) return <td key="t" className="n" tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}><span className="mut">{cellMain(zero(), v) || '算出不可'}</span>{dl(zero(), rowId)}</td>; // 表示は指標ごとの決まり（単価は数量が 0 なので算出不可）
     if (!c || (!c[0] && !c[1] && !c[2])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
@@ -205,6 +214,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
                     )}
                     <span className="tx">{name}{lvl === 3 && gn ? <small className="gmk" title={`${gn}つの商品をまとめた単品`}>まとめ {gn}</small> : lvl === 3 && code ? <small>{code}</small> : null}</span>
                     {r.ex && <i className="exg">除外</i>}
+                    {onlyBase.has(r.id) && <i className="exg" title="並べる相手の側にだけ明細がある行（今の側には明細がありません）">相手にのみ明細あり</i>}
                     {mg && lvl === 3 && (
                       <button className="ck2 mk2" aria-pressed={picked.has(r.id)} aria-label={`${name}をまとめる商品に選ぶ`}
                         onClick={(e) => { e.stopPropagation(); pick(r.id); }}>
@@ -258,3 +268,4 @@ export function chainOf(ds: { levels: [string, number, string][][] }, l: number,
   for (let k = l; k >= 0; k--) { ids.unshift(x); x = ds.levels[k][x][1]; }
   return ids;
 }
+

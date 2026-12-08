@@ -60,7 +60,9 @@ export function mapBucket(ds: Dataset, b: Bucket, f: (y: string) => string | nul
   if (!ymds.length) return { key: b.key, label: '—', ymds, dates, partial: b.partial, span: b.span };
   const sorted = [...ymds].sort();
   // 年を書くとき（2つの側で年が違うとき）は、はじめの日に年を書く（UI72c-05）
-  const label = ymds.length === 1 ? (year ? fm(ymds[0]) : dates.length ? ds.dates[dates[0]].label : fm(ymds[0])) : `${fm(sorted[0])}〜${fm(sorted[sorted.length - 1], false)}`;
+  // とびとびの日を対応させた枠は、はじめ〜おわりで書かない（間の日が入っているように見えるため）。「〜のうちN日」
+  const run = (Date.parse(sorted[sorted.length - 1]) - Date.parse(sorted[0])) / 864e5 + 1 === new Set(sorted).size;
+  const label = ymds.length === 1 ? (year ? fm(ymds[0]) : dates.length ? ds.dates[dates[0]].label : fm(ymds[0])) : run ? `${fm(sorted[0])}〜${fm(sorted[sorted.length - 1], false)}` : `${fm(sorted[0])}〜${fm(sorted[sorted.length - 1], false)}のうち${new Set(sorted).size}日`;
   return { key: b.key, label, ymds, dates, partial: b.partial, span: b.span };
 }
 

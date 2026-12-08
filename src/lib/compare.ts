@@ -80,7 +80,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 // 既定は、前日・前週・前の期間＝対応日、選んだ期間＝取得実績（今までと同じ）。表の指定の cpop で選ぶ（表・グラフで共通）
 import type { Node } from './scope';
 import type { Cond } from './cond';
-import { recDays } from './coverage';
+import { coversOf, recDays } from './coverage';
 
 export type Pop = 'all' | 'st' | 'pair';
 export const POP_LABEL: Record<Pop, string> = { all: '取得実績', st: '共通店舗', pair: '共通店舗・対応日' };
@@ -127,6 +127,7 @@ export type Sides = {
   /** 比べた店×日の数と、それぞれの側の記録のある店×日の数（両方の側。UI76-06） */ popCount: { curUsed: number; curAll: number; baseUsed: number; baseAll: number } | null;
   /** 日の対応（基準の暦の日 → 相手の暦の日）。対応日で比べるときだけ。日・週・月の相手の枠はこれで作る（UI76-02） */ dayMap: Map<string, string> | null;
   /** 対応させた日のうち、曜日が違う日の数（同じ日数でも販売の条件は同じとは限らない。UI76-04） */ wdDiff: number;
+  /** それぞれの側の暦のうち、取り込んだ日の数（0 なら全日未取込。UI75b-07） */ curImp: number; baseImp: number;
 };
 
 /** 比べる顔ぶれの既定（相手の種類ごと）。今までの数え方と同じ */
@@ -175,7 +176,12 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   const baseStore = c.k === 'store' ? c.store : store;
   type PopInfo = Pick<Sides, 'pop' | 'popAvail' | 'popFall' | 'popAsked' | 'popStores' | 'popCount' | 'dayMap' | 'wdDiff'>;
   const noPop: PopInfo = { pop: null, popAvail: [], popFall: null, popAsked: null, popStores: null, popCount: null, dayMap: null, wdDiff: 0 };
+  // 取り込んだ日：その側の店（店を並べるなら相手の店）のファイルの取得範囲（coversOf の暦の はじめ〜おわり と店のコード）に入る暦の日。
+  // データの日の番号は経由しない（全店に明細の無い日は ds.dates に無いことがある。それでも取り込んだ日。UI77-01・UI77b-01）
+  const covs = coversOf(ds);
+  const impOf = (ys: string[], sts: number[]) => { const codes = new Set(sts.map((x) => ds.stores[x])); return ys.filter((y) => covs.some((c) => codes.has(c.store) && y >= c.from && y <= c.to)).length; };
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null, pi: PopInfo = noPop): Sides => ({
+    curImp: impOf(curYmds, stores), baseImp: impOf(baseYmds, c.k === 'store' ? [c.store] : stores),
     cmp: c, cur, base, curNode: node, baseNode, curDays: recOf(cur, store), baseDays: recOf(base, baseStore), pairs, curYmds, baseYmds, shift,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
     // 日数が違えば、上の数字・差は1日平均でそろえる（日付の相手で、対応日でそろえていないとき）

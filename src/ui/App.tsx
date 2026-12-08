@@ -1,4 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { statusText } from '../lib/cmpres';
 import { PopBar } from './PopBar';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
@@ -9,7 +10,7 @@ import { sameTarget, selLabel, selOfView } from '../lib/datesel';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
-import { decompose, WHY_LONG } from '../lib/metrics';
+import { WHY_LONG } from '../lib/metrics';
 
 const sgnMoney = (x: number, unit: View['unit']) => (x > 0 ? '＋' : x < 0 ? '−' : '±') + money(Math.abs(x), unit);
 import { exKey, exNode } from '../lib/sql';
@@ -447,17 +448,16 @@ function Main({ onImport }: { onImport: () => void }) {
             ? <>並べる相手：<b>{cmpName}</b>{cmpNow.k !== 'store' && base.from ? <>（{base.from === base.to ? base.from : `${base.from}〜${base.to}`}）</> : null}
               {cmpNow.k === 'store' ? `・両方の店に記録がある日だけ（${base.want}日のうち${base.n}日）` : ''}
               {`・数えた範囲 今 ${base.sides.cur.length}店×日（${base.sides.curDays}日）／相手 ${base.sides.base.length}店×日（${base.sides.baseDays}日）`}
+              {base.sides.popCount && base.sides.popCount.curUsed < base.sides.popCount.curAll ? '・差の列は比べた店×日だけで出します（表のマスと計は、通常の実績の合計）' : ''}
               {base.sides.part === 'base-in-cur' ? `・相手は今の内訳です（別々の店どうしではありません）` : ''}
               {v.store < 0 && !storeMix(base.sides).sameDays && (base.sides.pop !== 'all' || storeMix(base.sides).same) ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
-              　金額の差{base.sides.perDay || v.per === 'day' ? '（1日平均）' : ''} <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
-              {base.sides.perDay ? <>（日数が違うので、差の列も1日平均です。今 {money(base.ctot[1], v.unit)}・相手 {money(base.tot[1], v.unit)}）</> : (() => {
-              // 数量の分・単価の分（metrics.ts の decompose。足すと金額の差。部門などの単価の分には商品の組み合わせの変化も入る）
-              const dc = decompose(base.tot[0], base.tot[1], base.ctot[0], base.ctot[1]);
-              return dc.qty.v != null && dc.price.v != null
-                ? <>（数量で {sgnMoney(dc.qty.v, v.unit)}・単価で {sgnMoney(dc.price.v, v.unit)}。単価の分には、商品の組み合わせの変化も入ります）</>
-                : <>（数量と単価には分けられません：{WHY_LONG[dc.qty.why!]}）</>;
-            })()}。「差」の見出しで落ちた順・伸びた順</>
-            : <>{bq.empty === 'cur' ? '今の範囲' : `並べる相手（${cmpName}）`}に、記録のある店×日がありません。0 とは違うので、差は出しません</>}</span>
+              {/* 要約は比較結果の正本（base.res）から読む。差・要因を画面で計算し直さない（lib/cmpres.ts） */}
+              {base.res.status === 'net-zero' ? `・${statusText('net-zero', '', '')}` : <>　金額の差{base.res.scale === 'day' ? '（1日平均）' : ''} <b>{base.res.amt.diff.v == null ? '—' : sgnMoney(base.res.amt.diff.v, v.unit)}</b>
+              {base.res.forced ? <>（日数が違うので、差の列も1日平均です。今 {base.res.amt.cur.v == null ? '—' : money(base.res.amt.cur.v, v.unit)}・相手 {base.res.amt.base.v == null ? '—' : money(base.res.amt.base.v, v.unit)}）</>
+                : base.res.decomp.qty.v != null && base.res.decomp.price.v != null
+                  ? <>（数量で {sgnMoney(base.res.decomp.qty.v, v.unit)}・単価で {sgnMoney(base.res.decomp.price.v, v.unit)}。単価の分には、商品の組み合わせの変化も入ります）</>
+                  : <>（数量と単価には分けられません：{WHY_LONG[base.res.decomp.qty.why!]}）</>}。「差」の見出しで落ちた順・伸びた順</>}</>
+            : <>{statusText(bq.status ?? (bq.empty === 'cur' ? 'no-cur' : 'no-base'), `${v.store < 0 ? '全店' : ds.stores[v.store] + '店'}・${selLabel(ds, vsel)}`, cmpName)}</>}</span>
           <button onClick={() => setCmpOpen(true)}>変える</button>
           <button onClick={() => { snap(); changeView('並べるのをやめました', () => set({ cmp: 'off' })); }}>やめる</button>
         </div>
