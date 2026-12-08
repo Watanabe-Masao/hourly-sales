@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { colDatesOf, colLabelOf, shapeTable, tableSql } from '../lib/agg';
+import { colDatesOf, colLabelOf, openableDates, shapeTable, tableSql } from '../lib/agg';
 import { buckets, calendarOfPeriod, dateCols } from '../lib/grain';
 import { fillLast, lastRowsSql } from '../lib/lastsale';
 import { initialView, type View } from '../state/store';
@@ -64,5 +64,35 @@ describe('表の日別を週・月に', () => {
     // 12/1〜12/7：日の奇数は18・偶数は20 → 18,20,18,20,18,20,18 の中央値（下側）は 18
     expect(t.totCol.get(0)!.l).toBe(18);
     expect(t.totCol.get(1)).toBeUndefined();
+  });
+});
+
+describe('#73 の審査（UI73-01〜03）', () => {
+  it('T73-01 記録の無い週のマスは開かない（空の範囲を全期間に広げない）', () => {
+    const v = view({ dg: 'w' });
+    expect(openableDates(ds, v, 1, ds.dates.map((_, i) => i))).toBeNull();
+    expect(openableDates(ds, v, 0, [])).toEqual(dateCols(ds, v)!.bs[0].dates);
+  });
+  it('T73-02 列の名前は、集計した時の指定で作り、結果と一組で持つ', async () => {
+    const vd = view({ dg: 'd' }), vw = view({ dg: 'w' });
+    const td = await table(vd);
+    // 日の結果に、日の名前（週に切り替えた直後でも、この結果の名前は日のまま）
+    expect(td.colLabels!.get(0)).toBe(colLabelOf(ds, vd, 0));
+    expect(td.colLabels!.get(0)).not.toBe(colLabelOf(ds, vw, 0));
+  });
+  it('T73-03 日ごとでも、記録の無い日の列は消えない（全店で未取込の日）', async () => {
+    const v = view({ dg: 'd', period: 'r:2025-12-06:2025-12-16' });
+    const t = await table(v);
+    expect(t.colKeys).toHaveLength(11);
+    expect(t.colKeys.map((k) => colLabelOf(ds, v, k)).filter((x) => x.includes('記録なし'))).toHaveLength(7);
+  });
+  it('T73-04 週の列とグラフの同じ週の金額・数量が同じ', async () => {
+    const v = view({ dg: 'w' });
+    const t = await table(v);
+    const bs = buckets(ds, calendarOfPeriod(ds, 'all'), 'w');
+    bs.forEach((b, k) => {
+      const want = b.ymds.reduce((s, y) => s + amt(y), 0), wq = b.dates.length * 2;
+      expect([t.totCol.get(k)?.[1] ?? 0, t.totCol.get(k)?.[0] ?? 0]).toEqual([want, wq]);
+    });
   });
 });

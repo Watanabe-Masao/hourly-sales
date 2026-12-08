@@ -78,6 +78,8 @@ export const useApp = create<St>((set) => ({
   }),
   set: (p) => set((s) => {
     const v = { ...s.v, ...(typeof p === 'function' ? p(s.v) : p) };
+    // 列の並べ方（列の軸・日の並べ方）が変わったら、列での並べ替えは外す（列の番号の意味が変わるため。UI73-04）
+    if ((v.dg !== s.v.dg || v.axis !== s.v.axis) && v.sk.startsWith('c:')) v.sk = 'tot';
     // 開いている階層が変わったら、絞り込みをその下に合わせる
     v.sel = fixSel(s.ds, v.path, v.sel);
     save(v);

@@ -3,7 +3,7 @@ import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel, viewDays } from '../lib/period';
-import { colDatesOf, pathExcluded } from '../lib/agg';
+import { colDatesOf, openableDates, pathExcluded } from '../lib/agg';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
@@ -44,6 +44,7 @@ import { Hint, useHintOnce, resetHints } from './hint';
 import { useTable, useCompare, useCmpRow } from './useTable';
 import { cmpKey, cmpLabel, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpSheet } from './CmpSheet';
+import { GRAIN_LABEL } from '../lib/grain';
 
 /** 下の切り替え（見方） */
 type TabKey = 'table' | 'graph' | 'mx' | 'so';
@@ -182,6 +183,11 @@ function Main({ onImport }: { onImport: () => void }) {
   const tableHours = useMemo(() => frameHours(ds, v), [ds, v.h1, v.h2]); // eslint-disable-line react-hooks/exhaustive-deps
   const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
+    // 記録のある日が無い列（記録の無い週など）は開かない。空の範囲で開くと、全期間などに広がる経路があるため（UI73-01）。
+    // 表・上の帯（日ごとの柱）から開くときは、ここを通る
+    if (colKey != null && (v.axis === 'date' || v.axis === 'trend')) {
+      if (!openableDates(ds, v, colKey, pdates)) { toast(`${data?.colLabels?.get(colKey)?.replace(/（記録なし）$/, '') ?? 'この列'}は記録がありません（範囲はそのまま）`); return; }
+    }
     const node: Node = rowId != null && data ? [data.level, rowId] : v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
     push({ k: 'cell', sc: {
       node,
@@ -405,6 +411,12 @@ function Main({ onImport }: { onImport: () => void }) {
       <div className="tbarea" hidden={pageOpen}>
       {data && pathExcluded(ds, v) && (
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
+      )}
+      {/* 日の並べ方（日・週・月）を、数字のすぐ上で切り替える（表の設定の奥だけに置かない。UI73-09）。グラフの日別と同じ設定 */}
+      {v.axis === 'date' && (
+        <div className="seg tgr" role="group" aria-label="日の並べ方">
+          {(['d', 'w', 'm'] as const).map((g) => <button key={g} aria-pressed={(v.dg ?? 'd') === g} onClick={() => set({ dg: g })}>{GRAIN_LABEL[g]}</button>)}
+        </div>
       )}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">

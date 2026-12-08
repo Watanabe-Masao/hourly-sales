@@ -71,7 +71,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
   const rows = abcCls ? rows0.filter((r) => abcCls.get(r.id) === v.abc) : rows0;
-  const colLabel = (k: number) => colLabelOf(ds, v, k);
+  // 列の名前は集計結果と一組（data.colLabels）。今の指定から作り直さない（UI73-02）
+  const colLabel = (k: number) => data.colLabels?.get(k) ?? colLabelOf(ds, v, k);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   // 差は「落ちた順」から（どこが落ちたかを先に見たいので）。ほかは大きい順から

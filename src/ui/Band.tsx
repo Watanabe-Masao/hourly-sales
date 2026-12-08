@@ -76,7 +76,8 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
     body = <StoreView data={data} top={top} val={val} />;
   } else if (daily) {
     title = `${LV[lvl]}の構成比（${GRAIN_LABEL[v.dg ?? 'd']}・${mLabel}）　タップで選ぶ`;
-    body = <DailyCols data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
+    // 列の並べ方が変わったら、選んでいた柱を引き継がない（UI73-05）
+    body = <DailyCols key={data.colKeys.join() + (v.dg ?? 'd')} data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
   } else {
     body = bandOk
       ? <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${pct(g.p)}`} onClick={() => tap(g.id)} />)}</div>
@@ -251,7 +252,7 @@ function DailyCols({ data, top, val, live, onOpen }: {
   return (
     <>
       <div className="cdc" role="slider" tabIndex={0} aria-label="日を選ぶ（左右の矢印、Enter で開く）" aria-valuemin={0} aria-valuemax={ks.length - 1} aria-valuenow={sel ?? 0}
-        aria-valuetext={sel != null ? colLabelOf(ds, v, ks[sel]) : '未選択'} onPointerUp={pick} onKeyDown={key}>
+        aria-valuetext={sel != null ? (data.colLabels?.get(ks[sel]) ?? colLabelOf(ds, v, ks[sel])) : '未選択'} onPointerUp={pick} onKeyDown={key}>
         {ks.map((k, n) => {
           const vs = top.map((g) => val(byId.get(g.id)?.c.get(k)));
           // その日にマイナスの項目があれば、その日の柱は分けない（斜線。構成比を出さない）
@@ -264,10 +265,10 @@ function DailyCols({ data, top, val, live, onOpen }: {
           );
         })}
       </div>
-      <div className="cdl">{ks.map((k, n) => <span key={k}>{n % step === 0 ? colLabelOf(ds, v, k).replace(/\(.*$/, '').split('〜')[0] : ''}</span>)}</div>
+      <div className="cdl">{ks.map((k, n) => <span key={k}>{n % step === 0 ? (data.colLabels?.get(k) ?? colLabelOf(ds, v, k)).replace(/\(.*$/, '').split('〜')[0] : ''}</span>)}</div>
       {sel != null && (
-        <div className="cdsel"><b>{colLabelOf(ds, v, ks[sel])}</b>
-          <button onClick={() => onOpen(ks[sel])}>その日のグラフ ›</button>
+        <div className="cdsel"><b>{(data.colLabels?.get(ks[sel]) ?? colLabelOf(ds, v, ks[sel]))}</b>
+          <button onClick={() => onOpen(ks[sel])}>その{v.axis === 'date' && v.dg === 'w' ? '週' : v.axis === 'date' && v.dg === 'm' ? '月' : '日'}のグラフ ›</button>
           <button className="ib sm" aria-label="選ぶのをやめる" onClick={() => setSel(null)}>×</button></div>
       )}
     </>

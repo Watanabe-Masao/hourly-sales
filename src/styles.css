@@ -936,3 +936,6 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .cvc i.nr { height: 30%; background: none; border: 1.5px dashed var(--mut); border-bottom: 0; }
 .cvc i.zr { height: 2px !important; }
 .cvl i.nr { background: none; border: 1.5px dashed var(--mut); }
+
+/* 日の並べ方（表の上） */
+.seg.tgr { margin: 6px 12px 0; }
