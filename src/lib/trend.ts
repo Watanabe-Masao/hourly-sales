@@ -44,15 +44,9 @@ export function weekLabel(w: Week, short = false): string {
  *  s：同曜日別（選んだ区間と同じ曜日の区間を、1週ずつさかのぼる。選んだのが7日より短いときだけ）
  *  w：週別（最後の日から7日ずつさかのぼる。選んだのが7日以上のときだけ。7日ちょうどなら同曜日別と同じなので週別だけ）
  */
-export type TrendMode = 'd' | 's' | 'w';
+export { trendModes, type TrendMode } from './period';
+import type { TrendMode } from './period';
 export const TREND_LABEL: Record<TrendMode, string> = { d: '日別', s: '同曜日別', w: '週別' };
-/** 選んだ区間（暦の日。はじめ〜おわり）で意味のある並べ方。先頭が既定 */
-export function trendModes(cal: string[]): TrendMode[] {
-  if (!cal.length) return ['w', 'd'];
-  const span = dayNo(cal[cal.length - 1]) - dayNo(cal[0]) + 1;
-  return span < 7 ? ['s', 'd'] : ['w', 'd'];
-}
-
 /** 日別：最後の日（end）から1日ずつさかのぼる。データの最初の日より前は入れない。記録の無い日も枠として残す */
 export function dayBlocks(dates: { ymd: string }[], end: number, max = 14): Week[] {
   if (!dates.length || !dates[end]) return [];

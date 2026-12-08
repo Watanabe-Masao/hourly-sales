@@ -34,20 +34,25 @@ describe('日付の表示', () => {
   });
 });
 
-import { trendBlocks, TREND_MAX } from '../lib/period';
+import { trendBlocks } from '../lib/period';
 describe('推移のまとまり', () => {
   const ds = { dates: Array.from({ length: 120 }, (_, i) => { const d = new Date(Date.UTC(2025, 9, 1 + i)); return { ymd: d.toISOString().slice(0, 10), label: '' }; }) } as never;
-  it('7日の期間なら、7日ずつ前の同じ曜日の並び。古い順・上限あり', () => {
+  it('7日以上は週別：最後の日から7日ずつ前。古い順・8週まで', () => {
     const r = trendBlocks(ds, { period: 'custom', from: 104, to: 110 });
-    expect(r[r.length - 1]).toEqual({ k: 0, dates: [104, 105, 106, 107, 108, 109, 110], shift: 0 });
-    expect(r[r.length - 2]).toEqual({ k: 1, dates: [97, 98, 99, 100, 101, 102, 103], shift: 7 });
-    expect(r.length).toBe(TREND_MAX);
+    expect(r[r.length - 1]).toMatchObject({ k: 0, dates: [104, 105, 106, 107, 108, 109, 110], shift: 0 });
+    expect(r[r.length - 2]).toMatchObject({ k: 1, dates: [97, 98, 99, 100, 101, 102, 103], shift: 7 });
+    expect(r.length).toBe(8);
   });
-  it('1日なら同じ曜日の日、10日なら14日ずつ前。データの始まりより前にかかるまとまりは出さない', () => {
+  it('1日なら同曜日別（同じ曜日の日）、10日なら週別（7日ずつ）。データの始まりより前にかかるまとまりは出さない', () => {
     expect(trendBlocks(ds, { period: 'custom', from: 20, to: 20 }).map((b) => b.dates[0])).toEqual([6, 13, 20]);
     const r = trendBlocks(ds, { period: 'custom', from: 30, to: 39 });
-    expect(r.map((b) => b.dates[0])).toEqual([2, 16, 30]);
-    expect(r[0].dates.length).toBe(10);
+    expect(r.map((b) => b.dates[0])).toEqual([5, 12, 19, 26, 33]);
+    expect(r[0].dates.length).toBe(7);
     expect(trendBlocks(ds, { period: 'custom', from: 5, to: 11 }).map((b) => b.dates.length)).toEqual([7]);
+  });
+  it('日別は最後の日から1日ずつ14日。3日の区間で日別を選べる・週別は選べない（同曜日別に戻る）', () => {
+    const d = trendBlocks(ds, { period: 'custom', from: 40, to: 42, tm: 'd' });
+    expect(d.map((b) => b.dates[0])).toEqual(Array.from({ length: 14 }, (_, i) => 29 + i));
+    expect(trendBlocks(ds, { period: 'custom', from: 40, to: 42, tm: 'w' }).map((b) => b.dates.length)).toEqual(Array(6).fill(3));
   });
 });
