@@ -26,7 +26,7 @@ import { HeatDrill, discRow, halfOf } from './HeatDrill';
 import { hasNeg, NEG_NOTE } from '../../lib/net';
 import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, share, shareBy } from '../../lib/metrics';
 import { CmpView } from './CmpView';
-import { buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
+import { buckets, calendarOf, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -321,15 +321,15 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
       {vw === 'd' && (
         <section className="ch gb">
           <h4>どの日に売れたか<small>{hLabel(dsc.hours, ds.hours)}・{mi ? '金額' : '数量'}</small></h4>
-          {dIdx.length > 7 && (
+          {dIdx.length > 1 && (
             <div className="gbq" role="group" aria-label="並べ方">
               {(['d', 'w', 'm'] as const).map((g) => <button key={g} aria-pressed={dg === g} onClick={() => { setDrag(null); setGPeek(null); setDg(g); }}>{GRAIN_LABEL[g]}</button>)}
             </div>
           )}
           {hlChip}
-          {dg !== 'd' && dIdx.length > 7 ? (() => {
+          {dg !== 'd' && dIdx.length > 1 ? (() => {
             // 週・月にまとめる（CA04）。値はまとまりの日の和。記録のある日が無いまとまりは 0 ではなく「記録なし」
-            const bs = buckets(ds, dIdx, dg);
+            const bs = buckets(ds, calendarOf(ds, dIdx), dg);
             const recN = (b: Bucket) => b.dates.filter((k) => dayState(ds, sc.store, k) === 'rec').length;
             const val = (b: Bucket) => (recN(b) ? b.dates.reduce((t, k) => t + serD[k][mi], 0) : undefined);
             const selS = new Set(dsc.dates);

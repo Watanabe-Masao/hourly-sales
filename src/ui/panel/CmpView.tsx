@@ -23,7 +23,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.dates, sc.store, sc.node), [ds, v.cmp, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
   // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
-  const g = v.cg ?? 'h';
+  const g = v.cg ?? 'h', cs = v.cs ?? 'auto';
   const sq = g === 'h' ? sideHoursSql : sideDaysSql;
   const q = useSql(sides ? [sq(ds, c, sides.curNode, sides.cur, sc.hours, cond, 'cur'), sq(ds, c, sides.baseNode, sides.base, sc.hours, cond, 'base')] : null,
     ([a, b]) => ({ cur: a as unknown as Row[], base: b as unknown as Row[] }));
@@ -55,22 +55,30 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const scale = (m: Map<number, number>, k: number) => new Map([...m].map(([h, x]) => [h, x * k]));
   const A = d ? sum(d.cur) * kA : 0, B = d ? sum(d.base) * kB : 0;
   const hc = d ? scale(byH(d.cur), kA) : new Map<number, number>(), hb = d ? scale(byH(d.base), kB) : new Map<number, number>();
-  // 並べる枠（slot）：時間帯なら同じ時台どうし。日・週・月なら、それぞれの側の日をまとまりに分け、何番目どうしで並べる
-  // （前週なら「今週の1日目と前週の1日目」。項目・店なら同じ日どうし）。片方に無い枠は「記録なし」（0 にしない）
-  type Slot = { key: string; label: string; x: number | null; y: number | null; tick: string };
-  // 並べたまとまりの日数が1組でも違えば（4日の週と7日の週など）、どのまとまりも1日平均にそろえる（1つのグラフに合計と平均を混ぜない）
-  let slotAvg = false;
+  // 並べる枠（slot）：時間帯なら同じ時台どうし。日・週・月は、それぞれの側の暦で先に枠を作り、何番目どうしで並べる
+  // （前週なら「今週の1日目と前週の1日目」。項目・店なら同じ日どうし）。記録の無い枠も消さない（消すと何番目がずれる。UI72-01）。
+  // 枠に記録のある日が無ければ「記録なし」（0 にしない）
+  type Slot = { key: string; label: string; x: number | null; y: number | null; nx: number; ny: number; span: number; tick: string };
+  // 合計か1日平均か（UI72-05）。自動：並べた枠の記録のある日の数が1組でも違えば、どの枠も1日平均（1つのグラフに合計と平均を混ぜない）
+  let slotAvg = false, slotUneven = false;
   const slots: Slot[] = (() => {
-    if (g === 'h') return sc.hours.map((h) => ({ key: String(h), label: `${h}時台`, x: hc.get(h) ?? 0, y: hb.get(h) ?? 0, tick: h % 2 ? '' : String(h >= 24 ? h - 24 : h) }));
+    if (g === 'h') return sc.hours.map((h) => ({ key: String(h), label: `${h}時台`, x: hc.get(h) ?? 0, y: hb.get(h) ?? 0, nx: 0, ny: 0, span: 0, tick: h % 2 ? '' : String(h >= 24 ? h - 24 : h) }));
     const dc = d ? byH(d.cur) : new Map<number, number>(), db = d ? byH(d.base) : new Map<number, number>();
-    const bc = buckets(ds, [...new Set(sides.cur.map((x) => x % SD))], g), bb = buckets(ds, [...new Set(sides.base.map((x) => x % SD))], g);
-    // 1日平均にそろえるときは、まとまりの記録のある日の数で割る（UI71-01 と同じ尺度）
+    const rc = new Set(sides.cur.map((x) => x % SD)), rb = new Set(sides.base.map((x) => x % SD));
+    const bc = buckets(ds, sides.curYmds, g), bb = buckets(ds, sides.baseYmds, g);
+    const recN = (b: Bucket | undefined, r: Set<number>) => (b ? b.dates.filter((k) => r.has(k)).length : 0);
     const n = Math.max(bc.length, bb.length);
-    slotAvg = !sides.perDay && Array.from({ length: n }, (_, i) => i).some((i) => bc[i] && bb[i] && bc[i].dates.length !== bb[i].dates.length);
-    const val = (b: Bucket | undefined, m: Map<number, number>) => (!b ? null : b.dates.reduce((t, k) => t + (m.get(k) ?? 0), 0) / (sides.perDay || slotAvg ? b.dates.length : 1));
+    slotUneven = Array.from({ length: n }, (_, i) => i).some((i) => recN(bc[i], rc) && recN(bb[i], rb) && recN(bc[i], rc) !== recN(bb[i], rb));
+    slotAvg = cs === 'avg' || (cs !== 'sum' && (sides.perDay || slotUneven));
+    const val = (b: Bucket | undefined, m: Map<number, number>, r: Set<number>) => {
+      const k = recN(b, r);
+      if (!b || !k) return null;
+      const t = b.dates.filter((x) => r.has(x)).reduce((s, x) => s + (m.get(x) ?? 0), 0);
+      return slotAvg ? t / k : t;
+    };
     return Array.from({ length: n }, (_, i) => {
       const a = bc[i], b = bb[i], la = a ? a.label + (a.partial ? '（一部）' : '') : '—', lb = b ? b.label + (b.partial ? '（一部）' : '') : '—';
-      return { key: String(i), label: la === lb ? la : `${la}／${lb}`, x: val(a, dc), y: val(b, db), tick: n > 10 && i % 2 ? '' : (a ?? b)!.label.split('〜')[0] };
+      return { key: String(i), label: la === lb ? la : `${la}／${lb}`, x: val(a, dc, rc), y: val(b, db, rb), nx: recN(a, rc), ny: recN(b, rb), span: (a ?? b)!.span, tick: n > 10 && i % 2 ? '' : (a ?? b)!.label.split('〜')[0] };
     });
   })();
   const rg = signedRange(slots.flatMap((s) => [s.x ?? 0, s.y ?? 0]));
@@ -100,7 +108,13 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         <div className="gbq cvg" role="group" aria-label="並べ方">
           {(['h', 'd', 'w', 'm'] as const).map((k) => <button key={k} aria-pressed={g === k} onClick={() => set({ cg: k })}>{k === 'h' ? '時間帯' : GRAIN_LABEL[k]}</button>)}
         </div>
-        {slotAvg && <p className="gbn neg">並べたまとまりの日数が違う組があるので、棒と表はどのまとまりも1日平均（記録のある日あたり）です。上の合計とは尺度が違います</p>}
+        {g !== 'h' && (
+          <div className="gbq cvg" role="group" aria-label="枠の値">
+            {(['auto', 'sum', 'avg'] as const).map((k) => <button key={k} aria-pressed={cs === k} onClick={() => set({ cs: k })}>{k === 'auto' ? '自動' : k === 'sum' ? '合計' : '1日平均'}</button>)}
+          </div>
+        )}
+        {g !== 'h' && slotAvg && <p className="gbn">棒と表は、どの枠も1日平均（記録のある日あたり）です{cs === 'auto' ? '（記録のある日の数が違う組があるため）' : ''}。上の数字とは尺度が違うことがあります</p>}
+        {g !== 'h' && !slotAvg && slotUneven && <p className="gbn neg">記録のある日の数が違う枠があります。合計は日数の違いも含みます（1日平均で見るときは「1日平均」）</p>}
         {g !== 'h' && <p className="gbn">{g === 'd' ? '日' : g === 'w' ? '週（月曜はじまり）' : '月'}のまとまりを、それぞれの側の何番目どうしで並べています{c.k === 'node' || c.k === 'store' ? '（同じ日付）' : ''}。日数が足りないまとまりは「一部」</p>}
         <div className="cvb" role="img" aria-label={`${g === 'h' ? '時台' : GRAIN_LABEL[g]}に今と${name}を並べた棒`}>
           {slots.map((s) => (
@@ -116,11 +130,11 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         <details className="ctd">
           <summary>表で見る（{g === 'h' ? '時台ごと' : GRAIN_LABEL[g]}{slotAvg ? '・1日平均' : ''}）</summary>
           <table className="ctb">
-            <thead><tr><th>{longDiff ? '1日平均' : ''}</th><th>今</th><th>相手</th><th>差</th></tr></thead>
+            <thead><tr><th>{longDiff || slotAvg ? '1日平均' : ''}</th><th>今</th><th>相手</th><th>差</th>{g !== 'h' && <th>記録のある日</th>}</tr></thead>
             <tbody>
               {slots.map((s) => (
                 <tr key={s.key}><th>{s.label}</th><td>{s.x == null ? <small className="mut">記録なし</small> : fmt(s.x)}</td><td>{s.y == null ? <small className="mut">記録なし</small> : fmt(s.y)}</td>
-                  <td>{s.x == null || s.y == null ? '—' : `${s.x - s.y > 0 ? '＋' : s.x - s.y < 0 ? '−' : '±'}${fmt(Math.abs(s.x - s.y))}`}</td></tr>
+                  <td>{s.x == null || s.y == null ? '—' : `${s.x - s.y > 0 ? '＋' : s.x - s.y < 0 ? '−' : '±'}${fmt(Math.abs(s.x - s.y))}`}</td>{g !== 'h' && <td><small>今 {s.nx}・相手 {s.ny}／{s.span}日</small></td>}</tr>
               ))}
             </tbody>
           </table>

@@ -75,6 +75,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 //  ・項目：同じ店×日で、項目だけを替える
 import type { Node } from './scope';
 import type { Cond } from './cond';
+import { calendarOf } from './grain';
 
 export type Cmp =
   | { k: 'off' }
@@ -103,6 +104,7 @@ export type Sides = {
   /** 数えた日の数（店をまたいで同じ日は1日） */ curDays: number; baseDays: number;
   /** 組にできた日の数・組にしたかった日の数・すべての店×日が組になったか（相対・店のとき。ほかは null） */ pairs: { n: number; want: number; full: boolean } | null;
   /** 相手の日の表示 */ baseDates: number[];
+  /** それぞれの側の暦の日（記録の無い日も入る）。日・週・月の枠はこれで決める（UI72-01） */ curYmds: string[]; baseYmds: string[];
   /** 長さの違う期間：差・増減率・時台ごとの棒と表を、どれも1日平均（記録のある日あたり）でそろえる（UI71-01） */ perDay: boolean;
   /** 相手が基準の内訳（全店と個店・部門とその中の商品など）。別々のものどうしではない（UI71-05） */ part: 'base-in-cur' | 'cur-in-base' | null;
 };
@@ -140,8 +142,9 @@ export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, no
   const has = storeDays(ds);
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
-  const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs']): Sides => ({
-    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs,
+  const curYmds = calendarOf(ds, dates);
+  const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds): Sides => ({
+    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs, curYmds, baseYmds,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
     perDay: c.k === 'dates' && daysOf(cur) !== daysOf(base) && daysOf(cur) > 0 && daysOf(base) > 0,
     part: c.k === 'store' ? (store < 0 ? 'base-in-cur' : null) : c.k === 'node' ? (covers(node, c.node) ? 'base-in-cur' : covers(c.node, node) ? 'cur-in-base' : null) : null,
@@ -155,11 +158,13 @@ export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, no
   };
   if (c.k === 'rel') {
     const p = comparePairs(ds, dates, c.mode, store);
-    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have });
+    const span = curYmds.length ? Math.round((Date.parse(curYmds[curYmds.length - 1]) - Date.parse(curYmds[0])) / 864e5) + 1 : 0;
+    const sh = shiftOf(c.mode, span);
+    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have }, curYmds.map((y) => addDays(y, -sh)));
   }
   if (c.k === 'dates') {
     const other = periodDates(ds, c.period);
-    return mk(rec(stores, dates), rec(stores, other), node, null);
+    return mk(rec(stores, dates), rec(stores, other), node, null, calendarOf(ds, other));
   }
   if (c.k === 'store') {
     if (c.store < 0 || c.store >= ds.stores.length) return null;
