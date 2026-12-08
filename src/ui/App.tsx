@@ -41,7 +41,7 @@ import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
 
 
-import { useTable, useCompare, useCmpRow } from './useTable';
+import { useTable, useCompare, useCmpRow, readyOf } from './useTable';
 import { cmpKey, cmpLabel, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpSheet } from './CmpSheet';
 import { GRAIN_LABEL } from '../lib/grain';
@@ -95,7 +95,11 @@ function Main({ onImport }: { onImport: () => void }) {
   const bq = useCompare();
   const cr = useCmpRow();
   const base = bq.data;
-  const data = tq.data;
+  // 表の数字・見出し・操作は、いつも同じ指定の集計に属する（UI73b-01）。
+  // ready：今の指定の集計がそろった（表・並べる相手・項目を並べる行のどれも新しい・失敗していない）。そろうまで、上の帯は描かず、マスは開かない
+  const ready = readyOf(tq, bq.off ? undefined : bq, cr);
+  // 集計に失敗したら、前の結果を今の数字として出さない（T73b-04）
+  const data = tq.error ? null : tq.data;
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [cal, setCal] = useState<CalTab | null>(null);
   // 重なり画面の積み重ね：閉じると、開いた元の画面へ戻る
@@ -183,6 +187,8 @@ function Main({ onImport }: { onImport: () => void }) {
   const tableHours = useMemo(() => frameHours(ds, v), [ds, v.h1, v.h2]); // eslint-disable-line react-hooks/exhaustive-deps
   const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
+    // 集計中は開かない（前の並べ方の列の番号を、今の並べ方の列として読まないため。UI73b-01・T73b-01）
+    if (!ready) { toast('集計中です。終わってから開いてください'); return; }
     // 記録のある日が無い列（記録の無い週など）は開かない。空の範囲で開くと、全期間などに広がる経路があるため（UI73-01）。
     // 表・上の帯（日ごとの柱）から開くときは、ここを通る
     if (colKey != null && (v.axis === 'date' || v.axis === 'trend')) {
@@ -462,7 +468,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       {/* 条件を変えて、今の条件の結果がまだ来ていない間は、表を薄くして触れなくする（前の条件の数字を、今の条件の数字として見せない） */}
-      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) || cr.stale ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale) || cr.stale} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) || cr.stale ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale) || cr.stale} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' || !ready ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : ready ? base : null} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
       {mg && !pageOpen && <MergeBar ids={picked} onDone={() => setPicked([])} onClose={() => setMg(false)} onList={() => setGrp(true)} />}
       </div>
       <TargetCtx.Provider value={target}>
@@ -490,7 +496,7 @@ function Main({ onImport }: { onImport: () => void }) {
       <PageCtx.Provider value={true}>
       <PageNavCtx.Provider value={{ back: pop, exit: exitAll, bare: ovs.length === 1 }}>
       {top?.k === 'cell' && top.root && ovs.length === 1 && data && bandSame && (
-        <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(exKey(data.level, id))} onCell={openCell} />
+        ready ? <Band data={data} colors={colors} onTap={bandTap} onPeek={(id) => peekRow(exKey(data.level, id))} onCell={openCell} /> : <p className="mut pad bandwait">集計中…（終わるまで上の帯は出しません）</p>
       )}
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>

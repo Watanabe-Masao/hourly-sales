@@ -127,7 +127,7 @@ export function shapeCompare(res: { id: unknown; q: number; a: number; disc: num
 
 export type TableRow = { id: number; t: Cell; c: Map<number, Cell>; ex: 'own' | 'anc' | null };
 /** colLabels：列の名前。集計した時の指定で作り、結果と一組で持つ（並べ方を変えた直後に、前の数字へ新しい見出しが付かないように。UI73-02） */
-export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[]; colLabels?: Map<number, string> };
+export type TableData = { level: number; rows: TableRow[]; tot: Cell; totCol: Map<number, Cell>; colKeys: number[]; colLabels?: Map<number, string>; /** 集計した時の指定（列の番号・見出し・開く範囲は、この指定で読む） */ view?: View };
 type Res = { id: number; k: number; x?: boolean | number; q: number; a: number; disc: number; dx: number };
 
 /**
@@ -160,7 +160,7 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else if (v.axis === 'trend') colKeys = trendBlocks(ds, v).map((b) => b.k);
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
-  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys, colLabels: new Map(colKeys.map((k) => [k, colLabelOf(ds, v, k)])) };
+  return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys, colLabels: new Map(colKeys.map((k) => [k, colLabelOf(ds, v, k)])), view: v };
 }
 
 /** 並べ替え（降順→昇順→解除） */

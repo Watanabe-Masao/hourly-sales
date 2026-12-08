@@ -99,3 +99,11 @@ export function useCmpRow(): SqlState<CmpRow> & { stale: boolean } {
   }, [ds, v]);
   return { ...q, data: sqls && q.fresh ? q.data : null, stale: !!sqls && (q.loading || !q.fresh) };
 }
+
+type Part = { stale: boolean; error: string | null };
+/**
+ * 表の数字・見出し・操作が、同じ今の指定の集計に属しているか（UI73b-01）。表・並べる相手・項目を並べる行のどれかが
+ * 集計中・失敗なら false（上の帯は描かず、マスは開かず、差は出さない）。cmp は並べていないとき undefined
+ */
+export const readyOf = (table: Part, cmp: Part | undefined, row: Part): boolean =>
+  !table.stale && !table.error && (!cmp || (!cmp.stale && !cmp.error)) && !row.stale && !row.error;
