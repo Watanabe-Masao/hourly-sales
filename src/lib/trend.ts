@@ -31,10 +31,55 @@ export function weekBlocks(dates: { ymd: string }[], end: number, max = 8): Week
   return out;
 }
 
-/** 週の名前（最初の日〜最後の日） */
+/** まとまりの名前（最初の日〜最後の日。1日なら曜日つき） */
 export function weekLabel(w: Week, short = false): string {
   const md = (n: number) => { const d = new Date(n * 86400000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+  if (w.from === w.to) return short ? md(w.from) : `${md(w.from)}(${'日月火水木金土'[new Date(w.from * 86400000).getUTCDay()]})`;
   return short ? md(w.from) : `${md(w.from)}〜${md(w.to)}`;
+}
+
+/**
+ * 推移の並べ方。
+ *  d：日別（選んだ期間の最後の日から1日ずつさかのぼる）
+ *  s：同曜日別（選んだ区間と同じ曜日の区間を、1週ずつさかのぼる。選んだのが7日より短いときだけ）
+ *  w：週別（最後の日から7日ずつさかのぼる。選んだのが7日以上のときだけ。7日ちょうどなら同曜日別と同じなので週別だけ）
+ */
+export type TrendMode = 'd' | 's' | 'w';
+export const TREND_LABEL: Record<TrendMode, string> = { d: '日別', s: '同曜日別', w: '週別' };
+/** 選んだ区間（暦の日。はじめ〜おわり）で意味のある並べ方。先頭が既定 */
+export function trendModes(cal: string[]): TrendMode[] {
+  if (!cal.length) return ['w', 'd'];
+  const span = dayNo(cal[cal.length - 1]) - dayNo(cal[0]) + 1;
+  return span < 7 ? ['s', 'd'] : ['w', 'd'];
+}
+
+/** 日別：最後の日（end）から1日ずつさかのぼる。データの最初の日より前は入れない。記録の無い日も枠として残す */
+export function dayBlocks(dates: { ymd: string }[], end: number, max = 14): Week[] {
+  if (!dates.length || !dates[end]) return [];
+  const no = dates.map((d) => dayNo(d.ymd));
+  const out: Week[] = [];
+  for (let k = 0; k < max; k++) {
+    const n = no[end] - k;
+    if (n < no[0]) break;
+    const i = no.indexOf(n);
+    out.unshift({ dates: i >= 0 ? [i] : [], from: n, to: n });
+  }
+  return out;
+}
+
+/** 同曜日別：選んだ区間（cal。7日より短い）と同じ曜日の区間を、1週ずつさかのぼる。とびとびの日は、その日だけ */
+export function sameDowBlocks(dates: { ymd: string }[], cal: string[], max = 8): Week[] {
+  if (!dates.length || !cal.length) return [];
+  const no = dates.map((d) => dayNo(d.ymd)), idx = new Map(no.map((n, i) => [n, i]));
+  const days = cal.map(dayNo), a = days[0], b = days[days.length - 1];
+  const out: Week[] = [];
+  for (let k = 0; k < max; k++) {
+    if (a - 7 * k < no[0]) break;
+    const ds: number[] = [];
+    for (const n of days) { const i = idx.get(n - 7 * k); if (i != null) ds.push(i); }
+    out.unshift({ dates: ds, from: a - 7 * k, to: b - 7 * k });
+  }
+  return out;
 }
 
 export type Move = {
