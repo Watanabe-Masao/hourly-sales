@@ -571,7 +571,13 @@ function Main({ onImport }: { onImport: () => void }) {
           {trendModes(vsel.calendar).map((k) => <button key={k} aria-pressed={trendModeOf(vsel.calendar, v.tm) === k} onClick={() => set({ tm: k })}>{TREND_LABEL[k]}</button>)}
         </div>
       )}
-      {/* 日・週・月は期間の長さで決める（lib/grain.ts autoGrain）。合計・1日平均や列の並びのボタンは置かない（意味の無い選択肢を出さない） */}
+      {/* 見るの表の列：日付（範囲の中の日ごと）・時間帯・店。数字のすぐ上で切り替える（表の設定には置かない。同じボタンを2か所に置かない） */}
+      {mode === 'see' && (
+        <div className="seg tgr axq" role="group" aria-label="表の列">
+          {([['date', '日付'], ['hour', '時間帯'], ['store', '店']] as const).map(([x, l]) => <button key={x} aria-pressed={v.axis === x} onClick={() => changeView(`列を${l}にしました`, () => set({ axis: x, store: x === 'store' ? -1 : v.store }))}>{l}</button>)}
+        </div>
+      )}
+      {/* 日付の列はいつも日ごと。週・月は推移（lib/grain.ts dateCols）。合計・1日平均や列の並びのボタンは置かない（意味の無い選択肢を出さない） */}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">
           <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。表の「計」の下に、相手の行と差（今−相手）の行を出しています（同じ店・期間・時間帯・列）。行ごとの差は、行の中身が違うため出しません{cmpNow.k === 'node' && !sameNode(cmpNow.node, curNode) && (coversNode(ds, curNode, cmpNow.node) ? `。${cmpName}は今（${nodeName(ds, curNode)}）の内訳です（別々のものどうしではありません）` : coversNode(ds, cmpNow.node, curNode) ? `。今（${nodeName(ds, curNode)}）は${cmpName}の内訳です` : '')}</>

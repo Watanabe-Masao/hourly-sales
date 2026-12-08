@@ -96,7 +96,8 @@ export function dateCols(ds: Dataset, v: { axis: string; dg?: Grain; period: str
   if (!m) dcCache.set(ds, (m = new Map()));
   const hit = m.get(key);
   if (hit) return hit;
-  const cal = selOfView(ds, v).calendar, g = v.dg ?? autoGrain(ds, cal);
+  // 見るの表の日付の列は、いつも日ごと（範囲の中の内訳）。週・月にまとめて並べるのは推移のもの（見るに時間の流れを混ぜない）
+  const cal = selOfView(ds, v).calendar, g = v.dg ?? 'd';
   const bs = buckets(ds, cal, g);
   const colOf = new Map<number, number>();
   bs.forEach((b, k) => b.dates.forEach((d) => colOf.set(d, k)));
