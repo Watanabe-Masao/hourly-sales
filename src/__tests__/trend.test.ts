@@ -97,6 +97,8 @@ describe('記録の欠けた週', () => {
     expect([t.have, t.full, t.ok]).toEqual([[14, 13], 14, [true, false]]);
     const p = t.pair(1)!;
     expect(p.n).toBe(13);
+    // そろう分の日の数（1日平均の分母）：店0 は7日そろい、店1 も水曜以外はそろうので、曜日は7つ（UI74-10）
+    expect(p.days).toBe(7);
     expect(p.tot).toEqual([2600, 2600]); // 1週目からも、店1 の水曜を外して比べる
     expect(p.kid(1)).toEqual([1300, 1300]);
     expect(moveOf(t.tot, t.ok, p.tot)!.diff).toBe(0);
@@ -144,5 +146,16 @@ describe('構成比の並び', () => {
     expect(t.tot).toEqual([150, 50]);
     expect(t.neg).toEqual([false, true]);
     expect(t.pair(1)!.neg).toBe(true);
+  });
+});
+
+describe('推移の1日平均（UI74-10）', () => {
+  it('ある曜日が両方の店で片方の週だけ欠けると、そろう分の日は6日', () => {
+    const ds = days('2025-12-01', 14);
+    const w = weekBlocks(ds, 13);
+    const skip: [number, number][] = [[9, 0], [9, 1]];
+    const rows = w.flatMap((x) => x.dates).flatMap((d) => [0, 1].flatMap((s) => (skip.some(([sd, ss]) => sd === d && ss === s) ? [] : [{ k: 1, x: d, s, q: 1, a: 100 }])));
+    const t = shapeTrend(rows, haveAll(w, [0, 1], skip), w, ds, 1);
+    expect(t.pair(1)!.days).toBe(6);
   });
 });

@@ -3,6 +3,8 @@ import { metricVal, discRate, type Cell } from './agg';
 import { hn } from './period';
 
 export const fmtInt = (v: number) => Math.round(v).toLocaleString('ja-JP');
+/** 数量：整数ならそのまま、1日平均など小数なら小数で（7日で3個＝0.43。0 に丸めない。UI74-06） */
+export const fmtQty = (v: number) => (Number.isInteger(v) ? fmtInt(v) : Math.abs(v) < 10 ? v.toFixed(2) : Math.abs(v) < 100 ? v.toFixed(1) : fmtInt(v));
 
 /** 金額の表示（千円／円） */
 export const money = (v: number, unit: View['unit'], suffix = true) =>
@@ -14,6 +16,7 @@ export function cellMain(c: Cell, v: View): string {
   if (x == null || !Number.isFinite(x)) return '';
   if (v.metric === 'a' || v.metric === 'd') return money(x, v.unit, false);
   if (v.metric === 'l') return hn(x);
+  if (v.metric === 'q') return fmtQty(x);
   return fmtInt(x);
 }
 
@@ -25,13 +28,14 @@ export function cellSub(c: Cell, v: View, which: 'sub' | 'sub2' = 'sub'): string
   if (x == null || !Number.isFinite(x)) return '';
   if (m === 'a') return money(x, v.unit, true);
   if (m === 'd') return `値引${money(x, v.unit, true)}`;
-  if (m === 'q') return `${fmtInt(x)}点`;
+  if (m === 'q') return `${fmtQty(x)}点`;
   if (m === 'p') return `${fmtInt(x)}円`;
   return `最終${hn(x)}`;
 }
 
 export const rateTxt = (c: Cell) => { const r = discRate(c); return r == null ? '' : (r * 100).toFixed(1) + '%'; };
-export const unitLabel = (v: View) => (v.metric === 'l' ? '中央値' : v.metric === 'q' ? '点' : v.metric === 'p' ? '円' : v.unit === 'k' ? '千円' : '円');
+/** 単位。1日平均のときは、足せる量に「/日」（UI74-07） */
+export const unitLabel = (v: View) => { const d = v.per === 'day' && (v.metric === 'a' || v.metric === 'q' || v.metric === 'd') ? '/日' : ''; return v.metric === 'l' ? '中央値' : (v.metric === 'q' ? '点' : v.metric === 'p' ? '円' : v.unit === 'k' ? '千円' : '円') + d; };
 export const metricLabel: Record<View['metric'], string> = { a: '金額', q: '数量', p: '単価', d: '値引', l: '最終販売' };
 
 /** 最終販売の大きい数字・小さい数字の意味（画面に書き添える。metrics.ts の lastAgg・lastRange） */

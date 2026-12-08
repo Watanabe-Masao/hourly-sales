@@ -39,4 +39,22 @@ describe('画面は指標を自分で計算しない', () => {
     });
     expect(bad).toEqual([]);
   });
+  it('合計・1日平均は metrics.ts の scaled・shownCell だけで計算する。画面で日数で割らない（UI74：二重の割り算を防ぐ）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) s.split('\n').forEach((l, i) => {
+      if (/perDayCell\(|\/\s*(recDays\(|hDays\b|hDen\b|recN\(|n\b(?!\w))/.test(l) && !/\/\/|\/\*/.test(l.trim().slice(0, 2))) bad.push(`${p}:${i + 1}: ${l.trim().slice(0, 80)}`);
+    });
+    expect(bad).toEqual([]);
+  });
+  it('推移の分母は、その結果を問い合わせたときの週・店から数える。今の条件（sc・dsc・外の weeks）を混ぜない（UI74b-01）', () => {
+    const { s } = all.find((x) => x.p.endsWith('CellPanel.tsx'))!;
+    const i = s.indexOf("{vw === 't' && (() => {"), j = s.indexOf('})()}', i);
+    const seg = s.slice(i, j);
+    expect(seg).toContain('const weeks = td.weeks');
+    expect(seg.match(/recDays\([^)]*\)/g)).toEqual(['recDays(ds, td.store, w.dates)']);
+    expect(/\b(sc|dsc)\.(store|hours)\b/.test(seg)).toBe(false);
+    // 失敗・集計中・古い結果は描かない（UI74b-01）
+    expect(seg).toContain('if (tq.error) return');
+    expect(seg).toContain('if (tq.loading || !tq.fresh || !td || !t || stale || !data) return');
+  });
 });

@@ -75,6 +75,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 import type { Node } from './scope';
 import type { Cond } from './cond';
 import { calendarOf, calendarOfPeriod } from './grain';
+import { recDays } from './coverage';
 
 export type Cmp =
   | { k: 'off' }
@@ -109,7 +110,6 @@ export type Sides = {
   /** 相手が基準の内訳（全店と個店・部門とその中の商品など）。別々のものどうしではない（UI71-05） */ part: 'base-in-cur' | 'cur-in-base' | null;
 };
 
-const daysOf = (sds: number[]) => new Set(sds.map((x) => x % SD)).size;
 
 /**
  * 条件を、両方に共通・基準だけ・相手だけに分ける（UI71b-03）。
@@ -144,10 +144,14 @@ export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, no
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
   const curYmds = cal ?? calendarOf(ds, dates);
+  // 1日平均の分母（記録のある日）は、表と同じ coverage.ts の recDays で数える（UI74-08）。
+  // 数えるのは、その側の組（店×日）に入る日だけ（前日・前週なら組にできた日、店を並べるなら両方の店に記録がある日）
+  const recOf = (sds: number[], st: number) => recDays(ds, st, new Set(sds.map((x) => x % SD)));
+  const baseStore = c.k === 'store' ? c.store : store;
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null): Sides => ({
-    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs, curYmds, baseYmds, shift,
+    cmp: c, cur, base, curNode: node, baseNode, curDays: recOf(cur, store), baseDays: recOf(base, baseStore), pairs, curYmds, baseYmds, shift,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
-    perDay: c.k === 'dates' && daysOf(cur) !== daysOf(base) && daysOf(cur) > 0 && daysOf(base) > 0,
+    perDay: c.k === 'dates' && recOf(cur, store) !== recOf(base, baseStore) && recOf(cur, store) > 0 && recOf(base, baseStore) > 0,
     part: c.k === 'store' ? (store < 0 ? 'base-in-cur' : null) : c.k === 'node' ? (covers(node, c.node) ? 'base-in-cur' : covers(c.node, node) ? 'cur-in-base' : null) : null,
   });
   // a が b を含むか（a が b より上の階層。同じものは含まない）

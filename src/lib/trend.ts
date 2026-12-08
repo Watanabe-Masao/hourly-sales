@@ -81,6 +81,7 @@ export function haveSql(sc: Scope, weeks: Week[]): string {
 /** 前の週と、そろう分だけで比べたもの */
 export type Pair = {
   /** 両方の週に記録のある（店×曜日）の数 */ n: number;
+  /** そのうちの曜日の数（＝そろう分の、記録のある日の数。1日平均の分母） */ days: number;
   /** 全体 [前の週, その週] */ tot: [number, number];
   /** 項目ごと [前の週, その週] */ kid: (id: number) => [number, number];
   /** そろう分の中に、マイナスの項目がある（＝構成比を出せない） */ neg: boolean;
@@ -147,7 +148,7 @@ export function shapeTrend(rows: Record<string, unknown>[], have: Record<string,
     const t: [number, number] = [0, 0];
     let ng = false;
     for (const g of cells.values()) { const [p, q] = sum(g); t[0] += p; t[1] += q; if (p < 0 || q < 0) ng = true; }
-    return { n: both.length, tot: t, kid: (id) => { const g = cells.get(id); return g ? sum(g) : [0, 0]; }, neg: ng };
+    return { n: both.length, days: new Set(both.map((c) => c % 7)).size, tot: t, kid: (id) => { const g = cells.get(id); return g ? sum(g) : [0, 0]; }, neg: ng };
   };
   return { tot, kids, have: haveN, exp: expN, full, ok: haveN.map((n, i) => n === expN[i]), neg, pair };
 }

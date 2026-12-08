@@ -419,11 +419,18 @@ function Main({ onImport }: { onImport: () => void }) {
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
       {/* 日の並べ方（日・週・月）を、数字のすぐ上で切り替える（表の設定の奥だけに置かない。UI73-09）。グラフの日別と同じ設定 */}
-      {v.axis === 'date' && (
-        <div className="seg tgr" role="group" aria-label="日の並べ方">
-          {(['d', 'w', 'm'] as const).map((g) => <button key={g} aria-pressed={(v.dg ?? 'd') === g} onClick={() => set({ dg: g })}>{GRAIN_LABEL[g]}</button>)}
+      <div className="tgrr">
+        {v.axis === 'date' && (
+          <div className="seg tgr" role="group" aria-label="日の並べ方">
+            {(['d', 'w', 'm'] as const).map((g) => <button key={g} aria-pressed={(v.dg ?? 'd') === g} onClick={() => set({ dg: g })}>{GRAIN_LABEL[g]}</button>)}
+          </div>
+        )}
+        {/* 合計・1日平均（表・グラフ・並べる欄で共通の設定。足せる量だけに効く。最終販売は対象外） */}
+        <div className="seg tgr" role="group" aria-label="合計か1日平均か">
+          {(['sum', 'day'] as const).map((x) => <button key={x} aria-pressed={(v.per ?? 'sum') === x} disabled={v.metric === 'l'} onClick={() => set({ per: x })}>{x === 'sum' ? '合計' : '1日平均'}</button>)}
         </div>
-      )}
+      </div>
+      {v.per === 'day' && v.metric !== 'l' && <p className="exn">1日平均＝合計 ÷ 記録のある日（列ごと。売れなかった日も入り、記録なし・未取込の日は入りません）。{v.metric === 'p' ? '単価は合計から計算し直すので、1日平均でも同じ値です。' : ''}</p>}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">
           <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。表の「計」の下に、相手の行と差（今−相手）の行を出しています（同じ店・期間・時間帯・列）。行ごとの差は、行の中身が違うため出しません{cmpNow.k === 'node' && !sameNode(cmpNow.node, curNode) && (coversNode(ds, curNode, cmpNow.node) ? `。${cmpName}は今（${nodeName(ds, curNode)}）の内訳です（別々のものどうしではありません）` : coversNode(ds, cmpNow.node, curNode) ? `。今（${nodeName(ds, curNode)}）は${cmpName}の内訳です` : '')}</>
@@ -434,7 +441,7 @@ function Main({ onImport }: { onImport: () => void }) {
               {`・数えた範囲 今 ${base.sides.cur.length}店×日（${base.sides.curDays}日）／相手 ${base.sides.base.length}店×日（${base.sides.baseDays}日）`}
               {base.sides.part === 'base-in-cur' ? `・相手は今の内訳です（別々の店どうしではありません）` : ''}
               {v.store < 0 && !storeMix(base.sides).sameDays ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
-              　金額の差{base.sides.perDay ? '（1日平均）' : ''} <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
+              　金額の差{base.sides.perDay || v.per === 'day' ? '（1日平均）' : ''} <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
               {base.sides.perDay ? <>（日数が違うので、差の列も1日平均です。今 {money(base.ctot[1], v.unit)}・相手 {money(base.tot[1], v.unit)}）</> : (() => {
               // 数量の分・単価の分（metrics.ts の decompose。足すと金額の差。部門などの単価の分には商品の組み合わせの変化も入る）
               const dc = decompose(base.tot[0], base.tot[1], base.ctot[0], base.ctot[1]);

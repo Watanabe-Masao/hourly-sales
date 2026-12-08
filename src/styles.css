@@ -939,3 +939,5 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 
 /* 日の並べ方（表の上） */
 .seg.tgr { margin: 6px 12px 0; }
+.tgrr { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; }
+.tgrr .seg.tgr { margin: 0; }

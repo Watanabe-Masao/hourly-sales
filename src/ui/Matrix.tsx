@@ -3,6 +3,7 @@ import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond } from '../state/store';
 import { cmpLabel, parseCmp } from '../lib/compare';
+import { shownCell } from '../lib/metrics';
 import { addTo, zero, type Cell } from '../lib/agg';
 import { fmtInt } from '../lib/fmt';
 import { ancestors, matrixSql, nodeName, type Node, type Scope } from '../lib/scope';
@@ -48,7 +49,8 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
   const td = (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls = '', n = 1, mx = max) => {
     const key = `${dl?.join(',') ?? 'all'}|${h}`;
     if (!c) return <td key={key} className={cls} />;
-    const cc: Cell = [c[0] / n, c[1] / n, c[2] / n, c[3] / n];
+    // 曜日ごとの1日平均も、共通の計算（合計 ÷ その曜日の日数。metrics.ts の shownCell）
+    const cc: Cell = (shownCell(c, n, 'day') ?? [0, 0, 0, 0]) as Cell;
     const x = heat && mx > 0 && cc[1] > 0 ? cc[1] / mx : 0;
     return (
       <td key={key} className={cls} data-c="1" data-ds={dl?.join(',')} data-h={h ?? undefined} {...tapRow(() => tap(dl, h))}
