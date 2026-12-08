@@ -82,8 +82,21 @@ export const SCALE: Record<string, { scale: Scale; per: string }> = {
   decomp: { scale: 'sum', per: '1日平均どうしの差を分ける（期間の長さが違うとき）' }, cmpDiff: { scale: 'sum', per: '1日平均どうしで差・増減率（期間の長さが違うとき）' },
   dayAvg: { scale: 'sum', per: 'それ自身が 合計 ÷ 記録のある日' }, lost: { scale: 'est', per: '合計だけ' },
 };
-/** 表の指標（View の metric）を 1日平均 にできるか */
-export const metricScale = (m: 'a' | 'q' | 'd' | 'p' | 'l'): Scale => (m === 'a' || m === 'q' || m === 'd' ? 'sum' : m === 'p' ? 'ratio' : 'stat');
+/** 表の指標（View の metric）と定義の対応。尺度は SCALE だけから引く（分類を別に持たない） */
+export const METRIC_DEF: Record<'a' | 'q' | 'd' | 'p' | 'l', string> = { a: 'amount', q: 'qty', d: 'disc', p: 'price', l: 'lastAgg' };
+export const metricScale = (m: 'a' | 'q' | 'd' | 'p' | 'l'): Scale => SCALE[METRIC_DEF[m]].scale;
+
+/**
+ * 合計・1日平均の共通の計算（UI74：画面で割り算をしない）。元の合計と分母（記録のある日）を別々に持ち、表示する値を選ぶ。
+ * 分母が 0 なら1日平均は算出不可（1日に置きかえない。UI74-04）
+ */
+export type Scaled = { total: number; days: number; avg: M; shown: M };
+export function scaled(total: number, days: number, per: 'sum' | 'day'): Scaled {
+  const avg = days > 0 ? ok(total / days) : no('zero-den');
+  return { total, days, avg, shown: per === 'day' ? avg : ok(total) };
+}
+/** セル（数量・金額・値引）の表示：合計ならそのまま、1日平均なら分母で割る。分母が 0 で1日平均なら null（算出不可） */
+export const shownCell = <T extends number[]>(c: T, days: number, per: 'sum' | 'day'): T | null => (per === 'day' ? perDayCell(c, days) : c);
 /**
  * 1日平均：合計 ÷ 記録のある日。足せる量だけ（ratio・stat に使わない）。記録のある日が 0 なら「—」
  * セル（数量・金額・値引）を丸ごと割るので、同じセルから計算し直す単価・値引率は変わらない

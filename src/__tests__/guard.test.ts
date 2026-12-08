@@ -39,4 +39,11 @@ describe('画面は指標を自分で計算しない', () => {
     });
     expect(bad).toEqual([]);
   });
+  it('合計・1日平均は metrics.ts の scaled・shownCell だけで計算する。画面で日数で割らない（UI74：二重の割り算を防ぐ）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) s.split('\n').forEach((l, i) => {
+      if (/perDayCell\(|\/\s*(recDays\(|hDays\b|hDen\b|recN\(|n\b(?!\w))/.test(l) && !/\/\/|\/\*/.test(l.trim().slice(0, 2))) bad.push(`${p}:${i + 1}: ${l.trim().slice(0, 80)}`);
+    });
+    expect(bad).toEqual([]);
+  });
 });

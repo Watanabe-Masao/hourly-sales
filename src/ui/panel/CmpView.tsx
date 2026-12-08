@@ -5,7 +5,7 @@ import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
 import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from '../../lib/compare';
 import { signedAt, signedRange } from './GraphB';
-import { diffRate, pct } from '../../lib/metrics';
+import { diffRate, pct, scaled } from '../../lib/metrics';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
 import { buckets, calendarOf, calendarOfPeriod, GRAIN_LABEL, shiftBucket, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
@@ -57,10 +57,14 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 今の相手の集計が届くまで、前の相手の数字は出さない（名前だけ新しく、数字が前のまま、を作らない。UI71b-02）
   const d = q.fresh ? q.data : null;
   // 長さの違う期間は、上の数字・差・時台ごとの棒と表をすべて1日平均（記録のある日あたり）にそろえる（UI71-01）
-  const kA = sides.perDay || perDay ? 1 / Math.max(1, sides.curDays) : 1, kB = sides.perDay || perDay ? 1 / Math.max(1, sides.baseDays) : 1;
-  const scale = (m: Map<number, number>, k: number) => new Map([...m].map(([h, x]) => [h, x * k]));
-  const A = d ? sum(d.cur) * kA : 0, B = d ? sum(d.base) * kB : 0;
-  const hc = d ? scale(byH(d.cur), kA) : new Map<number, number>(), hb = d ? scale(byH(d.base), kB) : new Map<number, number>();
+  // 上の数字と、棒・表は、計算の段階から別々に（UI74-03）。
+  //  ・棒・表：利用者の選んだ尺度（合計／1日平均）だけに従う
+  //  ・上の数字：選んだ尺度。ただし長さの違う期間は、比べるための補助として1日平均（そう書く。UI71-01）
+  // 1日平均は共通の scaled（元の合計 ÷ 記録のある日。0日なら算出不可）
+  const topPer: 'sum' | 'day' = sides.perDay || perDay ? 'day' : 'sum', barPer: 'sum' | 'day' = perDay ? 'day' : 'sum';
+  const A = d ? scaled(sum(d.cur), sides.curDays, topPer).shown.v ?? 0 : 0, B = d ? scaled(sum(d.base), sides.baseDays, topPer).shown.v ?? 0 : 0;
+  const scaleMap = (m: Map<number, number>, days: number) => new Map([...m].map(([h, x]) => [h, scaled(x, days, barPer).shown.v ?? 0]));
+  const hc = d ? scaleMap(byH(d.cur), sides.curDays) : new Map<number, number>(), hb = d ? scaleMap(byH(d.base), sides.baseDays) : new Map<number, number>();
   // 並べる枠（slot）：時間帯なら同じ時台どうし。日・週・月は、それぞれの側の暦で先に枠を作り、何番目どうしで並べる
   // （前週なら「今週の1日目と前週の1日目」。項目・店なら同じ日どうし）。記録の無い枠も消さない（消すと何番目がずれる。UI72-01）。
   // 枠に記録のある日が無ければ「記録なし」（0 にしない）
@@ -85,7 +89,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
       const k = recN(b, r);
       if (!b || !k) return null;
       const t = b.dates.filter((x) => r.has(x)).reduce((s, x) => s + (m.get(x) ?? 0), 0);
-      return slotAvg ? t / k : t;
+      return scaled(t, k, slotAvg ? 'day' : 'sum').shown.v;
     };
     return Array.from({ length: n }, (_, i) => {
       const a = bc[i], b = bb[i], la = a ? a.label + (a.partial ? '（一部）' : '') : '—', lb = b ? b.label + (b.partial ? '（一部）' : '') : '—';
@@ -97,7 +101,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const mix = storeMix(sides);
   const longDiff = sides.perDay;
   // 尺度の表示は、実際の計算から決める（INV-T05）。上の数字と、棒・表（枠）は別々に書く（UI72b-03）
-  const topAvg = longDiff || perDay, barAvg = g === 'h' ? topAvg : slotAvg;
+  const topAvg = topPer === 'day', barAvg = g === 'h' ? barPer === 'day' : slotAvg;
   const barScale = barAvg ? '1日平均（記録のある日あたり）' : '合計';
   const dA = A, dB = B;
   const r = diffRate(dA, dB);
@@ -108,8 +112,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
       <SqlNote q={q} what="並べる集計" />
       {!d ? <p className="mut">並べる相手を集計中…</p> : <>
         <div className="cvt">
-          <div><span>今{topAvg ? '（1日平均）' : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{sides.pairs && !sides.pairs.full ? '（組にできた分）' : ''}</small></div>
-          <div><span>相手{topAvg ? '（1日平均）' : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
+          <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{sides.pairs && !sides.pairs.full ? '（組にできた分）' : ''}</small></div>
+          <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
           {noCur || noBase ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dA - dB > 0 ? 'up' : dA - dB < 0 ? 'dn' : ''}>{dA - dB > 0 ? '＋' : dA - dB < 0 ? '−' : '±'}{fmt(Math.abs(dA - dB))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
         {sides.pairs && !sides.pairs.full && <p className="gbn">{c.k === 'store' ? '両方の店に記録がある日だけで並べています' : '同じ店で両方の日に記録がある組だけで並べています'}（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}

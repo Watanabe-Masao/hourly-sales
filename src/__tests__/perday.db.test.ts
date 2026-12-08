@@ -4,7 +4,8 @@ import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
 import { metricVal, shapeTable, tableSql } from '../lib/agg';
-import { DEFS, SCALE, metricScale, perDayCell } from '../lib/metrics';
+import { DEFS, SCALE, discRate, metricScale, perDayCell, scaled, share, shownCell } from '../lib/metrics';
+import { fmtQty } from '../lib/fmt';
 import { initialView, type View } from '../state/store';
 
 // 第1週（12/1〜12/7）：7日とも 100 ⇒ 700。第2週（12/8〜12/14）：12/8〜12/10 の3日だけ 200 ⇒ 600、残り4日は記録なし
@@ -54,5 +55,29 @@ describe('どの指標も、合計・1日平均の扱いを定義している（
   it('DEFS のすべてに SCALE がある', () => { for (const d of DEFS) expect(SCALE[d.id], d.id).toBeTruthy(); });
   it('表の指標：金額・数量・値引は足せる、単価は計算し直す、最終販売は対象外', () => {
     expect(['a', 'q', 'd', 'p', 'l'].map((m) => metricScale(m as never))).toEqual(['sum', 'sum', 'sum', 'ratio', 'stat']);
+  });
+});
+
+describe('#74 の審査（UI74-01〜06）', () => {
+  it('T74-01 元の合計・分母・表示する値を別々に持つ（1日平均をもう一度割らない）', () => {
+    const w = scaled(700, 7, 'day');
+    expect([w.total, w.days, w.avg.v, w.shown.v]).toEqual([700, 7, 100, 100]);
+    expect(scaled(700, 7, 'sum').shown.v).toBe(700);
+  });
+  it('T74-04 記録のある日が 0 なら1日平均は算出不可（1日に置きかえない）', () => {
+    expect(scaled(0, 0, 'day').shown.why).toBe('zero-den');
+    expect(shownCell([3, 700, 0, 0], 0, 'day')).toBeNull();
+    expect(shownCell([3, 700, 0, 0], 0, 'sum')).toEqual([3, 700, 0, 0]);
+  });
+  it('T74-05 単価・値引率・構成比は、合計でも1日平均でも同じ', () => {
+    const c: [number, number, number, number] = [7, 700, -54, -50], a = [3, 300, 0, 0], b = [4, 400, 0, 0];
+    const d = shownCell(c, 7, 'day')!;
+    expect(discRate(d as typeof c).v).toBeCloseTo(discRate(c).v!);
+    expect(metricVal(d as never, 'p')).toBeCloseTo(metricVal(c as never, 'p')!);
+    expect(share(shownCell(a, 7, 'day')![1], [shownCell(a, 7, 'day')![1], shownCell(b, 7, 'day')![1]]).v).toBeCloseTo(share(a[1], [a[1], b[1]]).v!);
+  });
+  it('T74-06 7日で3個の1日平均は 0.43個（0 に丸めない）', () => {
+    expect(fmtQty(scaled(3, 7, 'day').shown.v!)).toBe('0.43');
+    expect(fmtQty(12)).toBe('12');
   });
 });

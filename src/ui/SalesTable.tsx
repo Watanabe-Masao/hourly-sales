@@ -2,7 +2,7 @@
 // 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
-import { metricScale, perDayCell } from '../lib/metrics';
+import { metricScale, shownCell } from '../lib/metrics';
 import { cmpDiffVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
@@ -81,7 +81,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const shown = <T extends Cell | null | undefined>(c: T, k: number | null): T | undefined => {
     if (!c || !perOn) return c;
     const n = k == null ? data.denTot ?? 0 : data.den?.get(k) ?? 0;
-    return (perDayCell(c, n) ?? undefined) as T | undefined;
+    return (shownCell(c, n, 'day') ?? undefined) as T | undefined;
   };
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = shown(r.c.get(k), k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   // 差は「落ちた順」から（どこが落ちたかを先に見たいので）。ほかは大きい順から
@@ -154,7 +154,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
               {mg && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setMg(false); }}>閉じる</button>}
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
-            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `${perOn ? '1日平均' : '合計'}(${unitLabel(v)})`}{arrow('tot')}</th>
+            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `${perOn ? (metricScale(v.metric) === 'ratio' ? '期間の単価' : '1日平均') : '合計'}(${unitLabel(v)})`}{arrow('tot')}</th>
             {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{base?.sides.perDay || perOn ? '（1日平均）' : ''}{arrow('chg')}</th>}
             {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>

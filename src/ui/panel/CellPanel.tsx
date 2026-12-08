@@ -8,7 +8,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useSql } from '../../data/useSql';
 import { useApp, useCond, LV } from '../../state/store';
 import { type Cell } from '../../lib/agg';
-import { money, fmtInt } from '../../lib/fmt';
+import { money, fmtInt, fmtQty } from '../../lib/fmt';
+const fmtQ = fmtQty;
 import {
   ancestors, nodeName, panelSql, parentOf, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
   type Node, type PanelData, type Row, type Scope,
@@ -24,7 +25,7 @@ import { BACK } from '../../lib/back';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
 import { HeatDrill, discRow, halfOf } from './HeatDrill';
 import { hasNeg, NEG_NOTE } from '../../lib/net';
-import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, share, shareBy } from '../../lib/metrics';
+import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, scaled, share, shareBy, shownCell } from '../../lib/metrics';
 import { CmpView } from './CmpView';
 import { recDays } from '../../lib/coverage';
 import { buckets, calendarOf, calendarOfPeriod, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
@@ -76,7 +77,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const [drag, setDrag] = useState<Drag>(null);
   const [sibOpen, setSibOpen] = useState(false);
   const mi = v.metric === 'q' ? 0 : 1;
-  const fmt = (x: number) => (mi ? money(x, v.unit) : fmtInt(x) + '点');
+  const fmt = (x: number) => (mi ? money(x, v.unit) : fmtQty(x) + '点');
 
   const sqls = useMemo(() => { const q = panelSql(ds, sc, pdates, cond); return [q.kidsH, q.kidsD, q.tot]; }, [ds, sc, pdates, cond]);
   const q = useSql(sqls, ([a, b, t]) => ({ sc, d: shapePanel(ds, sc, a as unknown as Row[], b as unknown as Row[], (t[0] || {}) as Record<string, number>) }));
@@ -125,8 +126,13 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const serD = data ? (hk ? hk.D || zeros : data.byD) : [];
 
   // 縦軸の目盛り（金額は千円、数量は点）
-  // 時間帯の棒の1日平均：今の範囲の記録のある日で割る（表と同じ分母。合計なら 1）
-  const hDen = v.per === 'day' ? Math.max(1, recDays(ds, sc.store, sc.dates)) : 1;
+  // 合計・1日平均（共通の設定 v.per）。時間帯の棒・表・読み出し値は、どれも同じ shownCell を通す（画面で別々に割らない。UI74-02）。
+  // 分母は、集計した範囲（dsc。今の sc ではない）の記録のある日。0日なら算出不可（UI74-04・T74-07）
+  const per = v.per ?? 'sum';
+  const hDays = recDays(ds, dsc.store, dsc.dates);
+  const hNa = per === 'day' && !hDays;
+  const hv1 = (c: Cell): Cell => (shownCell(c, hDays, per) ?? c) as Cell;
+  const serHv = serH.map(hv1), byHv = data ? data.byH.map(hv1) : [];
   const yAxis = mi ? { fmt: (x: number) => (x / 1000).toLocaleString(), unit: '千円' } : { fmt: (x: number) => x.toLocaleString(), unit: '点' };
   const dragH = drag?.k === 'h' ? ([drag.lo, drag.hi] as [number, number]) : null;
   const dragD = drag?.k === 'd' ? ([drag.lo, drag.hi] as [number, number]) : null;
@@ -281,6 +287,12 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
       {sibPanel}
       <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => `・単価${fmtInt(x)}円`).replace(/^—$/, '')}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
+      {/* 合計・1日平均（表と共通の設定）。並べているときは並べる欄にある（UI74-09） */}
+      {v.cmp === 'off' && (
+        <div className="gbq" role="group" aria-label="合計か1日平均か">
+          {(['sum', 'day'] as const).map((k) => <button key={k} aria-pressed={per === k} onClick={() => set({ per: k })}>{k === 'sum' ? '合計' : '1日平均'}</button>)}
+        </div>
+      )}
       {onCmp && onCmpOff && <CmpView sc={dsc} cond={cond} mi={mi as 0 | 1} onChange={onCmp} onOff={onCmpOff} />}
       {tabs.length > 1 && (
         <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
@@ -289,16 +301,16 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
       {vw === 'h' && (
         <>
           <section className="ch gb">
-            <h4>何時に売れるか<small>{dText(ds, dsc.dates)}・{mi ? '金額' : '数量'}・棒は{v.per === 'day' ? `1日平均（記録のある${hDen}日で割る）` : '合計'}</small></h4>
+            <h4>何時に売れるか<small>{dText(ds, dsc.dates)}・{mi ? '金額' : '数量'}・棒と表は{per === 'day' ? (hDays ? `1日平均（記録のある${hDays}日で割る）` : '1日平均：記録のある日が無く算出不可') : '合計'}</small></h4>
             {hlChip}
-            {dragH ? <Readout c={rdH.c} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
-              : hPart ? <p className="gbs sel"><span><b>{hLabel(dsc.hours, ds.hours)}</b>の売上　<b>{money(hIn[1], v.unit)}</b>・{fmtInt(hIn[0])}点・1日の{pctOf(hIn, hAll, hv)}</span>{hMoved && <button className="rs" onClick={() => setSc({ ...sc, hours: orig.hours })}>元に戻す</button>}</p>
+            {dragH ? <Readout c={hv1(rdH.c)} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
+              : hPart ? <p className="gbs sel"><span><b>{hLabel(dsc.hours, ds.hours)}</b>の売上　<b>{money(hv1(hIn)[1], v.unit)}</b>・{fmtQ(hv1(hIn)[0])}点・1日の{pctOf(hIn, hAll, hv)}</span>{hMoved && <button className="rs" onClick={() => setSc({ ...sc, hours: orig.hours })}>元に戻す</button>}</p>
               : <p className="gbs">{pkH >= 0 ? <>いちばん売れる <b>{hn(ds.hours[pkH])}</b>{r5 != null && <>・半分に届く <b>{hn(ds.hours[r5])}</b></>}{r8 != null && <>・8割 <b>{hn(ds.hours[r8])}</b></>}</> : (hv.some((x) => x !== 0) ? 'プラスの売上の時台がありません（差し引きはマイナス）' : '売上がありません')}</p>}
-            <Bars n={ds.hours.length} value={(i) => data.byH[i][mi] / hDen} over={hk ? (i) => hk.H[i][mi] / hDen : undefined} on={(i) => hSel.has(i)}
+            <Bars n={ds.hours.length} value={(i) => (hNa ? undefined : byHv[i][mi])} over={hk ? (i) => (hNa ? 0 : serHv[i][mi]) : undefined} on={(i) => hSel.has(i)}
               tick={(i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
               peek={peekOf('h')} onPeek={setPeek('h')} onNarrow={(lo, hi) => narrow('h', lo, hi)} onRange={(r) => setDrag(r ? { k: 'h', lo: r[0], hi: r[1] } : null)} label="時間ごとの売上（左右の矢印で読む）" />
             {hasNeg(hv) && <p className="gbn neg">{NEG_NOTE}</p>}
-            <ShareTable keys={ds.hours.map((_, i) => i)} label={(i) => ds.hours[i] + '時'} src={serH} sel={hSel} ox={ox} mi={mi} unit={v.unit} onPick={(i) => narrow('h', i, i)} />
+            <ShareTable keys={ds.hours.map((_, i) => i)} label={(i) => ds.hours[i] + '時'} src={hNa ? serH.map(() => [0, 0, 0, 0] as Cell) : serHv} sel={hSel} ox={ox} mi={mi} unit={v.unit} onPick={(i) => narrow('h', i, i)} />
           </section>
           {kids.length > 1 && (
             <section className="ch gb">
@@ -338,7 +350,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
             const bs = buckets(ds, dIdx.join() === viewDays(ds, v).join() ? calendarOfPeriod(ds, v.period, v.from, v.to) : calendarOf(ds, dIdx), dg);
             // 枠の分母は記録のある日（coverage.ts の recDays。表と同じ）。1日平均は、いつも枠の合計 ÷ 枠の分母から計算し直す
             const recN = (b: Bucket) => recDays(ds, sc.store, b.dates);
-            const val = (b: Bucket) => { const n = recN(b); if (!n) return undefined; const t = b.dates.reduce((s, k) => s + serD[k][mi], 0); return v.per === 'day' ? t / n : t; };
+            // 元の合計・分母・表示する値を別々に持つ（表示した値から別の値を計算しない。UI74-01）
+            const sv = (b: Bucket) => { const n = recN(b); return n ? scaled(b.dates.reduce((s, k) => s + serD[k][mi], 0), n, per) : null; };
+            const val = (b: Bucket) => sv(b)?.shown.v ?? undefined;
             const selS = new Set(dsc.dates);
             return <>
               <p className="gbs">{GRAIN_LABEL[dg]}に{bs.length}まとまり。{dg === 'w' ? '週は月曜はじまり。' : ''}期間の端などで日数が足りないまとまりは「一部」（合計は小さく出ます。1日平均もくらべてください）</p>
@@ -350,9 +364,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
               <details className="ctd" open>
                 <summary>表で見る（{GRAIN_LABEL[dg]}）</summary>
                 <table className="ctb">
-                  <thead><tr><th /><th>{mi ? '金額' : '数量'}</th><th>記録のある日</th><th>1日平均</th></tr></thead>
-                  <tbody>{bs.map((b) => { const x = val(b), n = recN(b); return (
-                    <tr key={b.key}><th>{b.label}{b.partial ? <small>（一部）</small> : null}</th><td>{x == null ? <small className="mut">記録なし</small> : fmt(x)}</td><td>{n}/{b.span}日</td><td>{x == null || !n ? '—' : fmt(x / n)}</td></tr>
+                  <thead><tr><th /><th>{mi ? '金額' : '数量'}（合計）</th><th>記録のある日</th><th>1日平均</th></tr></thead>
+                  <tbody>{bs.map((b) => { const s2 = sv(b), n = recN(b); return (
+                    <tr key={b.key}><th>{b.label}{b.partial ? <small>（一部）</small> : null}</th><td>{!s2 ? <small className="mut">記録なし</small> : fmt(s2.total)}</td><td>{n}/{b.span}日</td><td>{!s2 || s2.avg.v == null ? '—' : fmt(s2.avg.v)}</td></tr>
                   ); })}</tbody>
                 </table>
               </details>
@@ -497,7 +511,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 function Readout({ c, t, unit, extra }: { c: Cell; t: string; unit: 'k' | 'y'; extra?: ReactNode }) {
   return (
     <div className="rd" aria-live="polite">
-      <span>{money(c[1], unit)}<small>{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => '・単価' + fmtInt(x) + '円').replace(/^—$/, '')}</small><small>{t}</small></span>
+      <span>{money(c[1], unit)}<small>{fmtQty(c[0])}点{dash(price(c[0], c[1]), (x) => '・単価' + fmtInt(x) + '円').replace(/^—$/, '')}</small><small>{t}</small></span>
       {extra}
     </div>
   );
@@ -522,7 +536,7 @@ function ShareTable({ keys, label, src, sel, ox, mi, unit, onPick }: {
             const z = !x[0] && !x[1];
             return (
               <tr key={k} className={(sel.has(k) ? 'on' : '') + (ox?.(k) ? ' ox' : '') + (z ? ' zr' : '')} {...(z ? {} : tapRow(() => onPick(k)))}>
-                <th>{label(k)}</th><td>{money(x[1], unit)}</td><td>{fmtInt(x[0])}</td><td>{dash(share(x[mi], vals), () => pct(share(x[mi], vals), { digits: 1 }))}</td>
+                <th>{label(k)}</th><td>{money(x[1], unit)}</td><td>{fmtQty(x[0])}</td><td>{dash(share(x[mi], vals), () => pct(share(x[mi], vals), { digits: 1 }))}</td>
                 <td className="cu">{cu.v != null ? <><span style={{ width: `${(cu.v * 100).toFixed(1)}%` }} />{pct(cu, { digits: 1 })}</> : '—'}</td>
               </tr>
             );
