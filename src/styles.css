@@ -941,3 +941,7 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .seg.tgr { margin: 6px 12px 0; }
 .tgrr { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; }
 .tgrr .seg.tgr { margin: 0; }
+/* グラフの推移：古い結果（条件を変えた直後）は薄くして、触れないようにする（UI74b-01） */
+.ch.gb.stale { position: relative; }
+.ch.gb.stale > * { opacity: .35; pointer-events: none; transition: opacity .12s; }
+.ch.gb.stale::before { content: "集計中…"; position: absolute; top: 8px; right: 8px; z-index: 5; padding: 2px 10px; border-radius: 12px; background: var(--zone); color: var(--mut); font-size: 12px; }
