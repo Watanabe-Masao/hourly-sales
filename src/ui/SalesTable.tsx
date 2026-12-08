@@ -2,13 +2,13 @@
 // 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
-import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { cmpDiffVal, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange, trendBlocks } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
 import { Delta } from './Delta';
-import type { Base } from './useTable';
+import type { Base, CmpRow } from './useTable';
 import { toast, changeView } from './toast';
 import { abcOf } from '../lib/abc';
 import type { Dataset } from '../data/importer';
@@ -18,10 +18,11 @@ import { exKey, exNode } from '../lib/sql';
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, setChk, mg, setMg, picked, onPick, wrapRef }: {
+export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope, chk, setChk, mg, setMg, picked, onPick, wrapRef }: {
   /** 「○○ 計」を押したとき：見る範囲（全部門・野菜・果物…）を選び直す */
   onScope: () => void;
   data: TableData; color: Map<number, string>;
+  /** 項目どうしを並べるとき：相手の行（表の下に「相手」と「差」の行を出す） */ cmpRow?: CmpRow;
   /** 比べる期間の行ごとの合計（比較しないときは undefined、比べる日がないときは null） */
   base?: Base;
   onCell: (rowId: number | null, colKey: number | null) => void;
@@ -147,7 +148,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
             <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `合計(${unitLabel(v)})`}{arrow('tot')}</th>
-            {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{arrow('chg')}</th>}
+            {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{base?.sides.perDay ? '（1日平均）' : ''}{arrow('chg')}</th>}
             {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>
         </thead>
@@ -160,6 +161,23 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
             {diffTd(data.tot, null)}
             {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
           </tr>
+          {cmpRow && (() => {
+            // 項目どうしを並べる（UI71-06）：相手の行と、差（今−相手）の行。同じ店・期間・時間帯・列
+            // null＝記録のある店×日が無い（0 ではない。UI71b-05）
+            const plain = (c: Cell | null | undefined, k: string | number) => <td key={k} className="n" tabIndex={-1}>{c === null ? <small className="mut">記録なし</small> : cellMain(c ?? [0, 0, 0, 0] as Cell, v)}</td>;
+            // 記録があるか（null＝記録のある店×日が無い）は、両方の側で同じ判定（同じ店×日で項目だけ替えるため）。
+            // 記録がある列で今の側の行が無いのは「売れていない」＝0。差は出す（UI71c-02）。単価など 0 から出せない指標は「—」
+            const dif = (a0: Cell | undefined, b0: Cell | null | undefined, k: string | number) => {
+              const d = cmpDiffVal(a0, b0, v.metric);
+              if (d == null) return <td key={k} className="n" tabIndex={-1}>—</td>;
+              const t = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : fmtInt(Math.abs(d));
+              return <td key={k} className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{t}</td>;
+            };
+            return <>
+              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">⇄ {cmpRow.name}</span></span></td>{plain(cmpRow.tot, 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => plain(cmpRow.col.get(k), k))}</tr>
+              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">差（今−{cmpRow.name}）</span></span></td>{dif(data.tot, cmpRow.tot, 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => dif(data.totCol.get(k), cmpRow.col.get(k), k))}</tr>
+            </>;
+          })()}
           {rows.map((r) => {
             const [name, , code] = ds.levels[lvl][r.id];
             const key = exKey(lvl, r.id);

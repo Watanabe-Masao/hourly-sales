@@ -26,7 +26,8 @@ export type View = {
   hideEx: boolean; // 外した行を表から隠す
   cv: 'band' | 'abc' | 'disc'; // 商品のとき、構成比の場所に出すもの
   abc: 'A' | 'B' | 'C' | null; // ABC で表を絞る
-  cmp: 'off' | 'day' | 'prev' | 'wk'; // 比較（⑦）。prev は以前の版で保存した値のため残す
+  /** 並べる相手（lib/compare.ts の parseCmp）。'off'・'day'・'wk'・'prev'・'p:期間'・'st:店'・'n:階層:番号' */
+  cmp: string;
 };
 
 export const initialView: View = {

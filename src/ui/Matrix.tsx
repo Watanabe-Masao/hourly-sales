@@ -2,6 +2,7 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond } from '../state/store';
+import { cmpLabel, parseCmp } from '../lib/compare';
 import { addTo, zero, type Cell } from '../lib/agg';
 import { fmtInt } from '../lib/fmt';
 import { ancestors, matrixSql, nodeName, type Node, type Scope } from '../lib/scope';
@@ -64,6 +65,7 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
         <button aria-pressed={mode === 'day'} onClick={() => { setMode('day'); onMode?.('day'); }}>日付ごと</button>
         <button aria-pressed={mode === 'wd'} onClick={() => { setMode('wd'); onMode?.('wd'); }}>曜日ごと（1日平均）</button>
       </div>
+      {v.cmp !== 'off' && <p className="gbn">並べる相手（{cmpLabel(ds, parseCmp(v.cmp), (x) => nodeName(ds, x))}）は、日×時間帯の表では並べません。グラフで並べて見られます（並べる設定はそのまま）</p>}
       <div className="mxu">
         <span>上段：金額（{v.unit === 'k' ? '千円' : '円'}）／下段：数量　マスをタップでグラフ、長押しでプレビュー</span>
         <span className="seg">{(['k', 'y'] as const).map((u) => <button key={u} aria-pressed={v.unit === u} onClick={() => set({ unit: u })}>{u === 'k' ? '千円' : '円'}</button>)}</span>

@@ -25,6 +25,7 @@ import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
 import { HeatDrill, discRow, halfOf } from './HeatDrill';
 import { hasNeg, NEG_NOTE } from '../../lib/net';
 import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, share, shareBy } from '../../lib/metrics';
+import { CmpView } from './CmpView';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -40,13 +41,14 @@ const nodeKey = (n: Node) => n.join(':');
 export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; /** 見ているグラフ（時間帯・内訳・日別・推移） */ view?: GView; /** 値引の並べ方（時間帯ごと・日ごと）。範囲を変えても残す（UI69-07） */ vAx?: 'h' | 'd'; /** 推移で見ている所 */ mv?: ['up' | 'dn', 'amt' | 'share'] };
 type GView = 'h' | 'k' | 'd' | 't' | 'v';
 
-export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockout, onMatrix, onFind, memo, onMemo }: {
+export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockout, onMatrix, onFind, onCmp, onCmpOff, memo, onMemo }: {
   init: Scope; pdates: number[]; tableHours: number[];
   /** ひとつ前の画面へ */ onClose: () => void;
   /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
   /** 商品のとき：売り切れの疑い（最後に売れた時刻の日別推移）へ。今の項目と範囲（店・日）を渡す（UI-04） */ onStockout?: (sc: Scope) => void;
   /** 日×時間帯の表へ */ onMatrix?: (sc: Scope) => void;
   /** ほかの項目を探して切り替える（店・日付・時間帯はそのまま。UI-08） */ onFind?: () => void;
+  /** 並べる相手を変える・やめる（共通の設定） */ onCmp?: () => void; onCmpOff?: () => void;
   /** 前に離れたときの状態（戻ったら元どおりにする） */ memo?: PanelMemo;
   onMemo?: (m: PanelMemo) => void;
 }) {
@@ -271,6 +273,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
       {sibPanel}
       <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => `・単価${fmtInt(x)}円`).replace(/^—$/, '')}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
+      {onCmp && onCmpOff && <CmpView sc={dsc} cond={cond} mi={mi as 0 | 1} onChange={onCmp} onOff={onCmpOff} />}
       {tabs.length > 1 && (
         <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
       )}

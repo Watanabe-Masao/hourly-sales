@@ -170,3 +170,13 @@ export function sortRows(ds: Dataset, v: View, rows: TableRow[], base?: Map<numb
   const val = (r: TableRow) => { const c = k == null ? r.t : r.c.get(k); const x = c ? metricVal(c, v.metric) : null; return x == null || !Number.isFinite(x) ? null : x; };
   return out.sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); });
 }
+
+/**
+ * 項目どうしを並べた差（今 − 相手）の値。相手が null（記録のある店×日が無い）なら出さない。
+ * 記録がある列で片方の行が無いのは「売れていない」＝0 として差を出す（両方の側に同じ判定を当てる。UI71c-02）
+ */
+export function cmpDiffVal(a: Cell | undefined, b: Cell | null | undefined, m: View['metric']): number | null {
+  if (b === null) return null;
+  const z = zero(), x = metricVal(a ?? z, m), y = metricVal(b ?? z, m);
+  return x == null || y == null ? null : x - y;
+}

@@ -1,6 +1,6 @@
 // 比べる期間：今の期間を「1日前（前日）」「1週間前（同じ曜日）」「前の同じ日数」にずらす
 import type { Dataset } from '../data/importer';
-import { viewDays } from './period';
+import { periodDates, periodLabel, viewDays } from './period';
 
 export type CmpMode = 'off' | 'day' | 'prev' | 'wk';
 export const CMP_LABEL: Record<CmpMode, string> = { off: 'なし', day: '前日', prev: '前の期間（同じ日数）', wk: '前週（同じ曜日）' };
@@ -63,3 +63,125 @@ export const viewDates = (ds: Dataset, v: { period: string; from: number; to: nu
 
 /** 比（今÷比べる期間）。比べるものがなければ null */
 export const ratio = (cur: number, base: number | undefined) => (base && base > 0 && Number.isFinite(cur) ? cur / base : null);
+
+// ---------------------------------------------------------------- 共通の「並べる」（品質基準 v2.0 CA01〜CA08）
+//
+// 並べる相手は1つの設定（表の指定の cmp）に持つ。表・グラフ・日×時間帯で同じ設定を使い、見方を変えても消えない。
+// 並べる相手の種類：日付（前日・前週・前の期間＝相対／選んだ期間＝固定）・店・項目（商品・部門など）。
+// どの種類も「基準の店×日の組」と「相手の店×日の組」（と項目）に直して、同じ集計で数える。
+//  ・前日・前週・前の期間：同じ店で両方の日に記録がある組だけ（片方しかない日で差を作らない）
+//  ・選んだ期間：それぞれの期間の、記録のある店×日すべて（長さが違ってもよい。合計と1日平均を分けて出す）
+//  ・店：両方の店に記録がある日だけ
+//  ・項目：同じ店×日で、項目だけを替える
+import type { Node } from './scope';
+import type { Cond } from './cond';
+
+export type Cmp =
+  | { k: 'off' }
+  | { k: 'rel'; mode: 'day' | 'wk' | 'prev' }
+  | { k: 'dates'; period: string }
+  | { k: 'store'; store: number }
+  | { k: 'node'; node: Node };
+
+/** 保存形（表の指定の cmp）⇔ 意味 */
+export function parseCmp(s: string): Cmp {
+  if (s === 'day' || s === 'wk' || s === 'prev') return { k: 'rel', mode: s };
+  if (s.startsWith('p:')) return { k: 'dates', period: s.slice(2) };
+  if (s.startsWith('st:')) return { k: 'store', store: Number(s.slice(3)) };
+  if (s.startsWith('n:')) { const [l, id] = s.slice(2).split(':').map(Number); return { k: 'node', node: [l, id] }; }
+  return { k: 'off' };
+}
+export function cmpKey(c: Cmp): string {
+  return c.k === 'rel' ? c.mode : c.k === 'dates' ? 'p:' + c.period : c.k === 'store' ? 'st:' + c.store : c.k === 'node' ? `n:${c.node[0]}:${c.node[1]}` : 'off';
+}
+
+/** 並べる2つの側。cur＝基準（今見ているもの）、base＝並べる相手。店×日は SD で1つの数にした組 */
+export type Sides = {
+  cmp: Cmp;
+  cur: number[]; base: number[];
+  /** 項目（項目を並べるときだけ相手が違う） */ curNode: Node; baseNode: Node;
+  /** 数えた日の数（店をまたいで同じ日は1日） */ curDays: number; baseDays: number;
+  /** 組にできた日の数・組にしたかった日の数・すべての店×日が組になったか（相対・店のとき。ほかは null） */ pairs: { n: number; want: number; full: boolean } | null;
+  /** 相手の日の表示 */ baseDates: number[];
+  /** 長さの違う期間：差・増減率・時台ごとの棒と表を、どれも1日平均（記録のある日あたり）でそろえる（UI71-01） */ perDay: boolean;
+  /** 相手が基準の内訳（全店と個店・部門とその中の商品など）。別々のものどうしではない（UI71-05） */ part: 'base-in-cur' | 'cur-in-base' | null;
+};
+
+const daysOf = (sds: number[]) => new Set(sds.map((x) => x % SD)).size;
+
+/**
+ * 条件を、両方に共通・基準だけ・相手だけに分ける（UI71b-03）。
+ *  ・店・日付・時間帯・除外：両方に共通（除外は、相手の項目そのものが外されていても、相手は数える）
+ *  ・絞り込み（部門〜単品を選んで絞る）：「今見ているもの」を決める条件なので、基準だけに当てる。
+ *    項目を並べるとき、相手にも当てると（みかんだけに絞ったまま りんご と並べるなど）、相手が 0 になる
+ */
+export function sideConds(c: Cmp, cond: Cond): { cur: Cond; base: Cond } {
+  if (c.k !== 'node') return { cur: cond, base: cond };
+  return { cur: cond, base: { ex: cond.ex, sel: cond.sel.map(() => []) } };
+}
+
+/**
+ * 店の顔ぶれと取得日数：両方の側で、記録のある店・店ごとの日数が違うか（全店の数字は、記録のある店×日に左右される。UI71b-04・UI71c-04）。
+ * same＝店がそろっている、sameDays＝店ごとの記録のある日の数（日数の割合）もそろっている
+ */
+export function storeMix(s: Sides): { cur: number; base: number; same: boolean; sameDays: boolean; uneven: string[] } {
+  const cnt = (sds: number[]) => { const m = new Map<number, number>(); for (const x of sds) m.set(Math.floor(x / SD), (m.get(Math.floor(x / SD)) ?? 0) + 1); return m; };
+  const a = cnt(s.cur), b = cnt(s.base);
+  const same = a.size === b.size && [...a.keys()].every((x) => b.has(x));
+  // 日数は、それぞれの側の日数に対する割合でくらべる（長さの違う期間でも、欠けた店がわかるように）
+  const ra = (st: number) => (a.get(st) ?? 0) / Math.max(1, s.curDays), rb = (st: number) => (b.get(st) ?? 0) / Math.max(1, s.baseDays);
+  const uneven = [...new Set([...a.keys(), ...b.keys()])].filter((st) => Math.abs(ra(st) - rb(st)) > 1e-9).sort((x, y) => x - y).map(String);
+  return { cur: a.size, base: b.size, same, sameDays: same && !uneven.length, uneven };
+}
+
+/** 今の範囲（店・日・項目）と並べる相手から、2つの側を作る。並べないとき・相手が作れないときは null */
+export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, node: Node): Sides | null {
+  if (c.k === 'off' || !dates.length) return null;
+  const has = storeDays(ds);
+  const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
+  const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
+  const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs']): Sides => ({
+    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs,
+    baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
+    perDay: c.k === 'dates' && daysOf(cur) !== daysOf(base) && daysOf(cur) > 0 && daysOf(base) > 0,
+    part: c.k === 'store' ? (store < 0 ? 'base-in-cur' : null) : c.k === 'node' ? (covers(node, c.node) ? 'base-in-cur' : covers(c.node, node) ? 'cur-in-base' : null) : null,
+  });
+  // a が b を含むか（a が b より上の階層。同じものは含まない）
+  const covers = (a: Node, b: Node) => {
+    if (a[0] < 0) return b[0] >= 0;
+    let x: Node = b;
+    while (x[0] > a[0]) x = [x[0] - 1, ds.levels[x[0]][x[1]][1]];
+    return x[0] === a[0] && x[1] === a[1] && !(b[0] === a[0] && b[1] === a[1]);
+  };
+  if (c.k === 'rel') {
+    const p = comparePairs(ds, dates, c.mode, store);
+    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have });
+  }
+  if (c.k === 'dates') {
+    const other = periodDates(ds, c.period);
+    return mk(rec(stores, dates), rec(stores, other), node, null);
+  }
+  if (c.k === 'store') {
+    if (c.store < 0 || c.store >= ds.stores.length) return null;
+    // 両方に記録がある日だけ（基準が全店なら、どこかの店に記録がある日）
+    const both = dates.filter((d) => has.has(c.store * SD + d) && stores.some((s) => has.has(s * SD + d)));
+    return mk(rec(stores, both), rec([c.store], both), node, { n: both.length, want: dates.length, full: both.length === dates.length });
+  }
+  const sds = rec(stores, dates);
+  return mk(sds, sds, c.node, null);
+}
+
+/** 並べる相手の名前（短く） */
+export function cmpLabel(ds: Dataset, c: Cmp, nodeName: (n: Node) => string): string {
+  if (c.k === 'off') return 'なし';
+  if (c.k === 'rel') return CMP_LABEL[c.mode];
+  if (c.k === 'dates') return periodLabel(ds, c.period);
+  if (c.k === 'store') return (ds.stores[c.store] ?? '?') + '店';
+  return nodeName(c.node);
+}
+
+/** 店の顔ぶれ・取得日数が違うときの注意書き（表とグラフで同じ文） */
+export function mixNote(ds: Dataset, m: ReturnType<typeof storeMix>): string {
+  if (!m.same) return `記録のある店の顔ぶれが違います（今 ${m.cur}店・相手 ${m.base}店）。全店の数字は、記録のある店に左右されます。店をそろえて見るときは、見出しで店を選んでください`;
+  return `店はそろっていますが、記録のある日の割合が店によって違います（${m.uneven.map((x) => ds.stores[+x] + '店').join('・')}）。全店の数字は、その違いに左右されます`;
+}
