@@ -1,11 +1,11 @@
-import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { statusText } from '../lib/cmpres';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
-import { periodLabel, hourLabel } from '../lib/period';
+import { periodLabel, hourLabel, ymdText } from '../lib/period';
 import { colSelOf, openableSel, pathExcluded } from '../lib/agg';
-import { sameTarget, selLabel, selOfView } from '../lib/datesel';
+import { sameTarget, selLabel, selOfSpec, selOfView } from '../lib/datesel';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
@@ -44,8 +44,8 @@ import { Hint, useHintOnce, resetHints } from './hint';
 
 
 import { useTable, useCompare, useCmpRow, readyOf } from './useTable';
-import { cmpKey, cmpLabel, mixNote, parseCmp, storeMix } from '../lib/compare';
-import { CmpPage } from './CmpPage';
+import { cmpKey, cmpLabel, cmpSides, mixNote, parseCmp, storeMix } from '../lib/compare';
+import { CmpPage, kindOf, type Kind } from './CmpPage';
 
 /** 下の切り替え（見方） */
 type TabKey = 'table' | 'graph' | 'mx' | 'so' | 'cmp';
@@ -290,10 +290,15 @@ function Main({ onImport }: { onImport: () => void }) {
   // 見出しの 店・日付・時間帯 から直接開いた選択。見出しも ≡ も、いま見ている範囲（グラフなどを開いていればその画面）を替える。
   // 変えた範囲だけが変わり、表の指定にも書く（lib/context.ts。UI69-01）
   const [fromHead, setFromHead] = useState(false);
+  /** 見出しの B（比べる相手の期間・店）から開いたか。開いた暦・店のシートは B を読み書きする */
+  const [bOpen, setBOpen] = useState(false);
+  /** 比べるタブで選んでいる種類（期間どうし・店どうし・商品どうし）。B を選ぶ前から、見出しを A・B に分ける */
+  const [cmpKind, setCmpKind] = useState<Kind | null>(() => kindOf(parseCmp(useApp.getState().v.cmp)));
   const openHead = (k: 'store' | 'date' | 'hour') => {
     const same = fromHead && (k === 'store' ? sheet === 'store' : cal === (k === 'date' ? 'd' : 'h'));
     setCond(false); setSheet(null); setCal(null); setMenu(false); setTset(false);
-    if (same) return; // 開いているものをもう一度押したら閉じる
+    const wasB = bOpen; setBOpen(false);
+    if (same && !wasB) return; // 開いているものをもう一度押したら閉じる
     setFromHead(true);
     if (k === 'store') setSheet('store'); else setCal(k === 'date' ? 'd' : 'h');
   };
@@ -370,7 +375,7 @@ function Main({ onImport }: { onImport: () => void }) {
   // 並べる相手（共通の設定）
   const cmpNow = parseCmp(v.cmp);
   const cmpName = cmpLabel(ds, cmpNow, (n) => nodeName(ds, n));
-  const pickCmp = (c: ReturnType<typeof parseCmp>) => { snap(); changeView(c.k === 'off' ? '比べるのをやめました' : `${cmpLabel(ds, c, (n) => nodeName(ds, n))}と比べます`, () => set({ cmp: cmpKey(c) })); };
+  const pickCmp = (c: ReturnType<typeof parseCmp>) => { snap(); if (c.k !== 'off') setCmpKind(kindOf(c)); changeView(c.k === 'off' ? '比べるのをやめました' : `${cmpLabel(ds, c, (n) => nodeName(ds, n))}と比べます`, () => set({ cmp: cmpKey(c) })); };
   const bandSame = (() => { const s = pageSc; return !!s && sameNode(s.node, curNode) && s.store === v.store && sameTarget(s.sel, vsel) && sameArr(s.hours, tableHours); })();
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
 
@@ -384,17 +389,57 @@ function Main({ onImport }: { onImport: () => void }) {
   // どこを見ているかを、いつも上に出す（範囲を変えたことに気づかないまま進まない）
   const offStore = hv.store >= 0, offPeriod = hv.period !== 'all', offHour = hv.h1 != null || hv.h2 != null;
   const clr = (msg: string, p: Partial<View>) => changeView(msg, () => target.set(p), target);
-  const chip = (on: boolean, label: string, txt: string, open: boolean, onOpen: () => void, clear: () => void, ctx: string) => (
-    <span className={'pch' + (on ? ' on' : '')}>
-      <button aria-label={`${label}を替える（いま：${txt}）`} aria-expanded={open} onClick={onOpen}>{txt}<i aria-hidden="true">▾</i></button>
+  const chip = (on: boolean, label: string, txt: string, open: boolean, onOpen: () => void, clear: () => void, ctx: string, mark?: ReactNode) => (
+    <span className={'pch' + (on ? ' on' : '') + (mark ? ' pcha' : '')}>
+      <button aria-label={`${mark ? 'A の' : ''}${label}を替える（いま：${txt}）`} aria-expanded={open} onClick={onOpen}>{mark}{txt}<i aria-hidden="true">▾</i></button>
       {on && <button className="pcx" aria-label={`${txt}を外して${ctx}に戻す`} onClick={clear}>×</button>}
     </span>
   );
+  // 比べている間は、変えている1つ（期間か店）を、見出しで A と B の2つに分ける（比べるの決まり：変えるのは1つだけ）
+  // 比べるタブでは、そこで選んだ種類に合わせる（B をまだ選んでいなくても A・B に分ける）。ほかの画面では、比べている相手の種類
+  const kindNow = tab === 'cmp' && cmpKind ? cmpKind : kindOf(cmpNow);
+  const bKind: 'date' | 'store' | null = kindNow === 'date' || kindNow === 'store' ? kindNow : null;
+  /** B をもう選んでいるか（種類が同じ比べる相手がある） */
+  const bChosen = !!bKind && kindOf(cmpNow) === bKind;
+  const hsel = selOfView(ds, hv);
+  const bSides = useMemo(() => (bChosen && cmpNow.k === 'rel' ? cmpSides(ds, cmpNow, hsel, hv.store, tableNode, v.cpop) : null), [ds, v.cmp, v.cpop, hv.period, hv.from, hv.to, hv.store, bChosen]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** B の期間（選んだ期間ならその指定、前日・前週・前の期間なら、今の A からずらした日） */
+  const bPeriod = !bChosen ? null : cmpNow.k === 'dates' ? cmpNow.period : bSides?.baseYmds.length ? `r:${bSides.baseYmds[0]}:${bSides.baseYmds[bSides.baseYmds.length - 1]}` : null;
+  const bPeriodTxt = cmpNow.k === 'rel' ? `${['前日', '前週', '前の期間'][['day', 'wk', 'prev'].indexOf(cmpNow.mode)]}${bSides?.baseYmds.length ? '：' + ymdText(bSides.baseYmds) : ''}` : bPeriod ? periodLabel(ds, bPeriod, 0, 0) : '';
+  const bStore = bChosen && cmpNow.k === 'store' ? cmpNow.store : -1;
+  /** B を読み書きする相手（見出しの B から開いた暦・店のシート）。選んだら比べる相手を替える */
+  const bTarget: Target = {
+    v: bKind === 'store' ? { ...hv, store: bStore } : { ...hv, period: bPeriod ?? hv.period, from: 0, to: 0 },
+    set: (p) => {
+      if (bKind === 'store') { if (p.store != null && p.store >= 0 && p.store !== hv.store) pickCmp({ k: 'store', store: p.store }); else if (p.store != null) toast(p.store < 0 ? '比べる相手は1つの店です' : 'A と同じ店は選べません'); return; }
+      if (p.period != null) { const ns = selOfSpec(ds, { period: p.period, from: p.from ?? 0, to: p.to ?? 0 }); if (sameTarget(ns, hsel)) { toast('A と同じ期間は選べません'); return; } pickCmp({ k: 'dates', period: ns.spec.period }); }
+    },
+  };
+  const openB = (k: 'store' | 'date') => {
+    const same = bOpen && (k === 'store' ? sheet === 'store' : cal === 'd');
+    setCond(false); setSheet(null); setCal(null); setMenu(false); setTset(false);
+    if (same) { setBOpen(false); return; }
+    setBOpen(true); setFromHead(true);
+    if (k === 'store') setSheet('store'); else setCal('d');
+  };
+  const bChip = (label: string, txt: string, k: 'store' | 'date') => (
+    <span className={'pch pchb' + (bChosen ? ' on' : ' un')}>
+      <button aria-label={bChosen ? `B（比べる相手）の${label}を替える（いま：${txt}）` : `B（比べる相手）の${label}を選ぶ`} aria-expanded={bOpen && (k === 'store' ? sheet === 'store' : cal === 'd')} onClick={() => openB(k)}><b className="ab">B</b>{bChosen ? txt : `${label}を選ぶ`}<i aria-hidden="true">▾</i></button>
+      {bChosen && <button className="pcx" aria-label="比べるのをやめる" onClick={() => pickCmp({ k: 'off' })}>×</button>}
+    </span>
+  );
+  // 商品どうし：階層の段を A（今の項目）と B（相手の項目）に分ける
+  const nodeAB = kindNow === 'node';
+  const nodeChosen = nodeAB && cmpNow.k === 'node';
+  const aMark = (on: boolean) => (on ? <b className="ab">A</b> : null);
   const chips = (
     <>
-      {chip(offStore, '店', storeTxt, fromHead && sheet === 'store', () => openHead('store'), () => clr('全店に戻しました', { store: -1 }), '全店')}
-      {chip(offPeriod, '日付', periodTxt, fromHead && cal === 'd', () => openHead('date'), () => clr('全期間に戻しました', { period: 'all', from: 0, to: 0 }), '全期間')}
-      {chip(offHour, '時間帯', hourTxt, fromHead && cal === 'h', () => openHead('hour'), () => clr('全時間帯に戻しました', { h1: null, h2: null }), '全時間帯')}
+      {bKind === 'store'
+        ? <>{chip(offStore, '店', storeTxt, !bOpen && fromHead && sheet === 'store', () => openHead('store'), () => clr('全店に戻しました', { store: -1 }), '全店', aMark(true))}{bChip('店', bStore >= 0 ? ds.stores[bStore] + '店' : '', 'store')}</>
+        : chip(offStore, '店', storeTxt, !bOpen && fromHead && sheet === 'store', () => openHead('store'), () => clr('全店に戻しました', { store: -1 }), '全店')}
+      {chip(offPeriod, '日付', periodTxt, !bOpen && fromHead && cal === 'd', () => openHead('date'), () => clr('全期間に戻しました', { period: 'all', from: 0, to: 0 }), '全期間', aMark(bKind === 'date'))}
+      {bKind === 'date' && bChip('期間', bPeriodTxt, 'date')}
+      {chip(offHour, '時間帯', hourTxt, !bOpen && fromHead && cal === 'h', () => openHead('hour'), () => clr('全時間帯に戻しました', { h1: null, h2: null }), '全時間帯')}
     </>
   );
   /** 初期の見方から変わっているか（店・期間・時間帯・階層・絞り込み・比べる相手） */
@@ -423,7 +468,7 @@ function Main({ onImport }: { onImport: () => void }) {
             </button>
           </div>
           {/* 比べている間は、どの画面でも上に出す（黙って比べ続けない）。比べるタブの中では、その画面が出す */}
-          {cmpNow.k !== 'off' && tab !== 'cmp' && (
+          {cmpNow.k !== 'off' && !bKind && !(kindNow === 'node' && (!pageOpen || top?.k === 'cmp')) && tab !== 'cmp' && (
             <div className="tr3">
               <span><i aria-hidden="true">⇄</i><b>{cmpName}</b>と比べています</span>
               <button onClick={() => goTab('cmp')}>比べる</button>
@@ -432,8 +477,14 @@ function Main({ onImport }: { onImport: () => void }) {
           )}
           {(!pageOpen || top?.k === 'cmp') && (
             <div className="tr2">
-              <div className="crumb">{crumbs}</div>
-              {searchBtn}
+              <div className="crumb">{nodeAB && <b className="ab">A</b>}{crumbs}</div>
+              {nodeAB && (
+                <span className={'pch pchb crb' + (nodeChosen ? ' on' : ' un')}>
+                  <button aria-label={nodeChosen ? `B（比べる相手）の商品を替える（いま：${cmpName}）` : 'B（比べる相手）の商品を選ぶ'} onClick={() => { setFindFor('cmp'); setSrch(true); }}><b className="ab">B</b>{nodeChosen ? cmpName : '商品を選ぶ'}<i aria-hidden="true">▾</i></button>
+                  {nodeChosen && <button className="pcx" aria-label="比べるのをやめる" onClick={() => pickCmp({ k: 'off' })}>×</button>}
+                </span>
+              )}
+              {!nodeAB && searchBtn}
             </div>
           )}
         </header>
@@ -511,7 +562,10 @@ function Main({ onImport }: { onImport: () => void }) {
       </div>
       <TargetCtx.Provider value={target}>
       <SideCtx.Provider value={{ side: true }}>
-        <Sheets kind={sheet} onClose={() => setSheet(null)} />
+        <TargetCtx.Provider value={bOpen ? bTarget : target}>
+        <Sheets kind={sheet} onClose={() => { setSheet(null); setBOpen(false); }} />
+        {cal && <Calendar key={bOpen ? 'b' : 'a'} tab={cal} onClose={() => { setCal(null); setBOpen(false); }} />}
+        </TargetCtx.Provider>
         {cond && <CondSheet onClose={() => setCond(false)} />}
         {grp && <Groups onClose={() => setGrp(false)} onPickInTable={() => {
           // 表に戻り、行が商品でなければ商品にしてから、まとめるチェックを出す
@@ -521,7 +575,6 @@ function Main({ onImport }: { onImport: () => void }) {
         }} />}
         {scope && <ScopePick onClose={() => setScope(false)} />}
       {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); if (findFor === 'cmp') { setFindFor('swap'); pickCmp({ k: 'node', node: n }); } else if (pageSc) swapNode(n); else setPeek({ sc: baseScope(n) }); }} />}
-        {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       </SideCtx.Provider>
       </TargetCtx.Provider>
       {tset && (
@@ -544,7 +597,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </LoadGuard>
       )}
       {top?.k === 'cmp' && data && (
-        <CmpPage sc={baseScope(tableNode)} onPick={pickCmp} onFind={() => { setFindFor('cmp'); setSrch(true); }}
+        <CmpPage sc={baseScope(tableNode)} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onFind={() => { setFindFor('cmp'); setSrch(true); }}
           onStore={(i) => target.set({ store: i })}
           onTable={(dir) => { exitAll(); set({ sk: 'chg', sd: dir, sx: true }); window.scrollTo(0, 0); }} />
       )}

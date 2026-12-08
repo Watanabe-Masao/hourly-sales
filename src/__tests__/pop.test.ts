@@ -54,9 +54,9 @@ describe('3つの比べ方（審査の例：600→330 と 300→330）', () => {
 });
 
 describe('選んだ期間と並べるとき', () => {
-  it('既定は取得実績（今までと同じ）。同じ日数なら対応日（i 番目の日どうし）も選べる', () => {
+  it('既定は「両方にある店だけ」（比べるで変えるのは期間だけ。店の顔ぶれもそろえる）。同じ日数なら対応日（i 番目の日どうし）も選べる', () => {
     const s = cmpSides(ds, parseCmp('p:r:2025-12-01:2025-12-07'), week, -1, ROOT)!;
-    expect(s.pop).toBe('all');
+    expect(s.pop).toBe('st');
     expect(s.popAvail).toEqual(['all', 'st', 'pair']);
     const p = cmpSides(ds, parseCmp('p:r:2025-12-01:2025-12-07'), week, -1, ROOT, 'pair')!;
     expect([sum(p.cur), sum(p.base)]).toEqual([330, 300]);

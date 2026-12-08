@@ -1,7 +1,7 @@
 // 「比べる」タブ：何と何を比べるかを先に決め（1）、2つを1か所で選び（2）、答えを先に出す（3）。
 // 比べる相手は表・グラフと共通の設定（v.cmp）。ここで選ぶと、表の差の欄・グラフの比べる欄も同じ相手になる。
 // 範囲の帯（店・期間・時間帯）とは別の入口にする（範囲を絞ることと、何かと比べることを混ぜない）
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useApp, useCond } from '../state/store';
 import { parseCmp, cmpLabel, type Cmp } from '../lib/compare';
 import { nodeName, type Node, type Scope } from '../lib/scope';
@@ -10,15 +10,16 @@ import { hLabel } from '../lib/period';
 import { CmpPicks } from './CmpSheet';
 import { CmpView } from './panel/CmpView';
 
-type Kind = 'date' | 'store' | 'node';
+export type Kind = 'date' | 'store' | 'node';
 const KIND: [Kind, string, string][] = [
   ['date', '期間どうし', '同じ店・同じ商品で、2つの期間'],
   ['store', '店どうし', '同じ期間・同じ商品で、2つの店'],
   ['node', '商品どうし', '同じ店・同じ期間で、2つの部門や商品'],
 ];
-const kindOf = (c: Cmp): Kind | null => (c.k === 'rel' || c.k === 'dates' ? 'date' : c.k === 'store' ? 'store' : c.k === 'node' ? 'node' : null);
+export const kindOf = (c: Cmp): Kind | null => (c.k === 'rel' || c.k === 'dates' ? 'date' : c.k === 'store' ? 'store' : c.k === 'node' ? 'node' : null);
 
-export function CmpPage({ sc, onPick, onFind, onStore, onTable }: {
+export function CmpPage({ sc, kind, setKind, onPick, onFind, onStore, onTable }: {
+  /** 選んでいる種類（見出しの A・B と共有するので、外で持つ） */ kind: Kind | null; setKind: (k: Kind | null) => void;
   /** 今見ている範囲（A の側） */ sc: Scope;
   onPick: (c: Cmp) => void; onFind: () => void;
   /** A の店を替える（店どうしのとき） */ onStore: (i: number) => void;
@@ -28,7 +29,6 @@ export function CmpPage({ sc, onPick, onFind, onStore, onTable }: {
   const v = useApp((s) => s.v);
   const cond = useCond();
   const c = parseCmp(v.cmp);
-  const [kind, setKind] = useState<Kind | null>(kindOf(c));
   const k = kind ?? kindOf(c);
   // B を選んだら、答え（3 結果）まで送る（選んだあと下に何が起きたかを探させない）
   const res = useRef<HTMLElement>(null), first = useRef(true);

@@ -990,3 +990,16 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .gbha { margin: 0 0 4px; text-align: right; font-size: 12px; }
 .gbha .link { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--link); cursor: pointer; }
 .gbhx .gbha { padding-left: 10px; }
+/* 比べている間の A・B（変えている1つだけを2つに分けて出す） */
+.hc2 .ab { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 5px; border-radius: 4px; font-size: 11px; font-style: normal; background: var(--co); color: #fff; }
+.hc2 .pchb > button:first-child { border-color: var(--mut); background: color-mix(in srgb, var(--mut) 16%, var(--zone)); }
+.hc2 .pchb .ab { background: var(--mut); }
+.hc2 .pchb .pcx { border-color: var(--mut); background: color-mix(in srgb, var(--mut) 16%, var(--zone)); }
+.hc2 .pchb.un > button:first-child { border-style: dashed; color: var(--mut); }
+.tr2 .crumb .ab, .tr2 .crb .ab { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 5px; border-radius: 4px; font-size: 11px; font-style: normal; background: var(--co); color: #fff; vertical-align: middle; }
+.tr2 .crb { flex: none; display: inline-flex; max-width: 45%; }
+.tr2 .crb > button:first-child { min-height: 34px; padding: 0 10px; border: 1px solid var(--mut); border-radius: 999px; background: color-mix(in srgb, var(--mut) 16%, var(--zone)); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr2 .crb.on > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.tr2 .crb .ab { background: var(--mut); }
+.tr2 .crb .pcx { min-width: 30px; border: 1px solid var(--mut); border-left: 0; border-radius: 0 999px 999px 0; background: color-mix(in srgb, var(--mut) 16%, var(--zone)); color: var(--ink); }
+.tr2 .crb.un > button:first-child { border-style: dashed; color: var(--mut); }
