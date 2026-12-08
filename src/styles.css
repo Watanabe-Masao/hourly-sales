@@ -1035,3 +1035,9 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .tlpg { padding: 8px 12px 96px; }
 .tmq { margin: 8px 12px 0; }
 .axq { margin: 8px 12px 0; }
+.calg .d.blk { opacity: .35; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--mut) 25%, transparent) 0 4px, transparent 4px 8px); cursor: not-allowed; }
+.calg .d.blk small { font-size: 9px; color: var(--mut); }
+.cltot { border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--co) 6%, var(--zone)); }
+.cltot .clr { padding: 10px 8px; }
+.cltot .cln { font-weight: 700; }
+.cpnote { margin: 0; font-size: 12px; } .cpnote .cpb { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; margin-right: 4px; background: var(--mut); color: #fff; font-size: 11px; }

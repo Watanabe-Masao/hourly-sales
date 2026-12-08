@@ -4,11 +4,12 @@
 //  下：A だけ・B だけに記録のある行
 import { useState } from 'react';
 import { useApp, LV } from '../state/store';
-import { BANDS, cmpLines, type Band, type CmpLine } from '../lib/cmplist';
+import { BANDS, bandOf, cmpLines, type Band, type CmpLine } from '../lib/cmplist';
 import { cmpVal, type Cell } from '../lib/agg';
 import { money, fmtQty } from '../lib/fmt';
 
-export function CmpList({ cur, base, level, aName, bName, onDrill }: {
+export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDrill }: {
+  /** 全体の合計（A は B とそろえた店・日の分。表の差の列と同じ） */ curTot: Cell; baseTot: Cell;
   /** A（今）・B（相手）の行ごとの集計（表の比べる欄と同じ useCompare の結果） */ cur: Map<number, Cell>; base: Map<number, Cell>;
   /** 行の階層 */ level: number; aName: string; bName: string;
   /** 行の中へ（その中で同じように比べる） */ onDrill?: (id: number) => void;
@@ -56,6 +57,14 @@ export function CmpList({ cur, base, level, aName, bName, onDrill }: {
   return (
     <div className="cml">
       <p className="mut">A：{aName}　B：{bName}・{LV[level]}ごと・{amt ? '金額' : v.metric === 'p' ? '単価' : '数量'}</p>
+      {/* 全体の合計：行の差を読む前に、全体で伸びたか落ちたかを先に出す（答えを先に） */}
+      {(() => { const t = cmpVal(curTot, baseTot, v.metric), d = t.diff.v, r = t.rate.v, b = bandOf(r); return (
+        <div className="cltot"><div className="clr" role="group" aria-label="全体の合計">
+          <span className={'clb b-' + (b ?? 'na')}>{mark(b)}</span>
+          <span className="cln">全体<small>{fmt(t.base.v)} → {fmt(t.cur.v)}</small></span>
+          <span className="cld"><b className={d == null ? '' : d > 0 ? 'up' : d < 0 ? 'dn' : ''}>{d == null ? '—' : `${sg(d)}${fmt(Math.abs(d))}`}</b><small>{r == null ? '—' : `${Math.round((1 + r) * 1000) / 10}%`}</small></span>
+        </div></div>
+      ); })()}
       {/* 対比の5段階の件数。押すとその段階だけ（もう一度押すと全部） */}
       <div className="clbs" role="group" aria-label="対比の段階で絞る">
         {BANDS.map((b) => (

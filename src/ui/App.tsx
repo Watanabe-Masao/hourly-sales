@@ -627,7 +627,7 @@ function Main({ onImport }: { onImport: () => void }) {
       <SideCtx.Provider value={{ side: true }}>
         <TargetCtx.Provider value={bOpen ? bTarget : target}>
         <Sheets kind={sheet} onClose={() => { setSheet(null); setBOpen(false); }} />
-        {cal && <Calendar key={bOpen ? 'b' : 'a'} tab={cal} onClose={() => { setCal(null); setBOpen(false); }} />}
+        {cal && <Calendar key={bOpen ? 'b' : 'a'} tab={cal} block={bOpen && bKind === 'date' ? hsel.calendar : undefined} onClose={() => { setCal(null); setBOpen(false); }} />}
         </TargetCtx.Provider>
         {cond && <CondSheet onClose={() => setCond(false)} />}
         {grp && <Groups onClose={() => setGrp(false)} onPickInTable={() => {
@@ -660,8 +660,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </LoadGuard>
       )}
       {top?.k === 'cmp' && data && (
-        <CmpPage sc={baseScope(tableNode)} view={top.view} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onFind={() => { setFindFor('cmp'); setSrch(true); }}
-          onStore={(i) => target.set({ store: i })}
+        <CmpPage sc={baseScope(tableNode)} view={top.view} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onOpenB={(k) => { if (k === 'node') { setFindFor('cmp'); setSrch(true); } else openB(k); }}
           base={bq.data} level={data?.level ?? null} onDrill={(id) => { if (data && data.level < 3) changeView(`${ds.levels[data.level][id][0]}の中を比べます`, () => set({ path: chainOf(ds, data.level, id), flat: null })); }} />
       )}
       {top?.k === 'tl' && data && <div className="tlpg"><TrendHours sc={baseScope(tableNode)} psel={vsel} /></div>}
