@@ -599,7 +599,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {top?.k === 'cmp' && data && (
         <CmpPage sc={baseScope(tableNode)} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onFind={() => { setFindFor('cmp'); setSrch(true); }}
           onStore={(i) => target.set({ store: i })}
-          onTable={(dir) => { exitAll(); set({ sk: 'chg', sd: dir, sx: true }); window.scrollTo(0, 0); }} />
+          base={bq.data} level={data?.level ?? null} onDrill={(id) => { if (data && data.level < 3) changeView(`${ds.levels[data.level][id][0]}の中を比べます`, () => set({ path: chainOf(ds, data.level, id), flat: null })); }} />
       )}
       {top?.k === 'so' && (
         <StockoutB key={ovs.length + ':' + gen} init={top.st} onClose={pop}

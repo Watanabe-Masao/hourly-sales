@@ -1,0 +1,42 @@
+// 比べた結果の一覧（D3 の比較画面の形）：行ごとに A・B・対比（5段階）・率・差。片方にしかない行は分けて最後に。
+// 差・率は比較の正本（agg.ts の cmpVal）から読み、ここでは段階に分けて並べるだけ
+import { cmpVal, type Cell, type CmpVal } from './agg';
+import type { View } from '../state/store';
+
+/** 対比（A ÷ B）の5段階。境目は D3 の既定と同じ 120・105・95・80%（設定のボタンは置かない） */
+export type Band = 'up' | 'up2' | 'flat' | 'dn2' | 'dn';
+export const BANDS: { k: Band; mark: string; label: string }[] = [
+  { k: 'up', mark: '↑', label: '120%以上' },
+  { k: 'up2', mark: '↗', label: '105〜120%' },
+  { k: 'flat', mark: '→', label: '95〜105%' },
+  { k: 'dn2', mark: '↘', label: '80〜95%' },
+  { k: 'dn', mark: '↓', label: '80%未満' },
+];
+/** 増減率（(A−B)÷B）から段階へ。率が出せない（B が 0 以下など）なら null */
+export function bandOf(rate: number | null): Band | null {
+  if (rate == null || !Number.isFinite(rate)) return null;
+  const r = 1 + rate;
+  return r >= 1.2 ? 'up' : r >= 1.05 ? 'up2' : r >= 0.95 ? 'flat' : r >= 0.8 ? 'dn2' : 'dn';
+}
+
+export type CmpLine = {
+  id: number;
+  /** A（今）・B（相手）の元の集計。無い側は undefined */ a?: Cell; b?: Cell;
+  /** 片方にしか記録の無い行 */ only: 'a' | 'b' | null;
+  v: CmpVal; band: Band | null;
+};
+
+/** 行の一覧を作る。並びは、両方にある行を差の大きさ（伸びも落ちも、動いた額）の大きい順、そのあと A だけ・B だけ */
+export function cmpLines(cur: Map<number, Cell>, base: Map<number, Cell>, metric: View['metric']): CmpLine[] {
+  const ids = new Set([...cur.keys(), ...base.keys()]);
+  const out: CmpLine[] = [];
+  for (const id of ids) {
+    const a = cur.get(id), b = base.get(id);
+    const only = a && !b ? 'a' : b && !a ? 'b' : null;
+    const v = cmpVal(a, b, metric);
+    out.push({ id, a, b, only, v, band: only ? null : bandOf(v.rate.v) });
+  }
+  const rank = (x: CmpLine) => (x.only === 'a' ? 1 : x.only === 'b' ? 2 : 0);
+  const mag = (x: CmpLine) => (x.v.diff.v == null ? -1 : Math.abs(x.v.diff.v));
+  return out.sort((x, y) => rank(x) - rank(y) || mag(y) - mag(x));
+}
