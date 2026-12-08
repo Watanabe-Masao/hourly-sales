@@ -28,7 +28,7 @@ function prune(ds: Dataset, ch: Sel, from: number): Sel {
 }
 
 const summary = (ds: Dataset, ids: number[], l: number) =>
-  !ids.length ? 'すべて' : ids.length === 1 ? ds.levels[l][ids[0]][0] : `複数${LV[l]}選択（${ids.length}件）`;
+  !ids.length ? 'すべて' : ids.length <= 2 ? ids.map((id) => ds.levels[l][id][0]).join('・') : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`;
 
 export function CondSheet({ onClose }: { onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
@@ -48,7 +48,8 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
     const same = JSON.stringify([res.path, res.sel, res.flat]) === JSON.stringify([v.path, v.sel, v.flat != null && v.flat > v.path.length ? v.flat : null]);
     if (same) return;
     const rowNow = Math.max(row, res.path.length);
-    const t = [0, 1, 2, 3].map((l) => ch[l].length ? `${LV[l]}${ch[l].length > 1 ? ch[l].length + '件' : ''}` : '').filter(Boolean);
+    const rc = choiceOf(res.path, res.sel);
+    const t = [0, 1, 2, 3].map((l) => rc[l].length ? `${LV[l]}${rc[l].length > 1 ? rc[l].length + '件' : ''}` : '').filter(Boolean);
     // 開いている画面の範囲を選ぶときは、項目だけ（表の行の階層は変えない）
     if (page) { changeView(`${res.path.length || res.sel[3].length ? [...res.path.map((id, l) => ds.levels[l][id][0]), ...res.sel[3].map((id) => ds.levels[3][id][0])].pop() : '全部門'}にしました`, () => set({ path: res.path, sel: res.sel }), tg); return; }
     changeView(`${t.length ? t.join('・') + 'を選び、' : 'すべての項目で、'}${LV[rowNow]}を行にしました`, () => set({ path: res.path, sel: res.sel, flat: res.flat }), tg);
@@ -59,7 +60,7 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
     onClose={(ids) => decide(normChoice(ds, withPick(ids), row))} />;
   return (
     <Shell titleId="cdt" title={<h2 id="cdt">条件</h2>} sub={tg.what === 'page' ? '開いている画面の項目を、段ごとに1つずつ選ぶ。閉じると画面に反映' : '段ごとに選ぶ（複数可）・左の丸で表の行にする階層。閉じると表に反映'} onClose={() => decide()}>
-      <div className="cndtop"><span>{!page && <><b>行：{LV[rowNow]}</b>　</>}{res.path.length ? res.path.map((id, l) => ds.levels[l][id][0]).join(' › ') : '全部門'}</span>
+      <div className="cndtop"><span>{!page && <><b>行：{LV[rowNow]}</b>　</>}{[0, 1, 2, 3].filter((l) => ch[l].length).map((l) => summary(ds, ch[l], l)).join(' › ') || '全部門'}</span>
         <button className="link" onClick={() => { setCh([[], [], [], []]); setRow(0); }}>すべてに戻す</button></div>
       <ul className="cndl" role="list">
         {[0, 1, 2, 3].map((l) => {
@@ -77,7 +78,7 @@ export function CondSheet({ onClose }: { onClose: () => void }) {
           );
         })}
       </ul>
-      <p className="mut cndh">{page ? '上の段を選ぶと、下の段の候補はその中だけになります。下の段まで選ぶほど、細かい項目の画面になります。' : <>1つだけ選んだ段は、その中へ入ったのと同じです（上のパンくずに出ます）。複数選ぶと、その項目だけを集計します。行にできるのは、1つだけ選んだ段より下の階層です。</>}</p>
+      <p className="mut cndh">{page ? '上の段を選ぶと、下の段の候補はその中だけになります。下の段まで選ぶほど、細かい項目の画面になります。' : <>1つだけ選んだ段は、その中へ入ったのと同じです（上の1行に出ます）。複数選ぶと、その項目だけを集計します。行にできるのは、1つだけ選んだ段より下の階層です。</>}</p>
     </Shell>
   );
 }

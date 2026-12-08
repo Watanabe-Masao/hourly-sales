@@ -1,12 +1,10 @@
 // 表の設定。下から出る低いシートで、表が見えたまま、選ぶたびにすぐ変わる。
-//  ・範囲（店・日付・時間帯）は上の帯にあるので、ここには置かない。置くのは見え方だけ：列・行・数字（並べるは、見出しと同じシートを開く）
-//  ・選択肢の少ないものは、その場で選ぶ（別の画面へ行かない）。別の画面へ行くのは、選択肢の多い「絞り込み」だけ
+//  ・範囲（店・日付・時間帯）は上の帯、部門〜商品の選び方と行は上の「条件」の1行、比べるは上のモードにあるので、ここには置かない（同じ入口を2か所に置かない）。置くのは見え方だけ：数字・単位・細かい表示
 //  ・番号や説明の文は置かない（好きな所だけ替えるもので、手順ではない）
 //  ・別の見方への入口は置かない（推移は、グラフの「日別」の下にある）
 import { DISC_DEF, LAST_DEF } from '../lib/fmt';
 import { useState, type ReactNode } from 'react';
-import { useApp, rowLevel, LV, type View } from '../state/store';
-import { selCount } from '../lib/cond';
+import { useApp, type View } from '../state/store';
 import { Shell } from './Shell';
 
 /** 横に並べてその場で選ぶ。off は選べないもの */
@@ -24,11 +22,9 @@ function Link({ children, note, onClick, open }: { children: ReactNode; note?: s
 
 const SUBS: [View['sub'], string][] = [['none', 'なし'], ['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引'], ['l', '最終販売']];
 
-export function TableSettings({ page, onClose, onCond, onCheck, onGroups, onCmp, cmpName }: {
+export function TableSettings({ page, onClose, onCheck, onGroups }: {
   /** グラフ・日×時間帯・売り切れを開いている間：その見方で効くもの（金額／数量・単位）だけを出す */ page: boolean;
   onClose: () => void;
-  /** 絞り込み（部門〜商品を選ぶ）へ */ onCond: () => void;
-  /** 並べる（見出しの「並べる」と同じシート）へ。並べる相手は1か所で選ぶ（前の「対比」は並べると同じ設定で、選べる相手が少なかった） */ onCmp: () => void; cmpName: string;
   /** 集計から外す行を選ぶ */ onCheck: () => void;
   /** 同じ単品をまとめる（まとめた単品・候補） */ onGroups: () => void;
 }) {
@@ -43,16 +39,10 @@ export function TableSettings({ page, onClose, onCond, onCheck, onGroups, onCmp,
         {unit}
       </Shell>
     );
-  const row = rowLevel(v), minRow = Math.min(v.path.length, 3);
-  // 行にできるのは、開いている階層より下（上へは、上のパンくずで戻る）。商品にしたら売上の多い順に
-  const setRow = (l: number) => set(l > v.path.length ? { flat: l, ...(l === 3 && row !== 3 ? { sk: 'tot', sd: 'd' as const, sx: false } : {}) } : { flat: null });
   const sub = v.sub === v.metric ? 'none' : v.sub, sub2 = v.sub2 === v.metric || v.sub2 === v.sub ? 'none' : v.sub2;
   return (
     <Shell low titleId="tst" title={<b id="tst">表の設定</b>} sub="" onClose={onClose}>
-      <Seg label="行" items={LV.map((n, l) => [l, n] as [number, string])} value={row} off={[0, 1, 2, 3].filter((l) => l < minRow)} onPick={setRow} />
       <Seg label="数字" items={[['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引']] as [View['metric'], string][]} value={v.metric} onPick={(x) => set({ metric: x })} />
-      <Link note={v.cmp === 'off' ? 'なし' : cmpName} onClick={onCmp}>並べる</Link>
-      <Link note={selCount(v.sel) ? '選んでいます' : 'なし'} onClick={onCond}>絞り込み</Link>
       <Link onClick={onCheck}>集計から外す行を選ぶ</Link>
       <Link onClick={onGroups}>同じ単品をまとめる</Link>
       <Link note="下の小さい数字・単位・最終販売" open={more} onClick={() => setMore(!more)}>細かい表示</Link>

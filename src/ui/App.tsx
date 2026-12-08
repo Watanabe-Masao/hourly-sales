@@ -1,6 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { statusText } from '../lib/cmpres';
-import { resetView, useApp, LV, type View } from '../state/store';
+import { resetView, useApp, LV, rowLevel, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel, ymdText } from '../lib/period';
@@ -37,7 +37,7 @@ import { Groups } from './Groups';
 import { BACK } from '../lib/back';
 import { useTheme, type Theme } from './theme';
 import { TargetCtx, scopeView, viewScope, type Target } from './target';
-import { NOSEL, selCount } from '../lib/cond';
+import { NOSEL, choiceOf, selCount } from '../lib/cond';
 import { LoadGuard } from './LoadGuard';
 import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
@@ -428,7 +428,6 @@ function Main({ onImport }: { onImport: () => void }) {
   // 見出しは、いま見ている範囲（グラフ・日×時間帯を開いていれば、その画面の範囲）を出し、そこで変えるとその範囲が変わる（UI69-01）
   const hv = target.v;
   const storeTxt = hv.store < 0 ? '全店' : ds.stores[hv.store] + '店', periodTxt = periodLabel(ds, hv.period, hv.from, hv.to), hourTxt = hourLabel(hv.h1, hv.h2);
-  const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
   // 上の帯の部品
   // 位置の帯：初期のまま（全店・全期間・全時間帯）の指定は控えめに、絞っている指定は色を付けて × で1つずつ外せるようにする。
   // どこを見ているかを、いつも上に出す（範囲を変えたことに気づかないまま進まない）
@@ -491,9 +490,13 @@ function Main({ onImport }: { onImport: () => void }) {
   const moved = (x: View) => x.store >= 0 || x.period !== 'all' || x.h1 != null || x.h2 != null || x.path.length > 0 || x.flat != null || selCount(x.sel) > 0 || x.cmp !== 'off';
   /** はじめから：範囲・階層・絞り込み・比べる相手を初期に戻す（列や数字の設定はそのまま）。元に戻せる */
   const restart = () => { snap(); leaveTrend(); setMode('see'); setOvs([]); setResume(false); changeView('はじめからにしました', () => set({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, path: [], flat: null, sel: NOSEL, cmp: 'off' })); };
-  const crumbs = crumb.map((c, j) => (
-    <span key={c.i}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => set({ path: v.path.slice(0, c.i), flat: null })}>{c.n}</button></span>
-  ));
+  // 範囲の1行：段ごとの選び（1つなら名前、2つなら「野菜・果物」、それより多ければ「ほか n件」）と、行にする段
+  const scopeTxt = (() => {
+    const ch = choiceOf(v.path, v.sel);
+    const nm = (l: number, ids: number[]) => (ids.length <= 2 ? ids.map((id) => ds.levels[l][id][0]).join('・') : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`);
+    const parts = [0, 1, 2, 3].filter((l) => ch[l].length).map((l) => nm(l, ch[l]));
+    return `${parts.length ? parts.join(' › ') : '全部門'}　行：${LV[rowLevel(v)]}`;
+  })();
   const searchBtn = (
     <button className="ib srb" aria-label="商品などを探す" onClick={() => setSrch(true)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
@@ -528,7 +531,11 @@ function Main({ onImport }: { onImport: () => void }) {
           )}
           {(!pageOpen || top?.k === 'cmp' || top?.k === 'tl') && (
             <div className="tr2">
-              <div className="crumb">{nodeAB && <b className="ab">A</b>}{crumbs}</div>
+              {/* 範囲（部門・ライン・クラス・商品の選び方）と行の段を1行にまとめ、押すと条件の欄（D3 の条件欄の形）を開く */}
+              <button className="scopeb" aria-label={`部門から商品までの選び方と行を変える（いま：${scopeTxt}）`} onClick={() => { setMenu(false); setTset(false); setSheet(null); setCal(null); setFromHead(false); setCond(true); }}>
+                {nodeAB && <b className="ab">A</b>}<span>{scopeTxt}</span><i aria-hidden="true">▾</i>
+              </button>
+              {(v.path.length > 0 || selCount(v.sel) > 0 || v.flat != null) && <button className="ib scopex" aria-label="全部門・行：部門に戻す" onClick={() => changeView('全部門に戻しました', () => set({ path: [], sel: NOSEL, flat: null }))}>×</button>}
               {nodeAB && (
                 <span className={'pch pchb crb' + (nodeChosen ? ' on' : ' un')}>
                   <button aria-label={nodeChosen ? `B（比べる相手）の商品を替える（いま：${cmpName}）` : 'B（比べる相手）の商品を選ぶ'} onClick={() => { setFindFor('cmp'); setSrch(true); }}><b className="ab">B</b>{nodeChosen ? cmpName : '商品を選ぶ'}<i aria-hidden="true">▾</i></button>
@@ -599,13 +606,7 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => pickCmp({ k: 'off' })}>やめる</button>
         </div>
       )}
-      {selCount(v.sel) > 0 && (
-        <div className="exb selb">
-          <span>絞り込み中：{v.sel.map((ids, l) => ids.length ? <b key={l}>{LV[l]} {ids.length === 1 ? ds.levels[l][ids[0]][0] : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`}　</b> : null)}</span>
-          <button onClick={() => setCond(true)}>変える</button>
-          <button onClick={() => changeView('絞り込みを外しました', () => set({ sel: NOSEL }))}>外す</button>
-        </div>
-      )}
+      {/* 絞り込みは上の範囲の1行に出す（同じことを2か所に書かない） */}
       {data && abcActive(v, data.level) && (
         <div className="exb abcb">
           <span>絞り込み中：<b>ABCの{v.abc}だけ</b>（表の行。合計・帯はすべての商品）</span>
@@ -641,8 +642,7 @@ function Main({ onImport }: { onImport: () => void }) {
       </SideCtx.Provider>
       </TargetCtx.Provider>
       {tset && (
-        <TableSettings page={pageOpen} onClose={() => setTset(false)} onCmp={() => enterCmp()} cmpName={cmpName}
-          onCond={() => { setTset(false); setFromHead(false); setCond(true); }}
+        <TableSettings page={pageOpen} onClose={() => setTset(false)}
           onCheck={() => { setTset(false); if (!chk) startCheck(); }}
           onGroups={() => { setTset(false); setGrp(true); }} />
       )}
@@ -660,7 +660,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </LoadGuard>
       )}
       {top?.k === 'cmp' && data && (
-        <CmpPage sc={baseScope(tableNode)} view={top.view} minLevel={v.path.length} onLevel={(l) => changeView(`${LV[l]}で並べました`, () => set({ flat: l === v.path.length ? null : l }))} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onOpenB={(k) => { if (k === 'node') { setFindFor('cmp'); setSrch(true); } else openB(k); }}
+        <CmpPage sc={baseScope(tableNode)} view={top.view} kind={cmpKind} setKind={setCmpKind} onPick={pickCmp} onOpenB={(k) => { if (k === 'node') { setFindFor('cmp'); setSrch(true); } else openB(k); }}
           base={bq.data} level={data?.level ?? null} onDrill={(id) => { if (data && data.level < 3) changeView(`${ds.levels[data.level][id][0]}の中を比べます`, () => set({ path: chainOf(ds, data.level, id), flat: null })); }} />
       )}
       {top?.k === 'tl' && data && <div className="tlpg"><TrendHours sc={baseScope(tableNode)} psel={vsel} /></div>}

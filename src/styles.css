@@ -1044,3 +1044,9 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .clrk { flex: none; width: 22px; text-align: right; font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; }
 .clmore { justify-self: center; border: 0; background: none; color: var(--link); min-height: 40px; }
 .cml .seg { flex-wrap: wrap; margin: 0; }
+/* 範囲の1行（部門〜商品の選び方と行）。押すと条件の欄 */
+.tr2 .scopeb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--link); font-weight: 700; font-size: 15px; text-align: left; }
+.tr2 .scopeb span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr2 .scopeb i { font-style: normal; font-size: 11px; color: var(--mut); }
+.tr2 .scopeb .ab { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 4px; font-size: 11px; font-style: normal; background: var(--co); color: #fff; }
+.tr2 .scopex { flex: none; }
