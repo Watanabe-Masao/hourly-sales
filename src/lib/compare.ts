@@ -74,6 +74,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 //  ・店：両方の店に記録がある日だけ
 //  ・項目：同じ店×日で、項目だけを替える
 import type { Node } from './scope';
+import type { Cond } from './cond';
 
 export type Cmp =
   | { k: 'off' }
@@ -107,6 +108,23 @@ export type Sides = {
 };
 
 const daysOf = (sds: number[]) => new Set(sds.map((x) => x % SD)).size;
+
+/**
+ * 条件を、両方に共通・基準だけ・相手だけに分ける（UI71b-03）。
+ *  ・店・日付・時間帯・除外：両方に共通（除外は、相手の項目そのものが外されていても、相手は数える）
+ *  ・絞り込み（部門〜単品を選んで絞る）：「今見ているもの」を決める条件なので、基準だけに当てる。
+ *    項目を並べるとき、相手にも当てると（みかんだけに絞ったまま りんご と並べるなど）、相手が 0 になる
+ */
+export function sideConds(c: Cmp, cond: Cond): { cur: Cond; base: Cond } {
+  if (c.k !== 'node') return { cur: cond, base: cond };
+  return { cur: cond, base: { ex: cond.ex, sel: cond.sel.map(() => []) } };
+}
+
+/** 店の顔ぶれ：両方の側で、記録のある店が違うか（全店の1日平均は、記録のある店の数に左右される。UI71b-04） */
+export function storeMix(s: Sides): { cur: number; base: number; same: boolean } {
+  const a = new Set(s.cur.map((x) => Math.floor(x / SD))), b = new Set(s.base.map((x) => Math.floor(x / SD)));
+  return { cur: a.size, base: b.size, same: a.size === b.size && [...a].every((x) => b.has(x)) };
+}
 
 /** 今の範囲（店・日・項目）と並べる相手から、2つの側を作る。並べないとき・相手が作れないときは null */
 export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, node: Node): Sides | null {

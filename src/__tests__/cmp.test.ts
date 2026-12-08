@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { cmpKey, cmpSides, parseCmp, SD } from '../lib/compare';
+import { cmpKey, cmpSides, parseCmp, SD, sideConds, storeMix } from '../lib/compare';
+import { signedAt } from '../ui/panel/GraphB';
 import { diffRate } from '../lib/metrics';
 
 // 2店 × 12/1〜12/14。02店は 12/3 に記録なし
@@ -71,6 +72,25 @@ describe('UI71：尺度・内訳・記録なし', () => {
     expect(cmpSides(ds, parseCmp('st:1'), [0], 0, ROOT)!.part).toBeNull();
     expect(cmpSides(ds, parseCmp('n:3:0'), [0], -1, [0, 0])!.part).toBe('base-in-cur');
     expect(cmpSides(ds, parseCmp('n:0:0'), [0], -1, [3, 0])!.part).toBe('cur-in-base');
+  });
+});
+
+describe('UI71b', () => {
+  it('T71b-01 マイナスは 0 の線より下に描く（位置の決まりは1つ）', () => {
+    expect(signedAt(-50, 100, -50)).toEqual({ height: `${(50 / 150) * 100}%`, bottom: '0%' });
+    expect(signedAt(100, 100, -50).bottom).toBe(`${(50 / 150) * 100}%`);
+  });
+  it('T71b-03 項目を並べるとき、絞り込みは基準だけ。除外は両方', () => {
+    const cond = { ex: ['3:5'], sel: [[], [], [], [7]] };
+    const r = sideConds(parseCmp('n:3:8'), cond);
+    expect(r.cur).toBe(cond);
+    expect(r.base).toEqual({ ex: ['3:5'], sel: [[], [], [], []] });
+    expect(sideConds(parseCmp('wk'), cond).base).toBe(cond);
+  });
+  it('T71b-04 記録のある店の顔ぶれが違えば分かる', () => {
+    const s = cmpSides(ds, parseCmp('p:d:2'), [3], -1, ROOT)!; // 12/3 は 02店に記録なし
+    expect(storeMix(s)).toEqual({ cur: 2, base: 1, same: false });
+    expect(storeMix(cmpSides(ds, parseCmp('p:d:4'), [3], -1, ROOT)!).same).toBe(true);
   });
 });
 

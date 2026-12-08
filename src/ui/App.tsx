@@ -448,7 +448,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       {/* 条件を変えて、今の条件の結果がまだ来ていない間は、表を薄くして触れなくする（前の条件の数字を、今の条件の数字として見せない） */}
-      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale)} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) || cr.stale ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale) || cr.stale} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
       {mg && !pageOpen && <MergeBar ids={picked} onDone={() => setPicked([])} onClose={() => setMg(false)} onList={() => setGrp(true)} />}
       </div>
       <TargetCtx.Provider value={target}>

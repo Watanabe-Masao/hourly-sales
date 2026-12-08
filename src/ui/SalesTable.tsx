@@ -163,8 +163,9 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
           </tr>
           {cmpRow && (() => {
             // 項目どうしを並べる（UI71-06）：相手の行と、差（今−相手）の行。同じ店・期間・時間帯・列
-            const plain = (c: Cell | undefined, k: string | number) => <td key={k} className="n" tabIndex={-1}>{c ? cellMain(c, v) : ''}</td>;
-            const dif = (a: Cell | undefined, b: Cell | undefined, k: string | number) => {
+            // null＝記録のある店×日が無い（0 ではない。UI71b-05）
+            const plain = (c: Cell | null | undefined, k: string | number) => <td key={k} className="n" tabIndex={-1}>{c === null ? <small className="mut">記録なし</small> : c ? cellMain(c, v) : ''}</td>;
+            const dif = (a: Cell | undefined, b: Cell | null | undefined, k: string | number) => {
               const x = a ? metricVal(a, v.metric) : null, y = b ? metricVal(b, v.metric) : null;
               if (x == null || y == null || !a || !b) return <td key={k} className="n" tabIndex={-1}>—</td>;
               const d = x - y, t = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : fmtInt(Math.abs(d));

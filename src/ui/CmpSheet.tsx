@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useApp } from '../state/store';
 import { cmpKey, parseCmp, type Cmp } from '../lib/compare';
-import { presets } from '../lib/period';
+import { periodDates, presets } from '../lib/period';
 import { nodeName, siblings, type Node } from '../lib/scope';
 import { Shell } from './Shell';
 
@@ -27,7 +27,9 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
   }, [ds]);
   // 好きな日付の範囲（はじめ〜おわり。UI71-04）
   const last = ds.dates.length - 1;
-  const [ra, setRa] = useState(Math.max(0, last - 13)), [rb, setRb] = useState(Math.max(0, last - 7));
+  // 開いたときは、今の並べる期間（選んでいれば）をそのまま出す。少しだけ変えたいときに両方を選び直さなくてよい（UI71b-07）
+  const curDays = c.k === 'dates' ? periodDates(ds, c.period) : [];
+  const [ra, setRa] = useState(curDays.length ? curDays[0] : Math.max(0, last - 13)), [rb, setRb] = useState(curDays.length ? curDays[curDays.length - 1] : Math.max(0, last - 7));
   const rangeCmp = (): Cmp => { const a = Math.min(ra, rb), b = Math.max(ra, rb); return { k: 'dates', period: a === b ? `d:${a}` : 's:' + Array.from({ length: b - a + 1 }, (_, i) => a + i).join(',') }; };
   const on = (x: Cmp) => cmpKey(x) === cmpKey(c);
   const btn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} onClick={() => onPick(x)}>{label}</button>;

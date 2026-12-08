@@ -28,4 +28,15 @@ describe('画面は指標を自分で計算しない', () => {
     });
     expect(bad).toEqual([]);
   });
+  it('比の計算は正本（metrics.ts の diffRate）を使う。compare.ts の ratio を画面で使わない（UI71b-06）', () => {
+    const bad = all.filter(({ s }) => /import\s*\{[^}]*\bratio\b[^}]*\}\s*from\s*'[^']*compare'/.test(s)).map(({ p }) => p);
+    expect(bad).toEqual([]);
+  });
+  it('棒の高さを絶対値だけで決めない（マイナスが上向きになる）。符号つきの位置は GraphB の signedAt で決める（R09・UI71b-01）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) s.split('\n').forEach((l, i) => {
+      if (/height/.test(l) && /Math\.abs/.test(l) && !/signedAt = /.test(l)) bad.push(`${p}:${i + 1}`);
+    });
+    expect(bad).toEqual([]);
+  });
 });

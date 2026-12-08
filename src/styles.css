@@ -675,8 +675,9 @@ button { font: inherit; color: inherit; }
 .gbm { list-style: none; margin: 4px 0 0; padding: 0; }
 .gbm button { display: grid; grid-template-columns: minmax(72px, 30%) minmax(0, 1fr) 52px 84px; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 0; border: 0; border-bottom: 1px solid var(--grid); background: none; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer; }
 .gbm .n { color: var(--link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gbm .sp { display: flex; align-items: flex-end; gap: 2px; height: 24px; }
-.gbm .sp i { flex: 1; max-width: 10px; border-radius: 1px 1px 0 0; background: var(--gb0); }
+/* 符号つき：0 の線から上下へ（signedAt）。値が小さくても見えるように最低の高さ */
+.gbm .sp { position: relative; display: block; height: 24px; }
+.gbm .sp i { position: absolute; max-width: 10px; min-height: 2px; border-radius: 1px; background: var(--gb0); }
 .gbm .sp i:last-child { background: var(--gb1); }
 .gbm .mv { text-align: right; }
 .gbm em { text-align: right; font-style: normal; font-size: 11px; line-height: 1.3; color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -910,8 +911,11 @@ button { font: inherit; color: inherit; }
 .cvt b.up { color: var(--up, #2e9e5b); } .cvt b.dn { color: var(--dn, #d9534f); }
 .cvt small { font-size: 11px; color: var(--mut); overflow-wrap: anywhere; }
 .cvb { display: flex; align-items: flex-end; gap: 2px; height: 120px; margin-top: 8px; padding-bottom: 16px; position: relative; }
-.cvc { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 1px; height: 100%; position: relative; min-width: 0; }
-.cvc i { display: block; width: 45%; max-width: 10px; border-radius: 2px 2px 0 0; }
+.cvc { flex: 1; height: 100%; position: relative; min-width: 0; }
+/* 符号つき：0 の線から上下へ（signedAt。UI71b-01） */
+.cvc i { position: absolute; display: block; width: 42%; max-width: 10px; border-radius: 2px; }
+.cvc i.a { right: 50%; } .cvc i.b { left: 50%; }
+.cvc i.z { position: absolute; left: 0; right: 0; width: auto; max-width: none; height: 1px; border-radius: 0; background: var(--line); }
 .cvc i.a { background: var(--gb1); }
 .cvc i.b { background: color-mix(in srgb, var(--gb1) 30%, var(--zone, transparent)); outline: 1px solid color-mix(in srgb, var(--gb1) 60%, transparent); outline-offset: -1px; }
 .cvc i.neg { background: var(--mut); }

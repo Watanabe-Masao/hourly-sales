@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useSql, type SqlState } from '../data/useSql';
-import { colExpr, compareSql, effectiveEx, exFlag, hourIn, shapeCompare, shapeTable, tableSql, tableWhere, type TableData, type Cell } from '../lib/agg';
-import { nodeName, nodeWhere } from '../lib/scope';
+import { colExpr, compareSql, effectiveEx, hourIn, shapeCompare, shapeTable, tableSql, tableWhere, type TableData, type Cell } from '../lib/agg';
+import { exWhere, nodeName, nodeWhere } from '../lib/scope';
+import { trendBlocks } from '../lib/period';
 import { SUMS } from '../lib/sql';
 import { useApp } from '../state/store';
-import { cmpSides, parseCmp, viewDates, type Sides } from '../lib/compare';
+import { cmpSides, parseCmp, SD, storeDays, viewDates, type Sides } from '../lib/compare';
 import { ROOT, type Node } from '../lib/scope';
 import { fillLast, lastRowsSql } from '../lib/lastsale';
 
@@ -56,27 +57,38 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
   return { ...q, empty, data: sqls ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
 }
 
-/** 表で項目どうしを並べる（UI71-06）：相手の項目の、表と同じ列ごとの合計。表の下に「相手」と「差」の行として出す */
-export type CmpRow = { name: string; tot: Cell; col: Map<number, Cell> } | null;
-export function useCmpRow(): SqlState<CmpRow> {
+/**
+ * 表で項目どうしを並べる（UI71-06）：相手の項目の、表と同じ列ごとの合計。表の下に「相手」と「差」の行として出す。
+ * 条件は「両方に共通・基準だけ・相手だけ」に分ける（lib/compare.ts の sideConds。絞り込みは基準だけ、除外は両方。UI71b-03）。
+ * 記録のある店×日が無い列は 0 ではなく「記録なし」（null）にする（UI71b-05）
+ */
+export type CmpRow = { name: string; tot: Cell | null; col: Map<number, Cell | null> } | null;
+export function useCmpRow(): SqlState<CmpRow> & { stale: boolean } {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
   const c = parseCmp(v.cmp);
   const sqls = useMemo(() => {
     if (!ds || c.k !== 'node') return null;
-    // 今の店・期間・時間帯・絞り込み（単品の絞り込みは外す）・除外のまま、項目だけを相手にする
-    const w = [...tableWhere(ds, { ...v, path: [], sel: [v.sel[0] ?? [], v.sel[1] ?? [], v.sel[2] ?? [], []] }), ...nodeWhere(c.node), `NOT ${exFlag(effectiveEx(ds, v))}`];
+    const w = [...tableWhere(ds, { ...v, path: [], sel: v.sel.map(() => []) }), ...nodeWhere(c.node), ...exWhere(ds, effectiveEx(ds, v), c.node)];
     return [`SELECT ${colExpr(ds, v)} AS k, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`];
   }, [ds, v]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = useSql(sqls, ([r]) => {
-    const col = new Map<number, Cell>(), tot: Cell = [0, 0, 0, 0];
-    for (const x of r) {
-      const k = Number(x.k), cell: Cell = [Number(x.q), Number(x.a), Number(x.disc), Number(x.dx)];
-      col.set(k, cell);
-      // 合計の列は表と同じ決まり：時間帯の列は時間帯の範囲だけ、推移の列は今の期間（0）だけ
-      if (v.axis === 'hour' ? hourIn(v, k) : v.axis === 'trend' ? k === 0 : true) for (let i = 0; i < 4; i++) tot[i] += cell[i];
-    }
+    const has = storeDays(ds!);
+    const stores = v.store >= 0 ? [v.store] : ds!.stores.map((_, i) => i);
+    const days = viewDates(ds!, v);
+    const rec = (sts: number[], dd: number[]) => sts.some((st) => dd.some((d) => has.has(st * SD + d)));
+    // 列ごとに、記録のある店×日があるか（日別＝その日、店＝その店、時間帯・推移＝今の範囲・そのまとまり）
+    const blocks = v.axis === 'trend' ? new Map(trendBlocks(ds!, v).map((b) => [b.k, b.dates])) : null;
+    const colRec = (k: number) => (v.axis === 'date' ? rec(stores, [k]) : v.axis === 'store' ? rec([k], days) : blocks ? rec(stores, blocks.get(k) ?? []) : rec(stores, days));
+    const got = new Map(r.map((x) => [Number(x.k), [Number(x.q), Number(x.a), Number(x.disc), Number(x.dx)] as Cell]));
+    const keys = v.axis === 'date' ? days : v.axis === 'store' ? stores : v.axis === 'trend' ? [...blocks!.keys()] : ds!.hours;
+    const col = new Map<number, Cell | null>();
+    for (const k of keys) col.set(k, colRec(k) ? got.get(k) ?? [0, 0, 0, 0] as Cell : null);
+    const any = rec(stores, days);
+    const tot: Cell | null = any ? [0, 0, 0, 0] as Cell : null;
+    // 合計の列は表と同じ決まり：時間帯の列は時間帯の範囲だけ、推移の列は今の期間（0）だけ
+    if (tot) for (const [k, cell] of got) if (v.axis === 'hour' ? hourIn(v, k) : v.axis === 'trend' ? k === 0 : true) for (let i = 0; i < 4; i++) tot[i] += cell[i];
     return { name: c.k === 'node' ? nodeName(ds!, c.node) : '', tot, col } as CmpRow;
   }, [ds, v]);
-  return { ...q, data: sqls ? q.data : null };
+  return { ...q, data: sqls && q.fresh ? q.data : null, stale: !!sqls && (q.loading || !q.fresh) };
 }

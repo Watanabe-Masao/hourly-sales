@@ -34,6 +34,17 @@ export function niceMax(x: number): number {
  * 一色の棒グラフ（時間ごと・日ごと）。
  *  on(i)：選んでいる範囲の中か（外は薄く）／over：内訳で選んだ分（その分だけふつうの色、全体は薄く）
  */
+/**
+ * 符号つきの棒の位置（どの棒グラフもこれで描く。マイナスは 0 の線から下へ。R09・UI71b-01）。
+ * top・bot は目盛りの上端・下端（bot は 0 以下）。返すのは CSS の height・bottom（%）
+ */
+export const signedAt = (x: number, top: number, bot: number): { height: string; bottom: string } => {
+  const span = top - bot || 1, z = (-bot / span) * 100, h = (Math.abs(x) / span) * 100;
+  return { height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` };
+};
+/** 並びから目盛りの上端・下端（0 を必ず含む） */
+export const signedRange = (vals: number[]): { top: number; bot: number } => ({ top: Math.max(0, ...vals), bot: Math.min(0, ...vals) });
+
 export function Bars({ n, value, zeroMark, over, on, tick, mark, yfmt, unit, cap, peek, onPeek, onNarrow, onRange, label }: {
   n: number; /** 棒の値。null＝算出できない（点線の枠）、undefined＝値なし（何も描かない）。0 とは別にする（UI-12・UI69-06） */ value: (i: number) => number | null | undefined;
   /** 0 を細い線で描く（率のグラフで、0% と「値なし」を見分けるため） */ zeroMark?: boolean; over?: (i: number) => number; on: (i: number) => boolean;
@@ -105,11 +116,11 @@ export function Bars({ n, value, zeroMark, over, on, tick, mark, yfmt, unit, cap
             const ov = over ? over(i) : null;
             const o = ov != null && x > 0 && ov >= 0 && ov <= x ? ov : null;
             const ox = ov != null && ov !== 0 && o == null;
-            const h = (Math.abs(x) / span) * 100;
+            const pos = signedAt(x, top, bot);
             if (raw[i] === null) return <span key={i} className={'b na' + (peek === i ? ' pk' : '')} style={{ bottom: `${z}%` }} />;
             if (raw[i] === undefined) return <span key={i} className={'b emp' + (peek === i ? ' pk' : '')} style={{ height: 0, bottom: `${z}%` }} />;
             return (
-              <span key={i} className={'b' + (zeroMark && x === 0 ? ' zr' : '') + (x < 0 ? ' neg' : '') + (lit(i) && o == null && !ox ? '' : ' soft') + (ox ? ' ox' : '') + (peek === i ? ' pk' : '')} style={{ height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` }}>
+              <span key={i} className={'b' + (zeroMark && x === 0 ? ' zr' : '') + (x < 0 ? ' neg' : '') + (lit(i) && o == null && !ox ? '' : ' soft') + (ox ? ' ox' : '') + (peek === i ? ' pk' : '')} style={pos}>
                 {o != null && x > 0 && <i className={lit(i) ? '' : 'soft'} style={{ height: `${(o / x) * 100}%` }} />}
                 {i === pk && o == null && <b className={i < 2 ? 'l' : i > n - 3 ? 'r' : ''}>{cap(x)}</b>}
               </span>
@@ -259,12 +270,12 @@ export function MoveList({ rows, onPick, max = 30 }: {
   return (
     <ul className="gbm">
       {rows.slice(0, max).map((r) => {
-        const top = Math.max(1e-9, ...r.w.map(Math.abs)), n = Math.abs(r.m.streak);
+        const rg = signedRange(r.w), n = Math.abs(r.m.streak);
         return (
           <li key={r.id}>
             <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name}：${r.say}${n >= 2 ? `、${n}週続けて${r.m.diff > 0 ? '伸びている' : '下がっている'}` : ''}。押すと中へ`}>
               <span className="n">{r.name}</span>
-              <span className="sp" aria-hidden="true">{r.w.map((x, i) => <i key={i} className={x < 0 ? 'neg' : ''} style={{ height: `${Math.max(4, (Math.abs(x) / top) * 100)}%` }} />)}</span>
+              <span className="sp" aria-hidden="true">{r.w.map((x, i) => <i key={i} className={x < 0 ? 'neg' : ''} style={{ ...signedAt(x, rg.top, rg.bot), left: `${(i * 100) / r.w.length}%`, width: `calc(${100 / r.w.length}% - 2px)` }} />)}</span>
               {r.main}
               <em>{r.sub}<small>{n >= 2 ? `${n}週続けて` : '　'}</small></em>
             </button>
