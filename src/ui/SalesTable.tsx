@@ -136,8 +136,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
     const c = shown(c0, k);
     const ox = k != null && outH(k);
     // 数量・金額が 0 でも、値引があれば空欄にしない（値引だけの明細を見落とさない）
-    // 相手にのみ明細がある行の合計のマス：今は 0 として、増減率（−100% など）を出す（差の列と同じ cmpVal。UI77b）
-    if (k == null && rowId != null && onlyBase.has(rowId) && base) return <td key="t" className="n" tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}><span className="mut">0</span>{dl(zero(), rowId)}</td>;
+    // 相手にのみ明細がある行の合計のマス：今は 0 の明細として、指標ごとの表示（cellMain）と増減率（−100% など。単価は算出不可で —）を出す（UI77b）
+    if (k == null && rowId != null && onlyBase.has(rowId) && base) return <td key="t" className="n" tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}><span className="mut">{cellMain(zero(), v) || '算出不可'}</span>{dl(zero(), rowId)}</td>; // 表示は指標ごとの決まり（単価は数量が 0 なので算出不可）
     if (!c || (!c[0] && !c[1] && !c[2])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
