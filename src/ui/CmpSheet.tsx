@@ -3,7 +3,8 @@
 import { useId, useMemo, useState } from 'react';
 import { useApp } from '../state/store';
 import { cmpKey, parseCmp, type Cmp } from '../lib/compare';
-import { periodDates, presets } from '../lib/period';
+import { presets } from '../lib/period';
+import { selOfSpec } from '../lib/datesel';
 import { nodeName, siblings, type Node } from '../lib/scope';
 import { Shell } from './Shell';
 
@@ -28,7 +29,7 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
   // 好きな日付の範囲（はじめ〜おわり。UI71-04）
   const last = ds.dates.length - 1;
   // 開いたときは、今の並べる期間（選んでいれば）をそのまま出す。少しだけ変えたいときに両方を選び直さなくてよい（UI71b-07）
-  const curDays = c.k === 'dates' ? periodDates(ds, c.period) : [];
+  const curDays = c.k === 'dates' ? selOfSpec(ds, { period: c.period, from: 0, to: 0 }).dates : [];
   const [ra, setRa] = useState(curDays.length ? curDays[0] : Math.max(0, last - 13)), [rb, setRb] = useState(curDays.length ? curDays[curDays.length - 1] : Math.max(0, last - 7));
   // 範囲は暦の日付で持つ（データに無い日も範囲に入る。日の番号で持つと、選んだ日だけと区別できない。UI72b-02）
   const rangeCmp = (): Cmp => { const a = Math.min(ra, rb), b = Math.max(ra, rb); return { k: 'dates', period: `r:${ds.dates[a].ymd}:${ds.dates[b].ymd}` }; };

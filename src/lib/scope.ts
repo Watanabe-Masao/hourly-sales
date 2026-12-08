@@ -1,5 +1,6 @@
 // グラフと内訳パネルの範囲（どの項目を・どの店・日・時間で見るか）と、その集計
 import { reachAt } from './metrics';
+import type { DateSelection } from './datesel';
 import type { Dataset } from '../data/importer';
 import { LCOL, SUMS, inList, storeW, exNode } from './sql';
 import { selWhere, type Cond } from './cond';
@@ -10,7 +11,10 @@ import { SD, sideConds, type Cmp } from './compare';
 export type Node = [number, number];
 export const ROOT: Node = [-1, 0];
 /** hours は時刻の値（例：9 は 9時台） */
-export type Scope = { node: Node; store: number; dates: number[]; hours: number[] };
+/** 画面の範囲。日付は期間の正本（DateSelection）で持ち、日の番号の並びから期間の意味を推測しない（UI72c-02） */
+export type Scope = { node: Node; store: number; sel: DateSelection; hours: number[] };
+/** 範囲の取得できた日（SQL の d IN に使う） */
+export const scDates = (sc: Scope) => sc.sel.dates;
 
 export const sameNode = (a: Node, b: Node) => a[0] === b[0] && a[1] === b[1];
 export const sameArr = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -70,10 +74,10 @@ export function panelSql(ds: Dataset, sc: Scope, pdates: number[], c: Cond) {
   const par = parentOf(ds, sc.node);
   const pc = nodeWhere(par)[0] || 'TRUE';
   return {
-    kidsH: `SELECT ${kc} AS k, h AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(sc.dates), ...nw].join(' AND ')} GROUP BY 1, 2`,
+    kidsH: `SELECT ${kc} AS k, h AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(sc.sel.dates), ...nw].join(' AND ')} GROUP BY 1, 2`,
     kidsD: `SELECT ${kc} AS k, d AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(pdates), 'h IN ' + inList(sc.hours), ...nw].join(' AND ')} GROUP BY 1, 2`,
     // 親・全体の合計と、構成比を出してよいか（同じ階層の項目に、金額がマイナスのものがあるか。lib/net.ts の shareOk）
-    tot: `WITH f AS (SELECT * FROM facts WHERE ${['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...condWhere(ds, c, sc.node)].join(' AND ')}),
+    tot: `WITH f AS (SELECT * FROM facts WHERE ${['d IN ' + inList(sc.sel.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...condWhere(ds, c, sc.node)].join(' AND ')}),
       g AS (SELECT ${LCOL[Math.max(0, sc.node[0])]} AS k, bool_or(${pc}) AS ip, sum(a) AS v FROM f GROUP BY 1),
       gk AS (SELECT ${LCOL[kidLevel(sc.node)]} AS k, sum(a) AS v FROM f GROUP BY 1)
       SELECT sum(q) FILTER (WHERE ${pc})::DOUBLE AS pq, sum(a) FILTER (WHERE ${pc})::DOUBLE AS pa, sum(disc) FILTER (WHERE ${pc})::DOUBLE AS pd, sum(disc_ex) FILTER (WHERE ${pc})::DOUBLE AS px, ${SUMS},
@@ -85,14 +89,14 @@ export function panelSql(ds: Dataset, sc: Scope, pdates: number[], c: Cond) {
 
 /** 項目の時間別（自分と、一つ下の階層ごと） */
 export function nodeHoursSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
-  const w = ['d IN ' + inList(sc.dates), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
+  const w = ['d IN ' + inList(sc.sel.dates), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT ${LCOL[kidLevel(n)]} AS k, h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
 
 /** 同じ階層の項目それぞれの合計（今の範囲） */
 export function siblingSql(ds: Dataset, n: Node, sc: Scope, mi: number, c: Cond) {
   const par = parentOf(ds, n);
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(par), ...condWhere(ds, c, n)];
+  const w = ['d IN ' + inList(sc.sel.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(par), ...condWhere(ds, c, n)];
   return `SELECT ${LCOL[n[0]]} AS k, sum(${mi ? 'a' : 'q'})::DOUBLE AS v FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
 }
 
@@ -154,13 +158,13 @@ export const reach = (arr: number[], t: number): number | null => reachAt(arr, t
 
 /** 日×時台の合計（日×時間帯の表・プレビュー） */
 export function matrixSql(ds: Dataset, n: Node, sc: Scope, c: Cond) {
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
+  const w = ['d IN ' + inList(sc.sel.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT d, h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`;
 }
 
 /** 項目の中の商品ランキング（上位 limit 件と全件数） */
 export function itemRankSql(ds: Dataset, n: Node, sc: Scope, c: Cond, limit = 6) {
-  const w = ['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
+  const w = ['d IN ' + inList(sc.sel.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...nodeWhere(n), ...condWhere(ds, c, n)];
   return `SELECT item AS k, sum(a)::DOUBLE AS v, count(*) OVER () AS n FROM facts WHERE ${w.join(' AND ')} GROUP BY 1 ORDER BY 2 DESC LIMIT ${limit | 0}`;
 }
 

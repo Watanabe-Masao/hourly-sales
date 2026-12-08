@@ -39,10 +39,10 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   const v = useApp((s) => s.v);
   const cond = useCond();
   const n = sc.node, mi = v.metric === 'q' ? 0 : 1;
-  const ps = useMemo(() => panelSql(ds, sc, sc.dates, cond), [ds, sc, cond]);
+  const ps = useMemo(() => panelSql(ds, sc, sc.sel.dates, cond), [ds, sc, cond]);
   const A = useSql([ps.kidsH, ps.kidsD, ps.tot], ([a, b, t]) => shapePanel(ds, sc, a as unknown as Row[], b as unknown as Row[], (t[0] || {}) as Record<string, number>));
   const P = useSql(n[0] >= 0 ? [nodeHoursSql(ds, parentOf(ds, n), sc, cond)] : null, ([r]) => sumArrays(byKid(ds, r as unknown as Row[], 'h'), ds.hours.length));
-  const M = useSql(sc.dates.length > 1 || sc.hours.length > 1 ? [matrixSql(ds, n, sc, cond)] : null, ([r]) => r.map((x) => ({ d: Number(x.d), h: Number(x.x), a: Number(x.a) })));
+  const M = useSql(sc.sel.dates.length > 1 || sc.hours.length > 1 ? [matrixSql(ds, n, sc, cond)] : null, ([r]) => r.map((x) => ({ d: Number(x.d), h: Number(x.x), a: Number(x.a) })));
   const R = useSql(n[0] < 2 ? [itemRankSql(ds, n, sc, cond)] : null, ([r]) => r.map((x) => ({ k: Number(x.k), v: Number(x.v), n: Number(x.n) })));
   const T = useSql(n[0] === 3 && sc.store < 0 ? [itemTopStoreSql(n[1], pdates)] : null, ([r]) => (r[0] ? Number(r[0].store) : 0));
   const st = n[0] === 3 ? (sc.store >= 0 ? sc.store : T.data) : null;
@@ -58,7 +58,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   const name = label ?? nodeName(ds, n);
   const code = n[0] === 3 ? ds.levels[3][n[1]][2] : '';
   const trail = ancestors(ds, n).slice(1).map((a) => nodeName(ds, a)).join(' › ');
-  const when = `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.dates)}・${hLabel(sc.hours, ds.hours)}`;
+  const when = `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.sel.dates)}・${hLabel(sc.hours, ds.hours)}`;
 
   const pages: Page[] = [];
   const d = A.data;
@@ -123,7 +123,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
     }
   }
   if (M.data && M.data.length) {
-    const hh = [...new Set(M.data.map((x) => x.h))].sort((a, b) => a - b), dd = sc.dates;
+    const hh = [...new Set(M.data.map((x) => x.h))].sort((a, b) => a - b), dd = sc.sel.dates;
     const mm = Math.max(1, ...M.data.map((x) => x.a));
     const at = new Map(M.data.map((x) => [x.d + '|' + x.h, x.a]));
     pages.push({ ic: 'grid', lb: '日×時間帯', menu: '日×時間帯の表', go: 'タップで日×時間帯の表', act: () => act.matrix(sc), body: (

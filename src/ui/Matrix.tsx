@@ -1,4 +1,5 @@
 // 日×時間帯の表（縦：日付、横：時間帯、マス：上段 金額／下段 数量）。マスをタップでグラフと内訳、長押しでプレビュー
+import { selSubDates } from '../lib/datesel';
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond } from '../state/store';
@@ -41,9 +42,9 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
   const [mode, setMode] = useState<'day' | 'wd'>(mode0 ?? 'day');
   const lp = useLongPress(box, 'td[data-c]', (td) => {
     const dl = td.dataset.ds ? td.dataset.ds.split(',').map(Number) : null, h = td.dataset.h != null ? Number(td.dataset.h) : null;
-    onPeek({ ...sc, dates: dl ?? sc.dates, hours: h != null ? [h] : sc.hours });
+    onPeek({ ...sc, sel: dl ? selSubDates(ds, sc.sel, dl) : sc.sel, hours: h != null ? [h] : sc.hours });
   });
-  const tap = (dl: number[] | null, h: number | null) => { if (lp.fired()) return; onCell({ ...sc, dates: dl ?? sc.dates, hours: h != null ? [h] : sc.hours }); };
+  const tap = (dl: number[] | null, h: number | null) => { if (lp.fired()) return; onCell({ ...sc, sel: dl ? selSubDates(ds, sc.sel, dl) : sc.sel, hours: h != null ? [h] : sc.hours }); };
 
   /** dl：このマスの日（null は期間すべて）。n：1日平均にするときの日数 */
   const td = (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls = '', n = 1, mx = max) => {
@@ -60,7 +61,7 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
     );
   };
   const trail = ancestors(ds, n).slice(1).map((a) => nodeName(ds, a)).join(' › ');
-  const sub = [trail, `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.dates)}・${hLabel(sc.hours, ds.hours)}`].filter(Boolean).join('｜');
+  const sub = [trail, `${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.sel.dates)}・${hLabel(sc.hours, ds.hours)}`].filter(Boolean).join('｜');
   return (
     <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, n)}</b>} sub={sub} onClose={onClose} busy={q.loading}>
       <div className="seg mxm" role="group" aria-label="行のまとめ方">
@@ -80,12 +81,12 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
             {mode === 'day' ? (
             <tbody>
               <tr className="mt"><th>計</th>{td(q.data.all, false, null, null, 't')}{hs.map((h) => td(q.data!.colT.get(h), false, null, h))}</tr>
-              {sc.dates.map((d) => { const st = dayState(ds, sc.store, d); return st !== 'rec'
+              {sc.sel.dates.map((d) => { const st = dayState(ds, sc.store, d); return st !== 'rec'
                 // 店の明細が無い日：休業か、売上が無かったか、取り込んでいないかは、明細だけでは分からない（「休」とは言わない）
                 ? <tr key={d}><th>{ds.dates[d].label}</th><td className="off" colSpan={hs.length + 1}>{DAY_LABEL[st]}</td></tr>
                 : <tr key={d}><th>{ds.dates[d].label}</th>{q.data!.rowT.has(d) ? td(q.data!.rowT.get(d), false, [d], null, 't') : <td className="t z">0</td>}{hs.map((h) => td(q.data!.cells.get(d + '|' + h), true, [d], h))}</tr>; })}
             </tbody>
-            ) : <WdBody ds={ds} dates={sc.dates} data={q.data} hs={hs} td={td} rec={(d) => dayState(ds, sc.store, d) === 'rec'} />}
+            ) : <WdBody ds={ds} dates={sc.sel.dates} data={q.data} hs={hs} td={td} rec={(d) => dayState(ds, sc.store, d) === 'rec'} />}
           </table>
       ))}
       </div>

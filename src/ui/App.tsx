@@ -2,8 +2,9 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
-import { periodLabel, hourLabel, viewDays } from '../lib/period';
-import { colDatesOf, openableDates, pathExcluded } from '../lib/agg';
+import { periodLabel, hourLabel } from '../lib/period';
+import { colSelOf, openableSel, pathExcluded } from '../lib/agg';
+import { sameSel, selOfView } from '../lib/datesel';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
@@ -183,7 +184,9 @@ function Main({ onImport }: { onImport: () => void }) {
     }));
   }, [vk]); // eslint-disable-line react-hooks/exhaustive-deps
   useHintOnce('tb', !!data);
-  const pdates = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 期間の正本（暦の指定・選んだ日・取得できた日）。画面は日の並びから期間の意味を推測しない（UI72c-02）
+  const vsel = useMemo(() => selOfView(ds, v), [ds, v.period, v.from, v.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pdates = vsel.dates;
   const tableHours = useMemo(() => frameHours(ds, v), [ds, v.h1, v.h2]); // eslint-disable-line react-hooks/exhaustive-deps
   const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
@@ -192,14 +195,14 @@ function Main({ onImport }: { onImport: () => void }) {
     // 記録のある日が無い列（記録の無い週など）は開かない。空の範囲で開くと、全期間などに広がる経路があるため（UI73-01）。
     // 表・上の帯（日ごとの柱）から開くときは、ここを通る
     if (colKey != null && (v.axis === 'date' || v.axis === 'trend')) {
-      if (!openableDates(ds, v, colKey, pdates)) { toast(`${data?.colLabels?.get(colKey)?.replace(/（記録なし）$/, '') ?? 'この列'}は記録がありません（範囲はそのまま）`); return; }
+      if (!openableSel(ds, v, colKey, vsel)) { toast(`${data?.colLabels?.get(colKey)?.replace(/（記録なし）$/, '') ?? 'この列'}は記録がありません（範囲はそのまま）`); return; }
     }
     const node: Node = rowId != null && data ? [data.level, rowId] : v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
     push({ k: 'cell', sc: {
       node,
       store: colKey != null && v.axis === 'store' ? colKey : v.store,
-      // 列のマスは、その列の日（日・週・月の枠・推移のまとまり）で開く（lib/agg.ts の colDatesOf）
-      dates: colKey != null && (v.axis === 'date' || v.axis === 'trend') ? colDatesOf(ds, v, colKey, pdates) : pdates,
+      // 列のマスは、その列の範囲（日・週・月の枠・推移のまとまり）で開く（lib/agg.ts の colSelOf）
+      sel: colKey != null && (v.axis === 'date' || v.axis === 'trend') ? colSelOf(ds, v, colKey, vsel) : vsel,
       hours: colKey != null && v.axis === 'hour' ? [colKey] : tableHours,
     } });
   };
@@ -239,7 +242,7 @@ function Main({ onImport }: { onImport: () => void }) {
   };
   // 長押しのプレビュー（重なり画面の上に一時的に出す。操作を選ぶと、その画面を積む）
   const [peek, setPeek] = useState<{ sc: Scope; label?: string } | null>(null);
-  const baseScope = (node: Node): Scope => ({ node, store: v.store, dates: pdates, hours: tableHours });
+  const baseScope = (node: Node): Scope => ({ node, store: v.store, sel: vsel, hours: tableHours });
   const peekRow = (key: string | null) => {
     if (key == null) { const node: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT; setPeek({ sc: baseScope(node), label: (v.path.length ? ds.levels[node[0]][node[1]][0] : '全部門') + ' 計' }); return; }
     const [l, id] = exNode(key);
@@ -312,12 +315,12 @@ function Main({ onImport }: { onImport: () => void }) {
     if (top.k === 'cell') return top.memo?.sc ?? top.sc;
     if (top.k === 'mx') return top.sc;
     // 売り切れは表の指定で範囲を決めている
-    return { node: top.st.it != null ? [3, top.st.it] : tableNode, store: v.store, dates: pdates, hours: tableHours };
+    return { node: top.st.it != null ? [3, top.st.it] : tableNode, store: v.store, sel: vsel, hours: tableHours };
   };
   /** 売り切れを開く：見ている項目と範囲を表の指定にしてから、商品・店・日を選んだ状態で開く（見出しと集計が同じ範囲になる。UI-04・UI69-04） */
   const soFrom = (sc: Scope): SoState => {
     toTable(sc);
-    return { st: sc.store >= 0 ? sc.store : null, d: sc.dates.length === 1 ? sc.dates[0] : null, it: sc.node[0] === 3 ? sc.node[1] : null };
+    return { st: sc.store >= 0 ? sc.store : null, d: sc.sel.dates.length === 1 ? sc.sel.dates[0] : null, it: sc.node[0] === 3 ? sc.node[1] : null };
   };
   const goTab = (k: TabKey) => {
     setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false); setTset(false);
@@ -357,7 +360,7 @@ function Main({ onImport }: { onImport: () => void }) {
   /** いま見ている項目（グラフなどを開いていればその項目） */
   const nowNode: Node = pageSc?.node ?? tableNode;
   const pickCmp = (c: ReturnType<typeof parseCmp>) => { snap(); setCmpOpen(false); changeView(c.k === 'off' ? '並べるのをやめました' : `${cmpLabel(ds, c, (n) => nodeName(ds, n))}と並べました`, () => set({ cmp: cmpKey(c) })); };
-  const bandSame = (() => { const s = pageSc; return !!s && sameNode(s.node, curNode) && s.store === v.store && sameArr(s.dates, pdates) && sameArr(s.hours, tableHours); })();
+  const bandSame = (() => { const s = pageSc; return !!s && sameNode(s.node, curNode) && s.store === v.store && sameSel(s.sel, vsel) && sameArr(s.hours, tableHours); })();
   const bandTap = (id: number) => { if (!data) return; if (data.level < 3) set({ path: chainOf(ds, data.level, id), flat: null }); else openCell(id, null); };
 
   // 見出しの文字（今の表の範囲）
@@ -507,7 +510,7 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
-        <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours}
+        <CellPanel key={ovs.length + ':' + gen} init={top.sc} psel={vsel} tableHours={tableHours}
           onClose={pop} onExit={exitAll} onStockout={(sc) => openSo(soFrom(sc))} onMatrix={(sc) => push({ k: 'mx', sc })} onFind={() => { setFindFor('swap'); setSrch(true); }}
           onCmp={() => setCmpOpen(true)} onCmpOff={() => pickCmp({ k: 'off' })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
@@ -530,7 +533,7 @@ function Main({ onImport }: { onImport: () => void }) {
             </button>
           ))}
         </nav>
-      {peek && <Peek key={peek.sc.node.join(':') + peek.sc.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
+      {peek && <Peek key={peek.sc.node.join(':') + peek.sc.sel.dates.join(',') + peek.sc.hours.join(',')} sc={peek.sc} label={peek.label} pdates={pdates} onClose={() => setPeek(null)} act={peekAct} />}
       <div className="dock" aria-live="polite"><Hint /><Toast /></div>
     </div>
   );

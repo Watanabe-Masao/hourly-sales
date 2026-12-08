@@ -1,4 +1,5 @@
 // 分析の条件の不変条件（UIレビュー UI-01・06・07）：変えたものだけが変わる
+import { selDates } from '../lib/datesel';
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
@@ -18,12 +19,13 @@ for (const store of ['01', '02']) for (let d = 1; d <= 28; d++) {
 const ds = buildDataset(recs, ['t.csv']);
 const fr = (p: Partial<Frame>): Frame => ({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, ...p });
 // グラフで絞った状態：05店ではなく 01店（番号 1）・12/5・15〜18時・みかん
-const focused: Scope = { node: [3, 0], store: 1, dates: [4], hours: [15, 16, 17, 18] };
+const focused: Scope = { node: [3, 0], store: 1, sel: selDates(ds, [4]), hours: [15, 16, 17, 18] };
 
 describe('表の指定を変えたとき、開いている画面は変わった範囲だけ合わせる', () => {
   it('日付だけ変える → 日付だけ。店・時間帯・項目はグラフで絞ったまま（UI-07）', () => {
     const r = followFrame(ds, fr({}), fr({ period: 'd:7' }), focused);
-    expect(r).toEqual({ node: [3, 0], store: 1, dates: [7], hours: [15, 16, 17, 18] });
+    expect({ ...r, sel: r.sel.dates }).toEqual({ node: [3, 0], store: 1, sel: [7], hours: [15, 16, 17, 18] });
+    expect(r.sel.spec.period).toBe('d:7'); // 範囲は、表の指定（正本）をそのまま持つ
   });
   it('店だけ変える → 店だけ', () => {
     const r = followFrame(ds, fr({}), fr({ store: 0 }), focused);

@@ -5,7 +5,8 @@ import { useTarget } from './target';
 import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { effectiveEx } from '../lib/agg';
-import { presets, periodDates, hourLabel, dText } from '../lib/period';
+import { presets, hourLabel, dText } from '../lib/period';
+import { selOfSpec, selOfView } from '../lib/datesel';
 import { inList } from '../lib/sql';
 import { exWhere, nodeWhere, type Node } from '../lib/scope';
 import { DAY_LABEL, dayState } from '../lib/coverage';
@@ -29,7 +30,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const titleId = useId();
   // 選んだらすぐ表に反映する（× はただ閉じる）。開いたときの指定を覚えておき、閉じるときに「元に戻す」を出す
   const v0 = useRef(v);
-  const pd0 = periodDates(ds, v.period, v.from, v.to);
+  const pd0 = selOfView(ds, v).dates;
   const hs = ds.hours;
   // 画面の中の今の選択（選ぶたびに表へも反映する）
   const [tab] = useState<CalTab>(tab0);
@@ -73,7 +74,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     ([r]) => new Map(r.map((z) => [Number(z.h), Number(z.a)])));
   const dmax = Math.max(1, ...(dq.data ? [...dq.data.day.values()] : [1]));
 
-  const pickPreset = (k: string) => { const d = periodDates(ds, k); setPick(null); setP(k); setF(d[0]); setT(d[d.length - 1]); set({ period: k }); };
+  const pickPreset = (k: string) => { const d = selOfSpec(ds, { period: k, from: 0, to: 0 }).dates; setPick(null); setP(k); setF(d[0]); setT(d[d.length - 1]); set({ period: k }); };
   /** 日を選んだ（lo＝hi なら1日） */
   const pickDays = (lo: number, hi: number) => { setPick(null); setP('custom'); setF(lo); setT(hi); set(lo === hi ? { period: `d:${lo}` } : { period: 'custom', from: lo, to: hi }); };
   const pickH = (k: string) => {

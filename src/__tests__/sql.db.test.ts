@@ -1,4 +1,5 @@
 // 組み立てた SQL を、本物の DuckDB（Node 版）で動かして確かめる。ブラウザの DuckDB-WASM と同じ SQL の方言
+import { selDates } from '../lib/datesel';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { buildDataset, type Dataset } from '../data/importer';
@@ -56,7 +57,7 @@ describe('SQL を DuckDB で動かす', () => {
   });
   it('パネル：合計は除外を引き、時間で絞る', async () => {
     const all = ds.dates.map((_, i) => i);
-    const s = panelSql(ds, { node: [-1, 0], store: -1, dates: all, hours: [9, 10, 11] }, all, { ex: [exKey(0, dept("62"))], sel: NOSEL });
+    const s = panelSql(ds, { node: [-1, 0], store: -1, sel: selDates(ds, all), hours: [9, 10, 11] }, all, { ex: [exKey(0, dept("62"))], sel: NOSEL });
     const [t] = await q(s.tot);
     expect(t.a).toBe(700);
     const kids = await q(s.kidsH);
@@ -67,7 +68,7 @@ describe('SQL を DuckDB で動かす', () => {
     const r = await q(tableSql(ds, view({ axis: 'date', sel })));
     expect(r.reduce((s, x) => s + (x.a as number), 0)).toBe(350);
     const all = ds.dates.map((_, i) => i);
-    const [t] = await q(panelSql(ds, { node: [-1, 0], store: -1, dates: all, hours: ds.hours }, all, { ex: [], sel }).tot);
+    const [t] = await q(panelSql(ds, { node: [-1, 0], store: -1, sel: selDates(ds, all), hours: ds.hours }, all, { ex: [], sel }).tot);
     expect(t.a).toBe(350);
   });
   it('最終販売：行ごと・店日ごとの最後の時台。外した部門は hx に入れない', async () => {

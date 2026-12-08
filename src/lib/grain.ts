@@ -7,8 +7,7 @@
 //  ・年をまたぐときは、年を書く（UI72-02）
 //  ・集計の粒度を変えても、分析の対象・並べる相手・期間・日の対応は変えない（不変条件）
 import type { Dataset } from '../data/importer';
-import { calendarOfPeriod } from './period';
-export { calendarOfPeriod };
+import { selOfView } from './datesel';
 
 export type Grain = 'd' | 'w' | 'm';
 export const GRAIN_LABEL: Record<Grain, string> = { d: '日ごと', w: '週ごと', m: '月ごと' };
@@ -23,18 +22,6 @@ export type Bucket = {
 const addDays = (ymd: string, n: number) => { const t = new Date(ymd + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const monday = (ymd: string) => { const t = new Date(ymd + 'T00:00:00Z'); return addDays(ymd, -((t.getUTCDay() + 6) % 7)); };
 
-/**
- * 日の番号の並びを、暦の日の並びにする（期間の指定が手元に無いとき：グラフで絞った日など）。続いた範囲なら最初の日〜最後の日のすべての暦の日（データに無い日も）、
- * とびとびの日（曜日だけ集めた日など）なら、その日だけ
- */
-export function calendarOf(ds: Dataset, dates: number[]): string[] {
-  const d = [...new Set(dates)].sort((a, b) => a - b);
-  if (!d.length) return [];
-  if (d[d.length - 1] - d[0] + 1 !== d.length) return d.map((i) => ds.dates[i].ymd);
-  const out: string[] = [];
-  for (let y = ds.dates[d[0]].ymd, end = ds.dates[d[d.length - 1]].ymd; y <= end; y = addDays(y, 1)) out.push(y);
-  return out;
-}
 
 /** 暦の日の並びを、枠に分ける（枠は暦で決まる。記録が無くても消さない） */
 /** year：年を必ず書く（並べる2つの側で年が違うときなど。UI72b-08） */
@@ -87,7 +74,7 @@ export function dateCols(ds: Dataset, v: { axis: string; dg?: Grain; period: str
   if (!m) dcCache.set(ds, (m = new Map()));
   const hit = m.get(key);
   if (hit) return hit;
-  const bs = buckets(ds, calendarOfPeriod(ds, v.period, v.from, v.to), g);
+  const bs = buckets(ds, selOfView(ds, v).calendar, g);
   const colOf = new Map<number, number>();
   bs.forEach((b, k) => b.dates.forEach((d) => colOf.set(d, k)));
   const out = { keys: bs.map((_, k) => k), bs, colOf };

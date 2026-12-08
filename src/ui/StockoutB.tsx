@@ -6,10 +6,11 @@
 //  ・見方は2つ：「どこで」（カテゴリー・単品の一覧）と「いつ」（何時台に止まるものが多いか。日ごと・週ごとに並べる）
 //  ・まとめ方を選べる：カテゴリー（部門・ライン・クラス）ごとの合計か、単品ごとか。カテゴリーの行を押すと、その中へ入る（売り逃し分析）
 //  ・定義の文は「判定のしかた」に畳む。判定そのもの（lib/stockout.ts）は今までと同じ
+import { selOfView } from '../lib/datesel';
 import { useId, useMemo, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
-import { viewDays, hn, periodLabel, hourLabel } from '../lib/period';
+import { hn, periodLabel, hourLabel } from '../lib/period';
 import { closeSql, hourIndex, itemDaysSql, itemHoursSql, periodItemHoursSql, refDates, soCalc, soDaily, stopCounts, trendDates } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { money } from '../lib/fmt';
@@ -42,7 +43,8 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   const set = useApp((s) => s.set);
   const cond = useCond();
   // 範囲は表の指定（見出しと同じ）。グラフから来るときは、グラフの範囲を表の指定にしてから開く（App の soFrom。UI69-04）
-  const pd = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const psel = useMemo(() => selOfView(ds, v), [ds, v.period, v.from, v.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pd = psel.dates;
   const vstore = v.store;
   const scope: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
   const [s, setS] = useState<SoState>(init);
@@ -184,7 +186,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
     return { groups: shown, rest: base.length - shown.reduce((a2, g) => a2 + g.rows.length, 0) };
   }, [items, all, only, minLv, ds]);
   const crumb = [{ n: '全部門', path: [] as number[] }, ...v.path.map((id, l) => ({ n: ds.levels[l][id][0], path: v.path.slice(0, l + 1) }))];
-  const graph = (r: Row) => onOpenCell({ node: [3, r.i], store: r.st, dates: pd, hours: ds.hours.slice() });
+  const graph = (r: Row) => onOpenCell({ node: [3, r.i], store: r.st, sel: psel, hours: ds.hours.slice() });
 
   // 最終販売を調べる（商品と店全体の最終販売を並べて、根拠を見る道具）。中身は今までと同じ
   if (s.tab === 'close') {

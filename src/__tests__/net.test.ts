@@ -1,5 +1,6 @@
 // マイナス（返品などで差し引きマイナス）の扱い：量は差し引きのまま、形（割合・累積）はマイナスを含めば出さない。
 // 最終販売は、表・詳細・売り切れで同じ「時台の差し引き数量がプラス」
+import { selDates } from '../lib/datesel';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { hasNeg, pctTxt, shapeOk, shareOk } from '../lib/net';
@@ -124,7 +125,7 @@ describe('T66-04 構成比：分母を作る同じ階層の項目にマイナス
     await c.run('CREATE TABLE facts (store SMALLINT, d SMALLINT, dept INTEGER, line INTEGER, cls INTEGER, item INTEGER, h TINYINT, q INTEGER, a DOUBLE, disc DOUBLE, disc_ex DOUBLE)');
     await c.run(`INSERT INTO facts VALUES ${[...f.a].map((_, i) => `(${f.store[i]},${f.d[i]},${f.dept[i]},${f.line[i]},${f.cls[i]},${f.item[i]},${f.h[i]},${f.q[i]},${f.a[i]},${f.disc[i]},${f.discEx[i]})`).join(',')}`);
   });
-  const tot = async (node: [number, number]) => (await q(panelSql(raw, { node, store: -1, dates: [0], hours: raw.hours }, [0], { ex: [], sel: NOSEL }).tot))[0];
+  const tot = async (node: [number, number]) => (await q(panelSql(raw, { node, store: -1, sel: selDates(raw, [0]), hours: raw.hours }, [0], { ex: [], sel: NOSEL }).tot))[0];
   it('商品 A のクラス内の比率・全体比は出さない（B がマイナス）', async () => {
     const t = await tot([3, raw.levels[3].findIndex((l) => l[2] === 'A')]);
     expect([t.pa, t.pneg, t.aneg]).toEqual([50, 1, 1]);
@@ -181,7 +182,7 @@ describe('T66b-03 内訳を選んだときの全体比：ほかの親の下の�
   });
   it('クラスA を開いて A1 を選ぶ：クラスA 内の比率は 60%、A1 の全体比は出さない、クラスA の全体比は 50%', async () => {
     const A = raw.levels[2].findIndex((l) => l[2] === 'A');
-    const [t] = await q(panelSql(raw, { node: [2, A], store: -1, dates: [0], hours: raw.hours }, [0], { ex: [], sel: NOSEL }).tot);
+    const [t] = await q(panelSql(raw, { node: [2, A], store: -1, sel: selDates(raw, [0]), hours: raw.hours }, [0], { ex: [], sel: NOSEL }).tot);
     expect([t.a, t.aneg, t.kneg]).toEqual([200, 0, 1]);
     expect(shareOk(60, 100, true)).toBeCloseTo(0.6);          // クラスA の中（A1・A2 にマイナスは無い）
     expect(shareOk(60, t.a as number, !t.kneg)).toBeNull();   // A1 の全体比：商品どうしでは B2 がマイナス

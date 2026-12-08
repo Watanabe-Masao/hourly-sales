@@ -34,7 +34,7 @@ export function periodDates(ds: Dataset, period: string, from = 0, to = 0): numb
   if (period.startsWith('m:')) return all.filter((i) => ds.dates[i].ymd.startsWith(period.slice(2)));
   if (period.startsWith('d:')) { const i = +period.slice(2); return i >= 0 && i < all.length ? [i] : all; }
   // とびとびの日（曜日だけ集めた日など）。連続した期間に広げない（UIレビュー UI-06）
-  if (period.startsWith('s:')) return [...new Set(period.slice(2).split(',').map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < all.length).sort((a, b) => a - b);
+  if (period.startsWith('s:')) return [...new Set(period.slice(2).split(',').filter((x) => x !== '').map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < all.length).sort((a, b) => a - b);
   // 暦の範囲（はじめ〜おわりの日付で持つ。データに無い日も範囲に入る。UI72b-02）
   if (period.startsWith('r:')) { const [a, b] = period.slice(2).split(':'); return all.filter((i) => ds.dates[i].ymd >= a && ds.dates[i].ymd <= b); }
   if (period === 'custom') { const a = Math.max(0, Math.min(from, to)), b = Math.min(all.length - 1, Math.max(from, to)); return all.slice(a, b + 1); }
@@ -93,7 +93,8 @@ export function viewDays(ds: Dataset, v: { period: string; from: number; to: num
  * 例：1/25〜1/31（7日）→ 1/18〜1/24、1/11〜1/17 …。1日なら同じ曜日の日、10日なら14日ずつ前。
  * 返すのは [何まとまり前（0＝今の期間）, その日の番号] の並び。古い順。データの始まりより前にかかるまとまりは出さない（最大 TREND_MAX）
  */
-export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: number }): { k: number; dates: number[] }[] {
+/** shift：暦の上で何日さかのぼったか（k × 週の数 × 7） */
+export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: number }): { k: number; dates: number[]; shift: number }[] {
   const d = periodDates(ds, v.period, v.from, v.to);
   if (!d.length) return [];
   const a = Date.parse(ds.dates[d[0]].ymd), b = Date.parse(ds.dates[d[d.length - 1]].ymd);
@@ -102,14 +103,14 @@ export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: 
   // さかのぼる日は、期間の暦の日（calendarOfPeriod）。とびとびの日・複数年の年末年始は、その日だけ（間の日を足さない。UI72c-01）
   const offs = calendarOfPeriod(ds, v.period, v.from, v.to).map((y) => Math.round((Date.parse(y) - a) / 864e5));
   const idx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
-  const out: { k: number; dates: number[] }[] = [];
+  const out: { k: number; dates: number[]; shift: number }[] = [];
   const first = Date.parse(ds.dates[0].ymd);
   for (let k = 0; out.length < TREND_MAX && k < 60; k++) {
     // データの始まりより前にかかるまとまりは、日数が足りず比べられないので出さない
     if (k > 0 && a - k * step * 864e5 < first) break;
     const dates: number[] = [];
     for (const j of offs) { const i = idx.get(new Date(a + (j - k * step) * 864e5).toISOString().slice(0, 10)); if (i != null) dates.push(i); }
-    if (dates.length) out.push({ k, dates });
+    if (dates.length) out.push({ k, dates, shift: k * step });
   }
   return out.reverse();
 }
