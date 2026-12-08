@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Shell } from './Shell';
 import { useTarget } from './target';
-// 上の帯から開く選択シート（店舗）。日付・時間帯は Calendar、列・行・数字・対比は TableSettings
+// 上の帯から開く選択シート（店）。日付・時間帯は Calendar、列・行・数字は TableSettings、並べる相手は CmpSheet
 import type { ReactNode } from 'react';
 import { useApp, type View } from '../state/store';
 
@@ -25,6 +25,6 @@ export function Sheets({ kind, onClose }: { kind: SheetKind; onClose: () => void
   if (!kind) return null;
   const pick = (p: Partial<View>, close = true) => { set(p); if (close) onClose(); };
   if (kind === 'store')
-    return <Sheet title="店舗" onClose={onClose}><Opts items={[[-1, '全店'] as [number, string], ...ds.stores.map((s, i) => [i, `${s}店`] as [number, string])]} value={v.store} onPick={(x) => pick({ store: x, axis: x >= 0 && v.axis === 'store' ? 'date' : v.axis })} /></Sheet>;
+    return <Sheet title="店" onClose={onClose}><Opts items={[[-1, '全店'] as [number, string], ...ds.stores.map((s, i) => [i, `${s}店`] as [number, string])]} value={v.store} onPick={(x) => pick({ store: x, axis: x >= 0 && v.axis === 'store' ? 'date' : v.axis })} /></Sheet>;
   return null;
 }

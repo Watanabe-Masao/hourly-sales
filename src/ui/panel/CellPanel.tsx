@@ -260,7 +260,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
   const hasT = weeks.length >= 2;
   const hasV = discAmt(data.cell) > 0;
   const vw: GView = (view === 'k' && !kids.length) || (view === 'd' && !hasD) || (view === 't' && !hasT) || (view === 'v' && !hasV) ? 'h' : view;
-  const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日別'], ['t', '推移'], ['v', '値引']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : k === 'd' ? hasD : k === 't' ? hasT : hasV));
+  const tabs = ([['h', '時間帯'], ['k', '内訳'], ['d', '日付'], ['t', '推移'], ['v', '値引']] as [GView, string][]).filter(([k]) => k === 'h' || (k === 'k' ? kids.length > 0 : k === 'd' ? hasD : k === 't' ? hasT : hasV));
   const cap = (x: number) => (mi ? (x / 1000).toLocaleString(undefined, { maximumFractionDigits: x >= 100000 ? 0 : 1 }) : Math.round(x).toLocaleString());
   const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
   const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
@@ -386,7 +386,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
           <ShareTable keys={dIdx} label={(k) => ds.dates[k].label} src={serD} sel={new Set(dsc.sel.dates)} mi={mi} unit={v.unit} onPick={(k) => { const n = dIdx.indexOf(k); narrow('d', n, n); }} />
           </>}
           <div className="sobtn">
-            {onMatrix && <button onClick={() => onMatrix(sc)}>日×時間帯の表</button>}
+            {onMatrix && <button onClick={() => onMatrix(sc)}>日×時間帯で見る</button>}
           </div>
         </section>
       )}

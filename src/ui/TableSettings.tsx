@@ -1,5 +1,5 @@
 // 表の設定。下から出る低いシートで、表が見えたまま、選ぶたびにすぐ変わる。
-//  ・範囲（店・日付・時間帯）は上の帯にあるので、ここには置かない。置くのは見え方だけ：列・行・数字・対比
+//  ・範囲（店・日付・時間帯）は上の帯にあるので、ここには置かない。置くのは見え方だけ：列・行・数字（並べるは、見出しと同じシートを開く）
 //  ・選択肢の少ないものは、その場で選ぶ（別の画面へ行かない）。別の画面へ行くのは、選択肢の多い「絞り込み」だけ
 //  ・番号や説明の文は置かない（好きな所だけ替えるもので、手順ではない）
 //  ・別の見方への入口は置かない（推移は、グラフの「日別」の下にある）
@@ -24,10 +24,11 @@ function Link({ children, note, onClick, open }: { children: ReactNode; note?: s
 
 const SUBS: [View['sub'], string][] = [['none', 'なし'], ['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引'], ['l', '最終販売']];
 
-export function TableSettings({ page, onClose, onCond, onCheck, onGroups }: {
+export function TableSettings({ page, onClose, onCond, onCheck, onGroups, onCmp, cmpName }: {
   /** グラフ・日×時間帯・売り切れを開いている間：その見方で効くもの（金額／数量・単位）だけを出す */ page: boolean;
   onClose: () => void;
   /** 絞り込み（部門〜商品を選ぶ）へ */ onCond: () => void;
+  /** 並べる（見出しの「並べる」と同じシート）へ。並べる相手は1か所で選ぶ（前の「対比」は並べると同じ設定で、選べる相手が少なかった） */ onCmp: () => void; cmpName: string;
   /** 集計から外す行を選ぶ */ onCheck: () => void;
   /** 同じ単品をまとめる（まとめた単品・候補） */ onGroups: () => void;
 }) {
@@ -48,11 +49,11 @@ export function TableSettings({ page, onClose, onCond, onCheck, onGroups }: {
   const sub = v.sub === v.metric ? 'none' : v.sub, sub2 = v.sub2 === v.metric || v.sub2 === v.sub ? 'none' : v.sub2;
   return (
     <Shell low titleId="tst" title={<b id="tst">表の設定</b>} sub="" onClose={onClose}>
-      <Seg label="列" items={[['date', '日別'], ['hour', '時間帯'], ['store', '店舗']] as [View['axis'], string][]} value={v.axis} onPick={(x) => set({ axis: x, store: x === 'store' ? -1 : v.store })} />
+      <Seg label="列" items={[['date', '日付'], ['hour', '時間帯'], ['store', '店']] as [View['axis'], string][]} value={v.axis} onPick={(x) => set({ axis: x, store: x === 'store' ? -1 : v.store })} />
       {v.axis === 'date' && <Seg label="日の並べ方" items={[['d', '日ごと'], ['w', '週ごと'], ['m', '月ごと']] as [View['dg'], string][]} value={v.dg ?? 'd'} onPick={(x) => set({ dg: x })} />}
       <Seg label="行" items={LV.map((n, l) => [l, n] as [number, string])} value={row} off={[0, 1, 2, 3].filter((l) => l < minRow)} onPick={setRow} />
       <Seg label="数字" items={[['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引']] as [View['metric'], string][]} value={v.metric} onPick={(x) => set({ metric: x })} />
-      <Seg label="対比" items={[['off', 'なし'], ['day', '前日'], ['wk', '前週']] as [View['cmp'], string][]} value={v.cmp} onPick={(x) => set({ cmp: x })} />
+      <Link note={v.cmp === 'off' ? 'なし' : cmpName} onClick={onCmp}>並べる</Link>
       <Link note={selCount(v.sel) ? '選んでいます' : 'なし'} onClick={onCond}>絞り込み</Link>
       <Link onClick={onCheck}>集計から外す行を選ぶ</Link>
       <Link onClick={onGroups}>同じ単品をまとめる</Link>

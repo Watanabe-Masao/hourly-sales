@@ -54,7 +54,7 @@ type TabKey = 'table' | 'graph' | 'mx' | 'so';
 const TABS: [TabKey, string, string][] = [
   ['table', '表', 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14'],
   ['graph', 'グラフ', 'M5 19V11M10 19V5M15 19v-6M20 19V9'],
-  ['mx', '日×時間', 'M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16'],
+  ['mx', '日×時間帯', 'M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16'],
   ['so', '売り切れ', 'M12 4l9 16H3zM12 10v4M12 17v.5'],
 ];
 
@@ -376,7 +376,7 @@ function Main({ onImport }: { onImport: () => void }) {
   // 上の帯の部品
   const chips = (
     <>
-      <button aria-label={`店舗を替える（いま：${storeTxt}）`} aria-expanded={fromHead && sheet === 'store'} onClick={() => openHead('store')}>{storeTxt}<i aria-hidden="true">▾</i></button>
+      <button aria-label={`店を替える（いま：${storeTxt}）`} aria-expanded={fromHead && sheet === 'store'} onClick={() => openHead('store')}>{storeTxt}<i aria-hidden="true">▾</i></button>
       <button aria-label={`日付を替える（いま：${periodTxt}）`} aria-expanded={fromHead && cal === 'd'} onClick={() => openHead('date')}>{periodTxt}<i aria-hidden="true">▾</i></button>
       <button aria-label={`時間帯を替える（いま：${hourTxt}）`} aria-expanded={fromHead && cal === 'h'} onClick={() => openHead('hour')}>{hourTxt}<i aria-hidden="true">▾</i></button>
       <button className={'cmpc' + (cmpNow.k !== 'off' ? ' on' : '')} aria-label={cmpNow.k === 'off' ? '何かと並べる（前日・前週・期間・店・商品）' : `並べる相手を変える（いま：${cmpName}）`} aria-expanded={cmpOpen} onClick={() => { setSheet(null); setCal(null); setCmpOpen((x) => !x); }}>{cmpNow.k === 'off' ? '並べる' : `⇄ ${cmpNow.k === 'rel' ? { day: '前日', wk: '前週', prev: '前の期間' }[cmpNow.mode] : cmpName}`}<i aria-hidden="true">▾</i></button>
@@ -399,7 +399,7 @@ function Main({ onImport }: { onImport: () => void }) {
             <p className="hc hc2">{chips}</p>
             {hist.length > 0 && <button className="ib undo" aria-label="前の条件に戻す" title="前の条件に戻す" onClick={undo}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 7H5V3M5.5 7A8 8 0 1 1 4 13" /></svg></button>}
             <button className="ib" aria-label="データと設定" aria-expanded={menu} onClick={() => { setTset(false); setMenu((x) => !x); }}>⋯</button>
-            <button className="ib stpo" aria-label={pageOpen ? '表示の設定を開く' : '表の設定（列・行・数字・対比）を開く'} aria-expanded={tset} onClick={() => { setMenu(false); setSheet(null); setCal(null); setCond(false); setTset((x) => !x); }}>
+            <button className="ib stpo" aria-label={pageOpen ? '表示の設定を開く' : '表の設定（列・行・数字・並べる）を開く'} aria-expanded={tset} onClick={() => { setMenu(false); setSheet(null); setCal(null); setCond(false); setTset((x) => !x); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8m5 0h3M4 12h3m5 0h8M4 18h10m5 0h1" /><circle cx="14.5" cy="6" r="2" /><circle cx="9.5" cy="12" r="2" /><circle cx="16.5" cy="18" r="2" /></svg>
             </button>
           </div>
@@ -505,7 +505,7 @@ function Main({ onImport }: { onImport: () => void }) {
       </SideCtx.Provider>
       </TargetCtx.Provider>
       {tset && (
-        <TableSettings page={pageOpen} onClose={() => setTset(false)}
+        <TableSettings page={pageOpen} onClose={() => setTset(false)} onCmp={() => { setTset(false); setCmpOpen(true); }} cmpName={cmpName}
           onCond={() => { setTset(false); setFromHead(false); setCond(true); }}
           onCheck={() => { setTset(false); if (!chk) startCheck(); }}
           onGroups={() => { setTset(false); setGrp(true); }} />

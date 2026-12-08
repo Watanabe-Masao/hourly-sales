@@ -24,7 +24,8 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
       const k = mon.toISOString().slice(0, 10);
       m.set(k, [...(m.get(k) ?? []), i]);
     });
-    return [...m.values()].reverse();
+    // 古い順（期間のボタン・カレンダーと同じ並び）
+    return [...m.values()];
   }, [ds]);
   // 好きな日付の範囲（はじめ〜おわり。UI71-04）。暦の日で選ぶ（データに無い日も、はじめ・おわりにできる。UI75b-02）
   const cs = c.k === 'dates' ? selOfSpec(ds, { period: c.period, from: 0, to: 0 }) : null;

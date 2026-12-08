@@ -39,7 +39,7 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
   const max = useMemo(() => { let m = 0; q.data?.cells.forEach((c) => { if (c[1] > m) m = c[1]; }); return m; }, [q.data]);
   const money = (x: number) => (v.unit === 'k' ? (Math.abs(x) >= 100000 ? fmtInt(x / 1000) : (x / 1000).toFixed(1)) : fmtInt(x));
   const box = useRef<HTMLDivElement>(null);
-  // 行のまとめ方：日付ごと／曜日ごと（その曜日の営業日の1日平均）
+  // 行のまとめ方：日ごと／曜日ごと（その曜日の営業日の1日平均）
   const [mode, setMode] = useState<'day' | 'wd'>(mode0 ?? 'day');
   const lp = useLongPress(box, 'td[data-c]', (td) => {
     const dl = td.dataset.ds ? td.dataset.ds.split(',').map(Number) : null, h = td.dataset.h != null ? Number(td.dataset.h) : null;
@@ -69,7 +69,7 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
   return (
     <Shell titleId={titleId} title={<b id={titleId}>{nodeName(ds, n)}</b>} sub={sub} onClose={onClose} busy={q.loading}>
       <div className="seg mxm" role="group" aria-label="行のまとめ方">
-        <button aria-pressed={mode === 'day'} onClick={() => { setMode('day'); onMode?.('day'); }}>日付ごと</button>
+        <button aria-pressed={mode === 'day'} onClick={() => { setMode('day'); onMode?.('day'); }}>日ごと</button>
         <button aria-pressed={mode === 'wd'} onClick={() => { setMode('wd'); onMode?.('wd'); }}>曜日ごと（1日平均）</button>
       </div>
       {v.cmp !== 'off' && <p className="gbn">並べる相手（{cmpLabel(ds, parseCmp(v.cmp), (x) => nodeName(ds, x))}）は、日×時間帯の表では並べません。グラフで並べて見られます（並べる設定はそのまま）</p>}

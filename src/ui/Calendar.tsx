@@ -1,5 +1,5 @@
 // 期間と時間帯を選ぶ：カレンダー（日ごとの売上の棒・店の明細が無い日）と、時間帯のスライダー（時間ごとの売上の棒）。
-// 下で「決定」を押すまで表は変えない。決定したら「元に戻す」つきで知らせる。
+// 選んだらすぐ表に反映する（× はただ閉じる）。閉じたときに、変えた内容を「元に戻す」つきで知らせる。
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTarget } from './target';
 import { useSql } from '../data/useSql';

@@ -76,7 +76,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
       </div>
     );
     const dr = discRate(c);
-    pages.push({ ic: 'chart', lb: '概要', menu: 'グラフと内訳を開く', go: 'タップでグラフと内訳', act: () => act.cell(sc), body: (
+    pages.push({ ic: 'chart', lb: '概要', menu: 'グラフを開く', go: 'タップでグラフへ', act: () => act.cell(sc), body: (
       <>
         <div className="pkg">
           <div><span>金額</span><b>{money(c[1], v.unit)}</b></div><div><span>数量</span><b>{fmtInt(c[0])}点</b></div>
@@ -96,7 +96,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
       const x = (k: number) => Lx + ((W - Lx - Rx) * k) / Math.max(1, NH - 1), y = (q: number) => Tt + (Ht - Tt - B) * (1 - q);
       const cum = (a: number[]) => { const t = a.reduce((p, q) => p + q, 0) || 1; let s = 0; return a.map((q) => (s += q) / t); };
       const r5 = reachAt(me, 0.5), r8 = reachAt(me, 0.8), p5 = par ? reachAt(par, 0.5) : null, dif = p5 != null && r5 != null ? r5 - p5 : null;
-      pages.push({ ic: 'clock', lb: '時間帯', menu: '時間の売れ方', go: 'タップでグラフと内訳', act: () => act.cell(sc), body: (
+      pages.push({ ic: 'clock', lb: '時間帯', menu: '', go: 'タップでグラフへ', act: () => act.cell(sc), body: (
         <>
           <p className="pkl">何時までに何%売れたか{par ? `（点線＝${pn}全体）` : ''}</p>
           <svg className="tsv" viewBox={`0 0 ${W} ${Ht}`} aria-hidden="true">
@@ -116,7 +116,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
     }
     if (kids.length && n[0] < 3) {
       const top = kids.slice(0, 8), mk = top[0][1];
-      pages.push({ ic: 'in', lb: n[0] < 0 || label ? '中身の一覧' : '中を見る', menu: n[0] < 0 || label ? '中身の一覧' : '中を見る', go: n[0] < 0 || label ? 'タップでグラフと内訳' : `タップで${name}の中へ`,
+      pages.push({ ic: 'in', lb: n[0] < 0 || label ? '中身の一覧' : '中を見る', menu: n[0] < 0 || label ? '' : '中を見る', go: n[0] < 0 || label ? 'タップでグラフへ' : `タップで${name}の中へ`,
         act: n[0] < 0 || label ? () => act.cell(sc) : () => act.drill(n), body: (
           <><p className="pkl">{LV[d.CL]}別　{kids.length}件{kids.length > 8 ? '（上位8）' : ''}</p>
             <div className="pkr">{top.map(([k, x], i) => kidRow(k, x, i, x / mk, money(x, v.unit)))}</div></>
@@ -127,7 +127,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
     const hh = [...new Set(M.data.map((x) => x.h))].sort((a, b) => a - b), dd = sc.sel.dates;
     const mm = Math.max(1, ...M.data.map((x) => x.a));
     const at = new Map(M.data.map((x) => [x.d + '|' + x.h, x.a]));
-    pages.push({ ic: 'grid', lb: '日×時間帯', menu: '日×時間帯の表', go: 'タップで日×時間帯の表', act: () => act.matrix(sc), body: (
+    pages.push({ ic: 'grid', lb: '日×時間帯', menu: '日×時間帯で見る', go: 'タップで日×時間帯へ', act: () => act.matrix(sc), body: (
       <><p className="pkl">濃いほど売れている（金額）</p>
         <div className="pmx" style={{ gridTemplateColumns: `44px repeat(${hh.length}, minmax(0, 1fr))` }}>
           <span />{hh.map((h, i) => <span key={h} className="ph">{i % 3 === 0 ? h : ''}</span>)}
@@ -139,7 +139,7 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   }
   if (R.data && R.data.length) {
     const top = R.data, mk = top[0].v;
-    pages.push({ ic: 'rank', lb: '商品ランキング', menu: 'この中の商品ランキング', go: 'タップでランキングの表へ', act: () => act.ranking(n), body: (
+    pages.push({ ic: 'rank', lb: '商品ランキング', menu: 'この中の商品ランキング', go: 'タップで商品ランキングへ', act: () => act.ranking(n), body: (
       <><p className="pkl">商品 {top[0].n}件の上位</p>
         <div className="pkr">{top.map((x, i) => (
           <div key={x.k} onClick={(e) => { e.stopPropagation(); if (!dragged.current) { onClose(); act.cell({ ...sc, node: [3, x.k] }); } }}>
@@ -209,7 +209,8 @@ export function Peek({ sc, label, pdates, onClose, act }: {
   });
 
   const copyTxt = code ? `${name}\t${code}` : name;
-  const menu: [string, string, () => void, number][] = pages.map((p, i) => [p.ic, p.menu, p.act, i]);
+  // メニューは行き先ごとに1つ（同じ行き先のページ＝時間帯・中身の一覧はグラフと同じなので、メニューには出さない。カードは残す）
+  const menu: [string, string, () => void, number][] = pages.map((p, i): [string, string, () => void, number] => [p.ic, p.menu, p.act, i]).filter((x) => x[1]);
   menu.push(['copy', code ? '名前とJANをコピー' : '名前をコピー', () => {
     navigator.clipboard?.writeText(copyTxt).then(() => toast('コピーしました'), () => toast('コピーできませんでした'));
   }, -1]);
