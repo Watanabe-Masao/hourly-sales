@@ -40,12 +40,13 @@ const nodeKey = (n: Node) => n.join(':');
 export type PanelMemo = { sc: Scope; orig: Scope; stack: Node[]; hl: number | null; dp: Node[] | null; /** 見ているグラフ（時間帯・内訳・日別・推移） */ view?: GView; /** 値引の並べ方（時間帯ごと・日ごと）。範囲を変えても残す（UI69-07） */ vAx?: 'h' | 'd'; /** 推移で見ている所 */ mv?: ['up' | 'dn', 'amt' | 'share'] };
 type GView = 'h' | 'k' | 'd' | 't' | 'v';
 
-export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockout, onMatrix, memo, onMemo }: {
+export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockout, onMatrix, onFind, memo, onMemo }: {
   init: Scope; pdates: number[]; tableHours: number[];
   /** ひとつ前の画面へ */ onClose: () => void;
   /** 重なり画面をすべて閉じて表へ */ onExit?: () => void;
   /** 商品のとき：売り切れの疑い（最後に売れた時刻の日別推移）へ。今の項目と範囲（店・日）を渡す（UI-04） */ onStockout?: (sc: Scope) => void;
   /** 日×時間帯の表へ */ onMatrix?: (sc: Scope) => void;
+  /** ほかの項目を探して切り替える（店・日付・時間帯はそのまま。UI-08） */ onFind?: () => void;
   /** 前に離れたときの状態（戻ったら元どおりにする） */ memo?: PanelMemo;
   onMemo?: (m: PanelMemo) => void;
 }) {
@@ -223,9 +224,10 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   ) : null;
   const sibPanel = sibOpen && (
     <div className="sibp" role="listbox" aria-label={`同じ${LV[sc.node[0]]}`}>
-      <p>同じ{LV[sc.node[0]]}に切り替え（今の範囲の{mi ? '金額' : '数量'}）</p>
+      <p>同じ{LV[sc.node[0]]}に切り替え（今の範囲の{mi ? '金額' : '数量'}。売れていないものも選べます）</p>
+      {onFind && <button className="sibf" onClick={() => { setSibOpen(false); onFind(); }}>ほかの商品・部門を探す（店・日付・時間帯はそのまま）</button>}
       {!sibQ.data ? <p className="mut">集計中…</p> : (() => { const parts = sibQ.data.map((x) => x.v); return sibQ.data.map((s) => (
-        <button key={s.id} role="option" aria-selected={s.id === sc.node[1]} disabled={!s.v || s.id === sc.node[1]} onClick={() => goTo([sc.node[0], s.id])}>
+        <button key={s.id} role="option" aria-selected={s.id === sc.node[1]} disabled={s.id === sc.node[1]} onClick={() => goTo([sc.node[0], s.id])}>
           <span>{ds.levels[sc.node[0]][s.id][0]}</span><b>{fmt(s.v)}</b><em>{dash(share(s.v, parts), () => pct(share(s.v, parts)))}</em>
         </button>)); })()}
     </div>
