@@ -893,3 +893,31 @@ button { font: inherit; color: inherit; }
 .sobs.mk .bx i.n { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }
 .stb .str.neg { background: var(--mut); }
 .cdc span.neg { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }
+
+/* 並べる（共通の比較。CA01〜） */
+.hc2 .cmpc.on { background: var(--co); color: #fff; border-color: var(--co); }
+.cmps h4 { margin: 14px 4px 6px; font-size: 13px; }
+.cmps h4 small { margin-left: 6px; font-weight: 400; color: var(--mut); }
+.cmps .opts { flex-wrap: wrap; }
+.cv { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
+.cvh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.cvh span { flex: 1 1 200px; }
+.cvh button { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; }
+.cvt { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 6px; }
+.cvt div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cvt span { font-size: 11px; color: var(--mut); }
+.cvt b { font-size: 17px; }
+.cvt b.up { color: var(--up, #2e9e5b); } .cvt b.dn { color: var(--dn, #d9534f); }
+.cvt small { font-size: 11px; color: var(--mut); overflow-wrap: anywhere; }
+.cvb { display: flex; align-items: flex-end; gap: 2px; height: 120px; margin-top: 8px; padding-bottom: 16px; position: relative; }
+.cvc { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 1px; height: 100%; position: relative; min-width: 0; }
+.cvc i { display: block; width: 45%; max-width: 10px; border-radius: 2px 2px 0 0; }
+.cvc i.a { background: var(--gb1); }
+.cvc i.b { background: color-mix(in srgb, var(--gb1) 30%, var(--zone, transparent)); outline: 1px solid color-mix(in srgb, var(--gb1) 60%, transparent); outline-offset: -1px; }
+.cvc i.neg { background: var(--mut); }
+.cvc em { position: absolute; bottom: -16px; font-size: 10px; font-style: normal; color: var(--mut); }
+.cvl { font-size: 11px; color: var(--mut); margin: 4px 0 6px; }
+.cvl i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 3px; }
+.cvl i.a { background: var(--gb1); } .cvl i.b { background: color-mix(in srgb, var(--gb1) 30%, transparent); outline: 1px solid color-mix(in srgb, var(--gb1) 60%, transparent); }
+.ib.undo { color: var(--link); display: inline-flex; align-items: center; justify-content: center; }
+.ib.undo svg { width: 20px; height: 20px; }

@@ -1,6 +1,6 @@
 // 比べる期間：今の期間を「1日前（前日）」「1週間前（同じ曜日）」「前の同じ日数」にずらす
 import type { Dataset } from '../data/importer';
-import { viewDays } from './period';
+import { periodDates, periodLabel, viewDays } from './period';
 
 export type CmpMode = 'off' | 'day' | 'prev' | 'wk';
 export const CMP_LABEL: Record<CmpMode, string> = { off: 'なし', day: '前日', prev: '前の期間（同じ日数）', wk: '前週（同じ曜日）' };
@@ -63,3 +63,82 @@ export const viewDates = (ds: Dataset, v: { period: string; from: number; to: nu
 
 /** 比（今÷比べる期間）。比べるものがなければ null */
 export const ratio = (cur: number, base: number | undefined) => (base && base > 0 && Number.isFinite(cur) ? cur / base : null);
+
+// ---------------------------------------------------------------- 共通の「並べる」（品質基準 v2.0 CA01〜CA08）
+//
+// 並べる相手は1つの設定（表の指定の cmp）に持つ。表・グラフ・日×時間帯で同じ設定を使い、見方を変えても消えない。
+// 並べる相手の種類：日付（前日・前週・前の期間＝相対／選んだ期間＝固定）・店・項目（商品・部門など）。
+// どの種類も「基準の店×日の組」と「相手の店×日の組」（と項目）に直して、同じ集計で数える。
+//  ・前日・前週・前の期間：同じ店で両方の日に記録がある組だけ（片方しかない日で差を作らない）
+//  ・選んだ期間：それぞれの期間の、記録のある店×日すべて（長さが違ってもよい。合計と1日平均を分けて出す）
+//  ・店：両方の店に記録がある日だけ
+//  ・項目：同じ店×日で、項目だけを替える
+import type { Node } from './scope';
+
+export type Cmp =
+  | { k: 'off' }
+  | { k: 'rel'; mode: 'day' | 'wk' | 'prev' }
+  | { k: 'dates'; period: string }
+  | { k: 'store'; store: number }
+  | { k: 'node'; node: Node };
+
+/** 保存形（表の指定の cmp）⇔ 意味 */
+export function parseCmp(s: string): Cmp {
+  if (s === 'day' || s === 'wk' || s === 'prev') return { k: 'rel', mode: s };
+  if (s.startsWith('p:')) return { k: 'dates', period: s.slice(2) };
+  if (s.startsWith('st:')) return { k: 'store', store: Number(s.slice(3)) };
+  if (s.startsWith('n:')) { const [l, id] = s.slice(2).split(':').map(Number); return { k: 'node', node: [l, id] }; }
+  return { k: 'off' };
+}
+export function cmpKey(c: Cmp): string {
+  return c.k === 'rel' ? c.mode : c.k === 'dates' ? 'p:' + c.period : c.k === 'store' ? 'st:' + c.store : c.k === 'node' ? `n:${c.node[0]}:${c.node[1]}` : 'off';
+}
+
+/** 並べる2つの側。cur＝基準（今見ているもの）、base＝並べる相手。店×日は SD で1つの数にした組 */
+export type Sides = {
+  cmp: Cmp;
+  cur: number[]; base: number[];
+  /** 項目（項目を並べるときだけ相手が違う） */ curNode: Node; baseNode: Node;
+  /** 数えた日の数（店をまたいで同じ日は1日） */ curDays: number; baseDays: number;
+  /** 組にできた日の数・組にしたかった日の数・すべての店×日が組になったか（相対・店のとき。ほかは null） */ pairs: { n: number; want: number; full: boolean } | null;
+  /** 相手の日の表示 */ baseDates: number[];
+};
+
+const daysOf = (sds: number[]) => new Set(sds.map((x) => x % SD)).size;
+
+/** 今の範囲（店・日・項目）と並べる相手から、2つの側を作る。並べないとき・相手が作れないときは null */
+export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, node: Node): Sides | null {
+  if (c.k === 'off' || !dates.length) return null;
+  const has = storeDays(ds);
+  const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
+  const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
+  const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs']): Sides => ({
+    cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs,
+    baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
+  });
+  if (c.k === 'rel') {
+    const p = comparePairs(ds, dates, c.mode, store);
+    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have });
+  }
+  if (c.k === 'dates') {
+    const other = periodDates(ds, c.period);
+    return mk(rec(stores, dates), rec(stores, other), node, null);
+  }
+  if (c.k === 'store') {
+    if (c.store < 0 || c.store >= ds.stores.length) return null;
+    // 両方に記録がある日だけ（基準が全店なら、どこかの店に記録がある日）
+    const both = dates.filter((d) => has.has(c.store * SD + d) && stores.some((s) => has.has(s * SD + d)));
+    return mk(rec(stores, both), rec([c.store], both), node, { n: both.length, want: dates.length, full: both.length === dates.length });
+  }
+  const sds = rec(stores, dates);
+  return mk(sds, sds, c.node, null);
+}
+
+/** 並べる相手の名前（短く） */
+export function cmpLabel(ds: Dataset, c: Cmp, nodeName: (n: Node) => string): string {
+  if (c.k === 'off') return 'なし';
+  if (c.k === 'rel') return CMP_LABEL[c.mode];
+  if (c.k === 'dates') return periodLabel(ds, c.period);
+  if (c.k === 'store') return (ds.stores[c.store] ?? '?') + '店';
+  return nodeName(c.node);
+}

@@ -4,6 +4,7 @@ import type { Dataset } from '../data/importer';
 import { LCOL, SUMS, inList, storeW, exNode } from './sql';
 import { selWhere, type Cond } from './cond';
 import { zero, addTo, type Cell } from './agg';
+import { SD } from './compare';
 
 /** 項目：[階層, 番号]。[-1, 0] は全部門 */
 export type Node = [number, number];
@@ -166,3 +167,9 @@ export function itemRankSql(ds: Dataset, n: Node, sc: Scope, c: Cond, limit = 6)
 /** 商品のいちばん売れた店 */
 export const itemTopStoreSql = (item: number, dates: number[]) =>
   `SELECT store, sum(a)::DOUBLE AS v FROM facts WHERE item = ${item | 0} AND d IN ${inList(dates)} GROUP BY 1 ORDER BY 2 DESC LIMIT 1`;
+
+/** 並べる片方の時台ごとの合計（店×日の組・項目・時間帯・条件）。lib/compare.ts の cmpSides で作った組を渡す */
+export function sideHoursSql(ds: Dataset, n: Node, sds: number[], hours: number[], c: Cond) {
+  const w = [`(store * ${SD} + d) IN ${inList(sds.length ? sds : [-1])}`, 'h IN ' + inList(hours.length ? hours : [-1]), ...nodeWhere(n), ...condWhere(ds, c, n)];
+  return `SELECT h AS x, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
+}
