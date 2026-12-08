@@ -19,7 +19,8 @@ import { SqlNote } from '../SqlNote';
 
 type Row = { x: number; q: number; a: number; disc?: number; dx?: number };
 
-export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Cond; mi: 0 | 1; /** 比べるタブの中では無し（相手はその画面の上で選ぶ） */ onChange?: () => void; onOff: () => void }) {
+export function CmpView({ sc, cond, mi, onChange, onOff, hourOnly }: { sc: Scope; cond: Cond; mi: 0 | 1; /** 比べるタブの中では無し（相手はその画面の上で選ぶ） */ onChange?: () => void; onOff: () => void;
+  /** 時間帯の見方：時台ごとの A・B・差だけ（並べ方の切り替えは出さず、表を開いて出す） */ hourOnly?: boolean }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
@@ -31,7 +32,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 並べ方：時間帯か日付か（cg）。日付のときの日・週・月は、表・グラフの日別と共通の設定（dg）
   // 日付で並べるときの日・週・月は期間の長さで決める（autoGrain）。1日だけなら時間帯だけ（日付で並べても1本にしかならない）
   const multi = !!sides && new Set(sides.curYmds).size > 1;
-  const g: 'h' | 'd' | 'w' | 'm' = v.cg === 'h' || !v.cg || !multi ? 'h' : v.dg ?? autoGrain(ds, sides!.curYmds);
+  const g: 'h' | 'd' | 'w' | 'm' = hourOnly || v.cg === 'h' || !v.cg || !multi ? 'h' : v.dg ?? autoGrain(ds, sides!.curYmds);
   // 合計か1日平均か：表・グラフと共通の設定（v.per）。長さの違う期間の上の数字だけは、いつも1日平均（UI71-01）
   const perDay = v.per === 'day';
   const sq = g === 'h' ? sideHoursSql : sideDaysSql;
@@ -50,7 +51,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
     : `${name}${sides.baseYmds.length ? `：${ymdText(sides.baseYmds)}` : ''}`;
   const head = (
     <div className="cvh">
-      <span><b>比べる</b>：今と <b>{name}</b>（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>
+      <span><b>比べる</b>：A と B（<b>{name}</b>）（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>
       {onChange && <button onClick={onChange}>変える</button>}<button onClick={onOff}>やめる</button>
     </div>
   );
@@ -128,27 +129,27 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
       {/* 集計の失敗・待ちは、比較結果の状態の文で出す（0 にしない。UI77-02） */}
       {!d ? <><p className={'mut' + (q.error ? ' neg' : '')}>{statusText(q.error ? 'error' : 'pending', curName, baseName)}{q.error ? `：${q.error}` : ''}</p></> : <>
         <div className="cvt">
-          <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{limCur ? '（比べた店×日だけの合計。上の見出しの合計とは違います）' : ''}</small></div>
-          <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
+          <div><span>A{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{limCur ? '（比べた店×日だけの合計。上の見出しの合計とは違います）' : ''}</small></div>
+          <div><span>B{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
           {dif == null ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dif > 0 ? 'up' : dif < 0 ? 'dn' : ''}>{dif > 0 ? '＋' : dif < 0 ? '−' : '±'}{fmt(Math.abs(dif))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
         {sc.store < 0 && !mix.sameDays && (sides.pop !== 'all' || mix.same) && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {res && res.status !== 'ok' && <p className={'gbn' + (res.status === 'net-zero' ? '' : ' neg')}>{statusText(res.status, curName, baseName)}{noCur || noBase ? '。枠と記録のある側の値は出します' : ''}</p>}
-        {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
-        {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
+        {sides.part === 'base-in-cur' && <p className="gbn neg">B（{baseName.replace(/（.*$/, '')}）は A（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
+        {sides.part === 'cur-in-base' && <p className="gbn neg">A（{nodeName(ds, sc.node)}）は B（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
         {/* 数え方の説明は、答え（上の数字）のあとにたたんでおく。意味が変わる注意（neg）と状態は外に出したまま */}
         <details className="ctd cvhow">
           <summary>どう数えた？</summary>
           {/* 比べる顔ぶれ（数え方）は、既定で答えを出し、変えたいときだけここで（UI76-01） */}
           <PopBar sides={sides} />
           {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
-          <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
+          <p className="gbn">数えた範囲：A {nSD(sides.cur)}／B {nSD(sides.base)}</p>
           {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
           {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
           <p className="gbn"><b>棒と表：{barScale}</b>{topAvg !== barAvg ? '（上の数字とは尺度が違います）' : ''}</p>
         </details>
         {/* 時間帯か日付か：2日以上のときだけ（1日なら意味が無いので出さない） */}
-        {multi && (
+        {multi && !hourOnly && (
           <div className="gbq cvg" role="group" aria-label="並べ方">
             {(['h', 'd'] as const).map((k) => <button key={k} aria-pressed={k === 'h' ? g === 'h' : g !== 'h'} onClick={() => set({ cg: k })}>{k === 'h' ? '時間帯' : '日付'}</button>)}
           </div>
@@ -166,11 +167,11 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
             </div>
           ))}
         </div>
-        <p className="cvl"><i className="a" />今　<i className="b" />相手（{name}）　<i className="nr" />記録なし　細い線＝0</p>
-        <details className="ctd">
+        <p className="cvl"><i className="a" />A　<i className="b" />B（{name}）　<i className="nr" />記録なし　細い線＝0</p>
+        <details className="ctd" open={hourOnly || undefined}>
           <summary>表で見る（{g === 'h' ? '時台ごと' : GRAIN_LABEL[g]}・{barAvg ? '1日平均' : '合計'}）</summary>
           <table className="ctb">
-            <thead><tr><th>{barAvg ? '1日平均' : '合計'}</th><th>今</th><th>相手</th><th>差</th>{g !== 'h' && <th>記録のある日</th>}</tr></thead>
+            <thead><tr><th>{barAvg ? '1日平均' : '合計'}</th><th>A</th><th>B</th><th>差</th>{g !== 'h' && <th>記録のある日</th>}</tr></thead>
             <tbody>
               {slots.map((s) => (
                 <tr key={s.key}><th>{s.label}</th><td>{s.x == null ? <small className="mut">記録なし</small> : fmt(s.x)}</td><td>{s.y == null ? <small className="mut">記録なし</small> : fmt(s.y)}</td>

@@ -81,3 +81,19 @@ export function fillLast(v: View, t: TableData, raw: Raw, ds?: Dataset): TableDa
   for (const k of t.colKeys) put(t.totCol.get(k), all, inCol(k));
   return t;
 }
+
+/** 比べる：行×店・日の最終販売を、その側の店×日（sd）だけで。店はその組に入っているので、店の絞り込みは外す（compareSql と同じ） */
+export function lastSideSql(ds: Dataset, v: View, sd: number[]): string {
+  const w = tableWhere(ds, { ...v, store: -1 }, sd);
+  return `SELECT id, sd, max(h) FILTER (WHERE q > 0) AS h FROM (
+      SELECT ${LCOL[rowLevel(v)]} AS id, store * ${SD} + d AS sd, h, sum(q) AS q FROM facts WHERE ${w.join(' AND ')} AND NOT ${exFlag(effectiveEx(ds, v))} GROUP BY 1, 2, 3
+    ) GROUP BY 1, 2`;
+}
+/** 行ごとの最終販売（店×日の中央値。表の最終販売と同じ lastOf） */
+export function lastByRow(rows: { id: unknown; sd: unknown; h: unknown }[]): Map<number, number> {
+  const by = new Map<number, Map<number, number>>();
+  for (const r of rows) { if (r.h == null) continue; const id = Number(r.id); let m = by.get(id); if (!m) by.set(id, (m = new Map())); m.set(Number(r.sd), Number(r.h)); }
+  const out = new Map<number, number>();
+  for (const [id, m] of by) { const x = lastOf(m); if (x != null) out.set(id, x); }
+  return out;
+}
