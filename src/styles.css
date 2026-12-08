@@ -888,3 +888,4 @@ button { font: inherit; color: inherit; }
 .mv .sp i.neg { background: var(--mut); }
 .sobs.mk .bx i.n { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }
 .stb .str.neg { background: var(--mut); }
+.cdc span.neg { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }

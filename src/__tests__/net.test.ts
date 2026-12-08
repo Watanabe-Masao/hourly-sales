@@ -17,7 +17,9 @@ import { panelSql } from '../lib/scope';
 import { abcOf } from '../lib/abc';
 import { exKey } from '../lib/sql';
 import { fillLast } from '../lib/lastsale';
-import { shapeTable, tableSql } from '../lib/agg';
+import { shapeTable, tableSql, metricVal } from '../lib/agg';
+import { soCalc } from '../lib/stockout';
+import { unitPrice } from '../lib/net';
 
 describe('形（割合・累積）はマイナスを含めば出さない', () => {
   it('レビューの例：時台 100・−50・80（差し引き 130）。0 に置きかえると 180 で割ってしまう', () => {
@@ -25,13 +27,13 @@ describe('形（割合・累積）はマイナスを含めば出さない', () =
     expect(v.reduce((a, b) => a + b, 0)).toBe(130);
     expect(shapeOk(v)).toBe(false);
     expect(reach(v, 0.5)).toBeNull();
-    expect(marksOf(v).at.size).toBe(0);
-    expect(marksOf(v).last).toBe(2); // 最後に売れた時台は出す（プラスの最後）
+    expect(marksOf(v, v).at.size).toBe(0);
+    expect(marksOf(v, v).last).toBe(2); // 最後に売れた時台は出す（プラスの最後）
     expect(halfOf(v, [9, 10, 11])).toBe('対象外');
   });
   it('マイナスが無ければ今までどおり', () => {
     expect(reach([10, 30, 40, 20], 0.5)).toBe(2);
-    expect([...marksOf([10, 30, 40, 20]).at.entries()]).toEqual([[1, [30]], [2, [50, 80]]]);
+    expect([...marksOf([10, 30, 40, 20], [10, 30, 40, 20]).at.entries()]).toEqual([[1, [30]], [2, [50, 80]]]);
     expect(halfOf([10, 30, 40, 20], [9, 10, 11, 12])).toBe('11時台');
     expect(reach([0, 0], 0.5)).toBeNull();
   });
@@ -93,7 +95,7 @@ describe('最終販売：時台の差し引き数量がプラス', () => {
 describe('PR #66 レビューの追加の確かめ', () => {
   it('T66-02 すべてマイナスの並び：形は出さず、最後に売れた時台も無い', () => {
     expect(reach([-1, -2], 0.5)).toBeNull();
-    expect(marksOf([-1, -2])).toEqual({ at: new Map(), last: -1 });
+    expect(marksOf([-1, -2], [-1, -2])).toEqual({ at: new Map(), last: -1 });
   });
   it('T66-06 × は数量で決める。金額・数量を切り替えても動かない', () => {
     // 20時台：数量 +1 だが金額は値引で 0（金額で決めると 19時台になってしまう）
@@ -132,5 +134,57 @@ describe('T66-04 構成比：分母を作る同じ階層の項目にマイナス
     const t = await tot([0, raw.levels[0].findIndex((l) => l[2] === '61')]);
     expect(t.aneg).toBe(0);
     expect(shareOk(50, t.a as number, !t.aneg)).toBeCloseTo(50 / 450);
+  });
+});
+
+describe('PR #66 第2回レビューの確かめ', () => {
+  it('T66b-01 構成比の帯：みかん 100・りんご 80・いちご −50 は、構成比を出さない（前は 180 で割って 55.6%・44.4%）', () => {
+    expect(shapeOk([100, 80, -50])).toBe(false);
+    expect(shapeOk([100, 80])).toBe(true);
+  });
+  it('T66b-02 日ごとの柱：マイナスの項目がある日だけ分けない', () => {
+    const days = [[100, 80], [100, -10], [0, 0]];
+    expect(days.map((d) => shapeOk(d) || !d.some((x) => x < 0))).toEqual([true, false, true]);
+  });
+  it('T66b-04 合計行の最終販売が来なければ、行の最大で代わりに求めない（出さない）', () => {
+    const v = { ...initialView, metric: 'l' as const };
+    const t = { rows: [{ id: 1, ex: null, t: [1, 100, 0, 0], c: new Map() }], colKeys: [], tot: [1, 100, 0, 0], totCol: new Map() } as never;
+    const r = fillLast(v, t, [{ id: 1, sd: 0, hx: 18, ha: 18 }]) as unknown as { tot: { l?: number }; rows: { t: { l?: number } }[] };
+    expect(r.rows[0].t.l).toBe(18);
+    expect(r.tot.l).toBeUndefined();
+  });
+  it('T66b-07 推定の単価：分子と分母を同じ時台（数量がプラスの時台）でそろえる', () => {
+    // 10時台 10点 1,000円・11時台 −3点 −300円・12時台 5点 500円。前は 1,200円 ÷ 15点 ＝ 80円
+    const day = new Map([[1, [[10, 1000], [-3, -300], [5, 500], [0, 0], [0, 0], [0, 0]] as [number, number][]]]);
+    const prof = new Map([[1, [10, 10, 10, 10, 10, 10]]]);
+    const [r] = soCalc(day, prof, 5, [10, 11, 12, 13, 14, 15]);
+    expect(r.q).toBe(15);
+    expect(r.yen / r.ex).toBeCloseTo(100);
+  });
+  it('単価：数量が 0 以下・金額がマイナスなら出さない。表の単価も同じ関数', () => {
+    expect([unitPrice(2, 300), unitPrice(0, 300), unitPrice(-1, -150), unitPrice(1, -50)]).toEqual([150, null, null, null]);
+    expect(metricVal([1, -50, 0, 0], 'p')).toBeNull();
+  });
+});
+
+describe('T66b-03 内訳を選んだときの全体比：ほかの親の下の内訳にマイナスがあれば出さない（SQL）', () => {
+  // クラスA（A1 60円・A2 40円）、クラスB（B1 150円・B2 −50円）。全体 200円
+  const r = (cls: string, item: string, a: number): Rec => ({ store: '01', ymd: '2025-12-01', label: '12/1', dept: ['61', '果物'], line: ['611', 'L'], cls: [cls, 'クラス' + cls], item: [item, item], hours: [{ h: 10, q: a > 0 ? 1 : -1, a, d: 0 }] });
+  const raw = buildDataset([r('A', 'A1', 60), r('A', 'A2', 40), r('B', 'B1', 150), r('B', 'B2', -50)], ['t.csv']);
+  let c: DuckDBConnection;
+  const q = async (sql: string) => (await c.runAndReadAll(sql)).getRowObjectsJS().map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v])));
+  beforeAll(async () => {
+    c = await (await DuckDBInstance.create(':memory:')).connect();
+    const f = raw.facts;
+    await c.run('CREATE TABLE facts (store SMALLINT, d SMALLINT, dept INTEGER, line INTEGER, cls INTEGER, item INTEGER, h TINYINT, q INTEGER, a DOUBLE, disc DOUBLE, disc_ex DOUBLE)');
+    await c.run(`INSERT INTO facts VALUES ${[...f.a].map((_, i) => `(${f.store[i]},${f.d[i]},${f.dept[i]},${f.line[i]},${f.cls[i]},${f.item[i]},${f.h[i]},${f.q[i]},${f.a[i]},${f.disc[i]},${f.discEx[i]})`).join(',')}`);
+  });
+  it('クラスA を開いて A1 を選ぶ：クラスA 内の比率は 60%、A1 の全体比は出さない、クラスA の全体比は 50%', async () => {
+    const A = raw.levels[2].findIndex((l) => l[2] === 'A');
+    const [t] = await q(panelSql(raw, { node: [2, A], store: -1, dates: [0], hours: raw.hours }, [0], { ex: [], sel: NOSEL }).tot);
+    expect([t.a, t.aneg, t.kneg]).toEqual([200, 0, 1]);
+    expect(shareOk(60, 100, true)).toBeCloseTo(0.6);          // クラスA の中（A1・A2 にマイナスは無い）
+    expect(shareOk(60, t.a as number, !t.kneg)).toBeNull();   // A1 の全体比：商品どうしでは B2 がマイナス
+    expect(shareOk(100, t.a as number, !t.aneg)).toBeCloseTo(0.5); // クラスA の全体比：クラスどうしにマイナスは無い
   });
 });

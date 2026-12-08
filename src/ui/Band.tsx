@@ -2,7 +2,7 @@
 //  ・列が日別（5日以上）→ 日ごとの構成比（100% の柱）
 //  ・列が店舗（全店・2店以上）→ 店舗比較（構成の棒＋時間帯の形）
 //  ・商品（20件以上）→ 構成比／ABC／値引 を切り替え
-import { shapeOk } from '../lib/net';
+import { pctTxt, shapeOk, shareOk } from '../lib/net';
 import { useMemo, useRef } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
@@ -37,16 +37,21 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
   const tap = (id: number) => { if (!lp.fired()) onTap(id); };
   const lvl = data.level;
   const mm = v.metric === 'q' ? 'q' : 'a';
-  const val = (c: { 0: number; 1: number } | undefined) => (c ? Math.max(0, mm === 'q' ? c[0] : c[1]) : 0);
+  // 値は差し引きのまま（マイナスを 0 にしない。lib/net.ts）
+  const val = (c: { 0: number; 1: number } | undefined) => (c ? (mm === 'q' ? c[0] : c[1]) : 0);
   const live = data.rows.filter((r) => !r.ex);
 
   // ふだんの帯（上位7件＋他）
-  const band = useMemo(() => {
-    const rows = live.map((r) => [r.id, val(r.t)] as [number, number]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
-    const T = rows.reduce((a, b) => a + b[1], 0) || 1;
-    const top = rows.slice(0, 7).map(([id, x]) => ({ id, x, p: x / T, c: colors.get(id) || OTHER, n: ds.levels[lvl][id][0] }));
-    const rest = rows.slice(7).reduce((a, b) => a + b[1], 0);
-    return rest > 0 ? [...top, { id: -1, x: rest, p: rest / T, c: OTHER, n: `他 ${rows.length - 7}件` }] : top;
+  // 構成比：分母を作る項目（今の行すべて）にマイナスがあれば出さない（p は null。帯は描かず、凡例は「—」。PR #66 レビュー R66b-01）
+  const { band, bandOk, bandT } = useMemo(() => {
+    const all = live.map((r) => [r.id, val(r.t)] as [number, number]).filter((x) => x[1] !== 0);
+    const T = all.reduce((a, b) => a + b[1], 0);
+    const ok = shapeOk(all.map((x) => x[1]));
+    const rows = all.filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    const p = (x: number) => (ok ? shareOk(x, T, true) : null);
+    const top = rows.slice(0, 7).map(([id, x]) => ({ id, x, p: p(x), c: colors.get(id) || OTHER, n: ds.levels[lvl][id][0] }));
+    const rest = all.length - top.length, rx = rows.slice(7).reduce((a, b) => a + b[1], 0);
+    return { band: rest > 0 ? [...top, { id: -1, x: rx, p: p(rx), c: OTHER, n: `他 ${rest}件` }] : top, bandOk: ok, bandT: T };
   }, [data, colors, mm]); // eslint-disable-line react-hooks/exhaustive-deps
   const top = band.filter((g) => g.id >= 0);
 
@@ -72,7 +77,9 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
     title = `${LV[lvl]}の構成比（日ごと・${mLabel}）　タップで日を選ぶ`;
     body = <DailyCols data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
   } else {
-    body = <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${(g.p * 100).toFixed(0)}%`} onClick={() => tap(g.id)} />)}</div>;
+    body = bandOk
+      ? <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${pctTxt(g.p)}`} onClick={() => tap(g.id)} />)}</div>
+      : <p className="cxn">差し引きの合計 {mm === 'q' ? `${Math.round(bandT).toLocaleString()}点` : money(bandT, v.unit)}。マイナス（返品など）の項目があるため、構成比は出していません（算出対象外）。</p>;
   }
   const showLegend = !(isItem && cv !== 'band');
 
@@ -88,7 +95,7 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
       <div className="cmph">{title}</div>
       {body}
       {showLegend && (
-        <div className="cmpl">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} disabled={g.id < 0} onClick={() => tap(g.id)}><i style={{ background: g.c }} />{g.n}<b>{(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%</b></button>)}</div>
+        <div className="cmpl">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} disabled={g.id < 0} onClick={() => tap(g.id)}><i style={{ background: g.c }} />{g.n}<b>{g.p == null ? '—' : `${(g.p * 100).toFixed(g.p < 0.01 ? 1 : 0)}%`}</b></button>)}</div>
       )}
     </section>
   );
@@ -245,10 +252,12 @@ function DailyCols({ data, top, val, live, onOpen }: {
         aria-valuetext={sel != null ? ds.dates[ks[sel]].label : '未選択'} onPointerUp={pick} onKeyDown={key}>
         {ks.map((k, n) => {
           const vs = top.map((g) => val(byId.get(g.id)?.c.get(k)));
+          // その日にマイナスの項目があれば、その日の柱は分けない（斜線。構成比を出さない）
+          const neg = !shapeOk(live.map((r) => val(r.c.get(k)))) && live.some((r) => val(r.c.get(k)) < 0);
           const all = live.reduce((a, r) => a + val(r.c.get(k)), 0), oth = Math.max(0, all - vs.reduce((a, b) => a + b, 0));
           return (
-            <span key={k} className={sel === n ? 'on' : sel != null ? 'dim' : ''}>
-              {all ? <>{vs.map((x, i) => (x > 0 ? <i key={i} style={{ flex: x, background: top[i].c }} /> : null))}{oth > 0 && <i style={{ flex: oth, background: OTHER }} />}</> : null}
+            <span key={k} className={(sel === n ? 'on' : sel != null ? 'dim' : '') + (neg ? ' neg' : '')}>
+              {all && !neg ? <>{vs.map((x, i) => (x > 0 ? <i key={i} style={{ flex: x, background: top[i].c }} /> : null))}{oth > 0 && <i style={{ flex: oth, background: OTHER }} />}</> : null}
             </span>
           );
         })}

@@ -60,9 +60,10 @@ export function soCalc(day: Map<number, [number, number][]>, prof: Map<number, n
   for (const [i, hs] of day) {
     // q：推定に使う数量（プラスの時台の数量の和。返品の時台を引くと「その日に売れた量」が小さく出て、推定が下がるため）。
     // 画面の実績の数量は差し引き（表と同じ）で、これとは別の数字（PR #66 レビュー R66-05）
+    // a：推定の単価に使う金額。q と同じ時台（数量がプラスの時台）だけを足す（分子と分母の範囲をそろえる。PR #66 第2回レビュー 4節）
     let q = 0, a = 0, L = -1;
     const hq = hs.map(([x]) => x);
-    hs.forEach(([x, y], k) => { a += y; if (x > 0) { q += x; L = k; } });
+    hs.forEach(([x, y], k) => { if (x > 0) { q += x; a += y; L = k; } });
     const p = prof.get(i);
     if (!p || q < 10 || L < 0 || hv(C) - hv(L) < 2) continue;
     const pb = p.slice(0, L + 1).reduce((s, x) => s + x, 0);

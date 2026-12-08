@@ -184,7 +184,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   ];
   if (hk) kp.push([`${nodeName(ds, dsc.node)}内の比率`, sh(c, data.cell, kidsOk)]);
   else if (dsc.node[0] > 0) kp.push([`${nodeName(ds, parentOf(ds, dsc.node))}内の比率`, sh(c, data.parT, data.parOk)]);
-  if (hk || dsc.node[0] >= 0) kp.push(['全体比', sh(c, data.allT, hk ? kidsOk && data.allOk : data.allOk)]);
+  if (hk || dsc.node[0] >= 0) kp.push(['全体比', sh(c, data.allT, hk ? data.kidAllOk : data.allOk)]);
 
   // ---- 表と範囲がずれたとき：表に反映／表で開く
   const moved = !sameArr(sc.hours, orig.hours) || !sameArr(sc.dates, orig.dates);

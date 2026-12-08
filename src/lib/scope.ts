@@ -73,9 +73,11 @@ export function panelSql(ds: Dataset, sc: Scope, pdates: number[], c: Cond) {
     kidsD: `SELECT ${kc} AS k, d AS x, ${SUMS} FROM facts WHERE ${['d IN ' + inList(pdates), 'h IN ' + inList(sc.hours), ...nw].join(' AND ')} GROUP BY 1, 2`,
     // 親・全体の合計と、構成比を出してよいか（同じ階層の項目に、金額がマイナスのものがあるか。lib/net.ts の shareOk）
     tot: `WITH f AS (SELECT * FROM facts WHERE ${['d IN ' + inList(sc.dates), 'h IN ' + inList(sc.hours), ...storeW(sc.store), ...condWhere(ds, c, sc.node)].join(' AND ')}),
-      g AS (SELECT ${LCOL[Math.max(0, sc.node[0])]} AS k, bool_or(${pc}) AS ip, sum(a) AS v FROM f GROUP BY 1)
+      g AS (SELECT ${LCOL[Math.max(0, sc.node[0])]} AS k, bool_or(${pc}) AS ip, sum(a) AS v FROM f GROUP BY 1),
+      gk AS (SELECT ${LCOL[kidLevel(sc.node)]} AS k, sum(a) AS v FROM f GROUP BY 1)
       SELECT sum(q) FILTER (WHERE ${pc})::DOUBLE AS pq, sum(a) FILTER (WHERE ${pc})::DOUBLE AS pa, sum(disc) FILTER (WHERE ${pc})::DOUBLE AS pd, sum(disc_ex) FILTER (WHERE ${pc})::DOUBLE AS px, ${SUMS},
-        (SELECT count(*) FILTER (WHERE ip AND v < 0) FROM g)::INTEGER AS pneg, (SELECT count(*) FILTER (WHERE v < 0) FROM g)::INTEGER AS aneg
+        (SELECT count(*) FILTER (WHERE ip AND v < 0) FROM g)::INTEGER AS pneg, (SELECT count(*) FILTER (WHERE v < 0) FROM g)::INTEGER AS aneg,
+        (SELECT count(*) FILTER (WHERE v < 0) FROM gk)::INTEGER AS kneg
       FROM f`,
   };
 }
@@ -105,6 +107,7 @@ export type PanelData = {
   byH: Cell[]; byD: Cell[];
   cell: Cell; parT: Cell; allT: Cell;
   /** 親の中・全体の中で、同じ階層の項目に金額のマイナスが無い（＝構成比を出してよい） */ parOk: boolean; allOk: boolean;
+  /** 全体の中で、1つ下の階層（内訳）の項目に金額のマイナスが無い（内訳を選んだときの全体比。ほかの親の下の項目も見る） */ kidAllOk: boolean;
 };
 
 /** 時間別の行を、項目ごとの配列にする */
@@ -141,7 +144,7 @@ export function shapePanel(ds: Dataset, sc: Scope, kh: Row[], kd: Row[], tot: Re
     CL: kidLevel(sc.node), kidsH, kidsD, byH, byD, cell,
     parT: [n(tot.pq), n(tot.pa), n(tot.pd), n(tot.px)],
     allT: [n(tot.q), n(tot.a), n(tot.disc), n(tot.dx)],
-    parOk: !n(tot.pneg), allOk: !n(tot.aneg),
+    parOk: !n(tot.pneg), allOk: !n(tot.aneg), kidAllOk: !n(tot.kneg),
   };
 }
 

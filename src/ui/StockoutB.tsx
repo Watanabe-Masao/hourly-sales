@@ -350,7 +350,7 @@ function HourStrip({ hours, hq, L, C, bad, axis = true }: { hours: number[]; hq:
   const mx = Math.max(1, ...hq);
   const lb = (h: number) => (h >= 24 ? `翌${h - 24}時` : `${h}時`);
   // 印：その日の販売数の30%・50%・80%に届く時台（下の数字）と、最後に売れた時台（×）
-  const mk = marksOf(hq);
+  const mk = marksOf(hq, hq); // 売り切れの帯は数量で数える
   return (
     <>
       <span className="sobs mk" aria-hidden="true">{hours.map((h, k) => (

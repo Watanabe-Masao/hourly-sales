@@ -43,13 +43,13 @@ export function fillLast(v: View, t: TableData, raw: Raw): TableData {
   if (v.axis === 'hour') return t;
   const byRow = new Map<number, Map<number, number>>(), all = new Map<number, number>();
   const own = new Set(t.rows.filter((r) => r.ex === 'own').map((r) => r.id));
-  const tot = raw.some((r) => r.id === -1); // 合計行の値が来ているか（来ていなければ、前の作りで行の最大）
+  // 合計行は、lastRowsSql が返す合計（id ＝ −1）だけから入れる。行の最大で代わりに求めることはしない
+  // （それは同じ対象でも階層で違う時台を出す、誤った求め方。合計が来なければ、合計行の最終販売は出さない）
   for (const r of raw) {
     if (r.id === -1) { if (r.hx != null) all.set(r.sd, r.hx); continue; }
     const h = own.has(r.id) ? r.ha : r.hx;
     if (h == null) continue;
     let m = byRow.get(r.id); if (!m) byRow.set(r.id, (m = new Map())); m.set(r.sd, h);
-    if (!tot && !own.has(r.id)) all.set(r.sd, Math.max(all.get(r.sd) ?? -1, h));
   }
   const inCol = (k: number) => (sd: number) => (v.axis === 'date' ? sd % SD === k : Math.floor(sd / SD) === k);
   const put = (c: Cell | undefined, m: Map<number, number> | undefined, keep?: (sd: number) => boolean) => {

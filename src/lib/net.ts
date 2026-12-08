@@ -20,8 +20,11 @@ export const hasNeg = (vals: readonly number[]): boolean => vals.some((x) => x <
  */
 export const shareOk = (a: number, b: number, partsOk: boolean): number | null => (partsOk && b > 0 && a >= 0 && a <= b ? a / b : null);
 
-/** 単価（金額 ÷ 数量）。数量が 0 以下なら出さない */
-export const unitPrice = (q: number, a: number): number | null => (q > 0 ? a / q : null);
+/**
+ * 単価（金額 ÷ 数量）。数量が 0 以下、または金額がマイナスなら出さない（算出対象外）。
+ * マイナスの単価は、返品の打ち消しでできる差し引きの数字で、売った値段としては読めないため
+ */
+export const unitPrice = (q: number, a: number): number | null => (q > 0 && a >= 0 ? a / q : null);
 
 /** 割合の文字（10% 未満は小数1桁）。出せなければ「—」 */
 export const pctTxt = (r: number | null): string => (r == null ? '—' : `${(r * 100).toFixed(r < 0.1 ? 1 : 0)}%`);

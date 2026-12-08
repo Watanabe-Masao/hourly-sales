@@ -16,7 +16,7 @@ import { hasNeg, pctTxt, shareOk } from '../../lib/net';
  *  ・最後に売れた時台は、いつも数量（qty）で決める：その時台の差し引き数量がプラスの、最後の時台（lib/lastsale.ts と同じ決まり）。
  *    金額と数量を切り替えても × は動かない（PR #66 レビュー R66-03）
  */
-export function marksOf(vals: number[], qty: number[] = vals): { at: Map<number, number[]>; last: number } {
+export function marksOf(vals: number[], qty: number[]): { at: Map<number, number[]>; last: number } {
   const at = new Map<number, number[]>();
   for (const p of [30, 50, 80]) { const k = reach(vals, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
   let last = -1;

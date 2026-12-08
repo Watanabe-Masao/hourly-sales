@@ -1,4 +1,5 @@
 // 表の集計：SQL を組み立て、結果を表の形にする
+import { unitPrice } from './net';
 import type { Dataset } from '../data/importer';
 import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
@@ -25,8 +26,8 @@ export function metricVal(c: Cell, m: View['metric']): number | null {
   if (m === 'a') return c[1];
   if (m === 'd') return -c[2];
   if (m === 'l') return c.l ?? null;
-  // 単価＝金額÷数量。数量が 0 以下（返品で差し引きマイナスなど）のときは、単価として読めないので出さない
-  return c[0] > 0 ? c[1] / c[0] : null;
+  // 単価：lib/net.ts の unitPrice（表・グラフ・プレビューで同じ決まり）
+  return unitPrice(c[0], c[1]);
 }
 
 export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h >= v.h1 && h <= v.h2);

@@ -21,17 +21,17 @@ import { marksOf } from '../ui/panel/GraphB';
 describe('帯の印（30・50・80%に届く時台と、最後に売れた時台）', () => {
   it('左から足していって、初めて届いた時台に印', () => {
     // 合計100：10,20,30,20,20 → 累積 10,30,60,80,100
-    const m = marksOf([10, 20, 30, 20, 20]);
+    const m = marksOf([10, 20, 30, 20, 20], [10, 20, 30, 20, 20]);
     expect([...m.at.entries()]).toEqual([[1, [30]], [2, [50]], [3, [80]]]);
     expect(m.last).toBe(4);
   });
   it('同じ時台に2つ以上届くこともある。売れていない時台のあとは数えない', () => {
-    const m = marksOf([0, 90, 10, 0, 0]);
+    const m = marksOf([0, 90, 10, 0, 0], [0, 90, 10, 0, 0]);
     expect(m.at.get(1)).toEqual([30, 50, 80]);
     expect(m.last).toBe(2);
   });
   it('売上が無ければ印は無い', () => {
-    const m = marksOf([0, 0, 0]);
+    const m = marksOf([0, 0, 0], [0, 0, 0]);
     expect(m.at.size).toBe(0);
     expect(m.last).toBe(-1);
   });
