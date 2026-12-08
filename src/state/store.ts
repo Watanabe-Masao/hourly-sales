@@ -54,6 +54,7 @@ function restore(): View {
 type St = {
   /** 画面と集計が使うデータ（同じ単品のまとめを当てたあと） */
   ds: Dataset | null;
+  /** 読み込みのときに知らせること（読めない指定を外したなど）。出したら null に戻す */ notice: string | null;
   /** 取り込んだままのデータ（端末に保存してあるもの。あとからデータを足すときは、こちらに足す） */
   raw: Dataset | null;
   v: View;
@@ -68,15 +69,18 @@ function save(v: View) {
 export const useApp = create<St>((set) => ({
   ds: null,
   raw: null,
+  notice: null,
   v: restore(),
   // データを入れ替えたら、表の条件を新しい番号に付け直す（日・店・項目の番号が変わるため）
   setDs: (ds0, raw0) => set((s) => {
     const ds = ds0 && relabel(ds0), raw = ds0 ? raw0 ?? ds0 : null;
     if (!ds || s.ds === ds0) return { ds, raw };
-    if (!s.ds) { const fix = sanitizeView(ds, s.v); if (!Object.keys(fix).length) return { ds, raw }; const v = { ...s.v, ...fix }; save(v); return { ds, raw, v }; }
-    const v = { ...s.v, ...remapView(s.ds, ds, s.v) };
+    // 読めない指定を外したときだけ知らせる（データが無いだけの指定は、そのまま残す。UI75b-01）
+    const notes: string[] = [];
+    if (!s.ds) { const fix = sanitizeView(ds, s.v, notes); const notice = notes.length ? notes.join('／') : null; if (!Object.keys(fix).length) return { ds, raw, notice }; const v = { ...s.v, ...fix }; save(v); return { ds, raw, v, notice }; }
+    const v = { ...s.v, ...remapView(s.ds, ds, s.v, notes) };
     save(v);
-    return { ds, raw, v };
+    return { ds, raw, v, notice: notes.length ? notes.join('／') : null };
   }),
   set: (p) => set((s) => {
     const v = { ...s.v, ...(typeof p === 'function' ? p(s.v) : p) };

@@ -1,6 +1,7 @@
 // 比べる期間：今の期間を「1日前（前日）」「1週間前（同じ曜日）」「前の同じ日数」にずらす
 import type { Dataset } from '../data/importer';
-import { periodDates, periodLabel, viewDays } from './period';
+import { periodLabel } from './period';
+import { selOfSpec, type DateSelection } from './datesel';
 
 export type CmpMode = 'off' | 'day' | 'prev' | 'wk';
 export const CMP_LABEL: Record<CmpMode, string> = { off: 'なし', day: '前日', prev: '前の期間（同じ日数）', wk: '前週（同じ曜日）' };
@@ -58,7 +59,6 @@ export function comparePairs(ds: Dataset, pdates: number[], mode: CmpMode, store
   return { cur, base, n: days.size, want: pdates.length, have, from: bdays.length ? ds.dates[bdays[0]].label : '', to: bdays.length ? ds.dates[bdays[bdays.length - 1]].label : '' };
 }
 
-export const viewDates = (ds: Dataset, v: { period: string; from: number; to: number }) => viewDays(ds, v);
 
 /** 比（今÷比べる期間）。比べるものがなければ null */
 export const ratio = (cur: number, base: number | undefined) => (base && base > 0 && Number.isFinite(cur) ? cur / base : null);
@@ -74,7 +74,6 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 //  ・項目：同じ店×日で、項目だけを替える
 import type { Node } from './scope';
 import type { Cond } from './cond';
-import { calendarOf, calendarOfPeriod } from './grain';
 import { recDays } from './coverage';
 
 export type Cmp =
@@ -137,13 +136,15 @@ export function storeMix(s: Sides): { cur: number; base: number; same: boolean; 
 }
 
 /** 今の範囲（店・日・項目）と並べる相手から、2つの側を作る。並べないとき・相手が作れないときは null */
-/** cal：基準の暦（期間の指定から calendarOfPeriod で作ったもの）。無ければ日の番号から推す */
-export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, node: Node, cal?: string[]): Sides | null {
-  if (c.k === 'off' || !dates.length) return null;
+/** sel：基準の期間（正本）。暦（sel.calendar）と取得できた日（sel.dates）を、ここで推し直さない（UI72c-02） */
+export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number, node: Node): Sides | null {
+  const dates = sel.dates;
+  // 取得できた日が無くても、指定した暦があれば両側を作る（相手の暦を消さない。今の側は空＝並べない、と画面が出す。UI75-09）
+  if (c.k === 'off' || !sel.calendar.length) return null;
   const has = storeDays(ds);
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
-  const curYmds = cal ?? calendarOf(ds, dates);
+  const curYmds = sel.calendar;
   // 1日平均の分母（記録のある日）は、表と同じ coverage.ts の recDays で数える（UI74-08）。
   // 数えるのは、その側の組（店×日）に入る日だけ（前日・前週なら組にできた日、店を並べるなら両方の店に記録がある日）
   const recOf = (sds: number[], st: number) => recDays(ds, st, new Set(sds.map((x) => x % SD)));
@@ -166,17 +167,18 @@ export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, no
     const span = curYmds.length ? Math.round((Date.parse(curYmds[curYmds.length - 1]) - Date.parse(curYmds[0])) / 864e5) + 1 : 0;
     const sh = shiftOf(c.mode, span);
     const p = comparePairs(ds, dates, c.mode, store, sh);
-    return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have }, curYmds.map((y) => addDays(y, -sh)), sh);
+    // そろえたい日数は指定した暦の日数（取得できた日の数で決めない。UI75-10）
+    return mk(p.cur, p.base, node, { n: p.n, want: sel.calendar.length, full: p.cur.length === p.have && p.n === sel.calendar.length }, curYmds.map((y) => addDays(y, -sh)), sh);
   }
   if (c.k === 'dates') {
-    const other = periodDates(ds, c.period);
-    return mk(rec(stores, dates), rec(stores, other), node, null, calendarOfPeriod(ds, c.period));
+    const other = selOfSpec(ds, { period: c.period, from: 0, to: 0 });
+    return mk(rec(stores, dates), rec(stores, other.dates), node, null, other.calendar);
   }
   if (c.k === 'store') {
     if (c.store < 0 || c.store >= ds.stores.length) return null;
     // 両方に記録がある日だけ（基準が全店なら、どこかの店に記録がある日）
     const both = dates.filter((d) => has.has(c.store * SD + d) && stores.some((s) => has.has(s * SD + d)));
-    return mk(rec(stores, both), rec([c.store], both), node, { n: both.length, want: dates.length, full: both.length === dates.length });
+    return mk(rec(stores, both), rec([c.store], both), node, { n: both.length, want: sel.calendar.length, full: both.length === sel.calendar.length });
   }
   const sds = rec(stores, dates);
   return mk(sds, sds, c.node, null);

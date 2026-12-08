@@ -2,7 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { buckets, calendarOf } from '../lib/grain';
+import { buckets } from '../lib/grain';
+import { selDates, selOfSpec, selRange } from '../lib/datesel';
+import { calendarOfPeriod } from '../lib/period';
+// 取り込んだ最初の日〜最後の日の暦の範囲（範囲の指定）。とびとびの日は選んだ日（selDates）
+const rangeCal = (ds: Parameters<typeof selDates>[0]) => selRange(ds, ds.dates[0].ymd, ds.dates[ds.dates.length - 1].ymd).calendar;
 import { cmpSides, parseCmp } from '../lib/compare';
 
 // 2025-12-24（水）〜 2026-01-11（日）の19日。ただし 12/29〜1/4 の週は丸ごと記録なし（データに日が無い）
@@ -17,31 +21,31 @@ const all = ds.dates.map((_, i) => i);
 
 describe('枠は暦で決める', () => {
   it('続いた範囲は、データに無い日も暦に入れる', () => {
-    expect(calendarOf(ds, all)).toHaveLength(19);
+    expect(rangeCal(ds)).toHaveLength(19);
   });
   it('週：月曜はじまり。記録の無い週も枠として残る（UI72-01）。年をまたげば年を書く（UI72-02）', () => {
-    const w = buckets(ds, calendarOf(ds, all), 'w');
+    const w = buckets(ds, rangeCal(ds), 'w');
     expect(w.map((b) => [b.label, b.ymds.length, b.dates.length, b.partial])).toEqual([
       ['2025/12/22〜12/28', 5, 5, true], ['2025/12/29〜1/4', 7, 0, false], ['2026/1/5〜1/11', 7, 7, false],
     ]);
   });
   it('月：暦の日数に足りなければ一部。年をまたげば年を書く', () => {
-    const m = buckets(ds, calendarOf(ds, all), 'm');
+    const m = buckets(ds, rangeCal(ds), 'm');
     expect(m.map((b) => [b.label, b.ymds.length, b.span, b.partial])).toEqual([['2025年12月', 8, 31, true], ['2026年1月', 11, 31, true]]);
   });
   it('どの並べ方でも、暦の日はちょうど1回ずつ入る', () => {
-    const cal = calendarOf(ds, all);
+    const cal = rangeCal(ds);
     for (const g of ['d', 'w', 'm'] as const) expect(buckets(ds, cal, g).flatMap((b) => b.ymds).sort()).toEqual(cal);
   });
   it('とびとびの日は、その日だけ', () => {
-    expect(calendarOf(ds, [0, 5])).toEqual([ds.dates[0].ymd, ds.dates[5].ymd]);
+    expect(selDates(ds, [0, 5]).calendar).toEqual([ds.dates[0].ymd, ds.dates[5].ymd]);
   });
 });
 
 describe('並べる2つの側の暦（UI72-01）', () => {
   it('前週：相手の暦は今の暦を7日ずらしたもの。途中の週に記録が無くても、何番目どうしはずれない', () => {
     const jan = all.filter((i) => ds.dates[i].ymd >= '2026-01-05');
-    const s = cmpSides(ds, parseCmp('wk'), jan, -1, [-1, 0])!;
+    const s = cmpSides(ds, parseCmp('wk'), selDates(ds, jan), -1, [-1, 0])!;
     expect(s.baseYmds[0]).toBe('2025-12-29');
     const bc = buckets(ds, s.curYmds, 'd'), bb = buckets(ds, s.baseYmds, 'd');
     expect(bc).toHaveLength(7);
@@ -49,19 +53,19 @@ describe('並べる2つの側の暦（UI72-01）', () => {
     expect(bb.every((b) => b.dates.length === 0)).toBe(true); // 前週は丸ごと記録なし → 枠は残り、値は「記録なし」
   });
   it('期間：相手の期間の暦で枠を作る（記録の無い週も残る）', () => {
-    const s = cmpSides(ds, parseCmp('p:custom'), [0], -1, [-1, 0]);
+    const s = cmpSides(ds, parseCmp('p:custom'), selDates(ds, [0]), -1, [-1, 0]);
     expect(s).not.toBeNull();
     // 範囲（r:）は暦のすべての日。間の記録の無い週も枠として残る
-    const t = cmpSides(ds, { k: 'dates', period: 'r:2025-12-24:2026-01-11' }, [0], -1, [-1, 0])!;
+    const t = cmpSides(ds, { k: 'dates', period: 'r:2025-12-24:2026-01-11' }, selDates(ds, [0]), -1, [-1, 0])!;
     expect(buckets(ds, t.baseYmds, 'w').map((b) => b.dates.length)).toEqual([5, 0, 7]);
     // 選んだ日（s:）は、その日だけ（広げない。INV-T04）
-    const u = cmpSides(ds, { k: 'dates', period: 's:' + all.join(',') }, [0], -1, [-1, 0])!;
+    const u = cmpSides(ds, { k: 'dates', period: 's:' + all.join(',') }, selDates(ds, [0]), -1, [-1, 0])!;
     expect(buckets(ds, u.baseYmds, 'w').map((b) => b.dates.length)).toEqual([5, 7]);
   });
 });
 
 // ---------------------------------------------------------------- UI72b（第2回の審査）と時系列の不変条件
-import { calendarOfPeriod, shiftBucket } from '../lib/grain';
+import { shiftBucket } from '../lib/grain';
 
 // 2025-11-24（月）〜 2026-03-31。ただし 2025-12-01〜12-03 は全店で記録なし。2月・3月もあり
 const recs2: Rec[] = [];
@@ -72,19 +76,17 @@ for (let t = Date.UTC(2025, 10, 24); t <= Date.UTC(2026, 2, 31); t += 864e5) {
 }
 const ds2 = buildDataset(recs2, ['t2.csv']);
 const at = (y: string) => ds2.dates.findIndex((x) => x.ymd === y);
-const between = (a: string, b: string) => ds2.dates.map((x, i) => [x.ymd, i] as const).filter(([y]) => y >= a && y <= b).map(([, i]) => i);
 
 describe('UI72b・INV-T01〜06', () => {
   it('T72b-01 前日を週で見る：相手の枠は基準の週を1日ずらした7日（12/6〜12/12）。1日＋6日に分けない', () => {
-    const cur = between('2025-12-08', '2025-12-14');
-    const s = cmpSides(ds2, parseCmp('day'), cur, -1, [-1, 0], calendarOfPeriod(ds2, 'r:2025-12-08:2025-12-14'))!;
+    const s = cmpSides(ds2, parseCmp('day'), selOfSpec(ds2, { period: 'r:2025-12-08:2025-12-14', from: 0, to: 0 }), -1, [-1, 0])!;
     expect(s.shift).toBe(1);
     const bc = buckets(ds2, s.curYmds, 'w'), bb = bc.map((b) => shiftBucket(ds2, b, s.shift!));
     expect(bb).toHaveLength(1);
     expect([bb[0].ymds[0], bb[0].ymds[6], bb[0].ymds.length]).toEqual(['2025-12-07', '2025-12-13', 7]);
   });
   it('T72b-02 前週を月で見る：1月の枠をそのまま7日ずらす（12/25〜1/24 が1つの枠。月の切れ目で分けない）', () => {
-    const s = cmpSides(ds2, parseCmp('wk'), between('2026-01-01', '2026-01-31'), -1, [-1, 0], calendarOfPeriod(ds2, 'm:2026-01'))!;
+    const s = cmpSides(ds2, parseCmp('wk'), selOfSpec(ds2, { period: 'm:2026-01', from: 0, to: 0 }), -1, [-1, 0])!;
     const bb = buckets(ds2, s.curYmds, 'm').map((b) => shiftBucket(ds2, b, s.shift!));
     expect(bb).toHaveLength(1);
     expect([bb[0].ymds[0], bb[0].ymds[30]]).toEqual(['2025-12-25', '2026-01-24']);
@@ -112,7 +114,7 @@ describe('UI72b・INV-T01〜06', () => {
     expect(tot('m')).toBe(tot('d'));
   });
   it('INV-T02 粒度を変えても、相対の相手の日の対応は変わらない（どの粒度でも、相手の日＝基準の日−ずらす日数）', () => {
-    const s = cmpSides(ds2, parseCmp('wk'), between('2026-01-05', '2026-02-15'), -1, [-1, 0], calendarOfPeriod(ds2, 'r:2026-01-05:2026-02-15'))!;
+    const s = cmpSides(ds2, parseCmp('wk'), selOfSpec(ds2, { period: 'r:2026-01-05:2026-02-15', from: 0, to: 0 }), -1, [-1, 0])!;
     for (const g of ['d', 'w', 'm'] as const) {
       const pairs = buckets(ds2, s.curYmds, g).flatMap((b) => { const sb = shiftBucket(ds2, b, s.shift!); return b.ymds.map((y, i) => [y, sb.ymds[i]]); });
       expect(pairs.every(([a, b]) => (Date.parse(a) - Date.parse(b)) / 864e5 === 7)).toBe(true);

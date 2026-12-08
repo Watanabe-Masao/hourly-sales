@@ -14,15 +14,14 @@ export function useTarget(): Target {
 
 import type { Dataset } from '../data/importer';
 import { ROOT, type Scope } from '../lib/scope';
-import { datesPeriod, periodDates, viewDays } from '../lib/period';
+import { sameSpec, selOfView } from '../lib/datesel';
 import { chainOf } from './SalesTable';
 
 /** 画面の範囲 → 指定の形（店・日付・時間帯・開いている項目）。そのほか（列・表示・比較・絞り込み）は表のまま */
 export function scopeView(ds: Dataset, v: View, sc: Scope): View {
-  const same = sc.dates.join() === viewDays(ds, v).join();
-  // とびとびの日は、とびとびのまま（最初の日〜最後の日に広げない。UI-06）
-  // 空の日の集まりは期間にしない（全期間に広がるのを防ぐ。UI73-01）
-  const per = same || !sc.dates.length ? {} : datesPeriod(ds, sc.dates);
+  // 期間は、範囲が持つ指定（正本）のまま。とびとびの日は、とびとびのまま（UI-06・UI72c-02）
+  // 空の選んだ日は空のまま（全期間にしない。UI73-01・UI75-03）。取得できた日が無くても、指定した暦はそのまま渡す
+  const per = sameSpec(sc.sel, selOfView(ds, v)) ? {} : sc.sel.spec;
   const all = sc.hours.length === ds.hours.length;
   const hrs = all ? { h1: null, h2: null } : { h1: Math.min(...sc.hours), h2: Math.max(...sc.hours) };
   const [l, id] = sc.node;
@@ -33,9 +32,9 @@ export function scopeView(ds: Dataset, v: View, sc: Scope): View {
 
 /** 指定の形 → 画面の範囲 */
 export function viewScope(ds: Dataset, vv: View): Scope {
-  const dates = periodDates(ds, vv.period, vv.from, vv.to);
+
   const hours = vv.h1 == null || vv.h2 == null ? ds.hours : ds.hours.filter((h) => h >= vv.h1! && h <= vv.h2!);
   const it = vv.sel[3]?.length === 1 && vv.path.length === 3 ? vv.sel[3][0] : null;
   const node = it != null ? ([3, it] as [number, number]) : vv.path.length ? ([vv.path.length - 1, vv.path[vv.path.length - 1]] as [number, number]) : ROOT;
-  return { node, store: vv.store, dates, hours };
+  return { node, store: vv.store, sel: selOfView(ds, vv), hours };
 }

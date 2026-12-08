@@ -39,8 +39,8 @@ describe('推移のまとまり', () => {
   const ds = { dates: Array.from({ length: 120 }, (_, i) => { const d = new Date(Date.UTC(2025, 9, 1 + i)); return { ymd: d.toISOString().slice(0, 10), label: '' }; }) } as never;
   it('7日の期間なら、7日ずつ前の同じ曜日の並び。古い順・上限あり', () => {
     const r = trendBlocks(ds, { period: 'custom', from: 104, to: 110 });
-    expect(r[r.length - 1]).toEqual({ k: 0, dates: [104, 105, 106, 107, 108, 109, 110] });
-    expect(r[r.length - 2]).toEqual({ k: 1, dates: [97, 98, 99, 100, 101, 102, 103] });
+    expect(r[r.length - 1]).toEqual({ k: 0, dates: [104, 105, 106, 107, 108, 109, 110], shift: 0 });
+    expect(r[r.length - 2]).toEqual({ k: 1, dates: [97, 98, 99, 100, 101, 102, 103], shift: 7 });
     expect(r.length).toBe(TREND_MAX);
   });
   it('1日なら同じ曜日の日、10日なら14日ずつ前。データの始まりより前にかかるまとまりは出さない', () => {

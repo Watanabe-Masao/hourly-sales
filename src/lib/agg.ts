@@ -6,7 +6,8 @@ import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
 import { SD } from './compare';
 import { selWhere } from './cond';
-import { viewDays, trendBlocks } from './period';
+import { trendBlocks } from './period';
+import { selLabel, selOfView, selShift, selSub, type DateSelection } from './datesel';
 import { dateCols } from './grain';
 import { dayState, recDays } from './coverage';
 
@@ -87,7 +88,7 @@ export function exFlag(ex: string[]): string {
 /** 表の集計の条件（期間・店・開いている階層・絞り込み・時間帯）。最終販売の集計も同じ条件で取る */
 export function tableWhere(ds: Dataset, v: View, sd?: number[]): string[] {
   const w: string[] = [];
-  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(v.axis === 'trend' ? trendBlocks(ds, v).flatMap((b) => b.dates) : viewDays(ds, v)));
+  w.push(sd ? `(store * ${SD} + d) IN ${inList(sd)}` : datesW(v.axis === 'trend' ? trendBlocks(ds, v).flatMap((b) => b.dates) : selOfView(ds, v).dates));
   if (v.store >= 0) w.push(`store = ${v.store | 0}`);
   if (v.path.length) w.push(`${LCOL[v.path.length - 1]} = ${v.path[v.path.length - 1] | 0}`);
   w.push(...selWhere(v.sel));
@@ -157,13 +158,14 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
     totCol.set(k, addTo(totCol.get(k) || zero(), cell));
   }
   let colKeys: number[];
-  if (v.axis === 'date') colKeys = dateCols(ds, v)?.keys ?? viewDays(ds, v);
+  if (v.axis === 'date') colKeys = dateCols(ds, v)?.keys ?? selOfView(ds, v).dates;
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else if (v.axis === 'trend') colKeys = trendBlocks(ds, v).map((b) => b.k);
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
   // 1日平均の分母（記録のある日）。列ごとに、その列の店・日で数える。合計の列は、表の合計に入る店・日で数える
-  const days = v.axis === 'trend' ? trendBlocks(ds, v).find((b) => b.k === 0)?.dates ?? [] : viewDays(ds, v);
-  const colDays = (k: number): [number, number[]] => (v.axis === 'store' ? [k, days] : v.axis === 'date' || v.axis === 'trend' ? [v.store, colDatesOf(ds, v, k, days)] : [v.store, days]);
+  const vsel = selOfView(ds, v);
+  const days = v.axis === 'trend' ? trendBlocks(ds, v).find((b) => b.k === 0)?.dates ?? [] : vsel.dates;
+  const colDays = (k: number): [number, number[]] => (v.axis === 'store' ? [k, days] : v.axis === 'date' || v.axis === 'trend' ? [v.store, colDatesOf(ds, v, k, vsel)] : [v.store, days]);
   const den = new Map(colKeys.map((k) => { const [st, dd] = colDays(k); return [k, recDays(ds, st, dd)]; }));
   return { level: rl, rows: [...rows.values()].filter((r) => r.ex || r.t[0] || r.t[1] || r.t[2]), tot, totCol, colKeys, colLabels: new Map(colKeys.map((k) => [k, colLabelOf(ds, v, k)])), view: v, den, denTot: recDays(ds, v.store, days) };
 }
@@ -194,7 +196,8 @@ export function cmpDiffVal(a: Cell | undefined, b: Cell | null | undefined, m: V
 
 /** 表の列の名前（表・上の帯・マスの読み上げで同じ）。週・月の枠は、足りない枠に「一部」 */
 export function colLabelOf(ds: Dataset, v: View, k: number): string {
-  if (v.axis === 'trend') { const d = trendBlocks(ds, v).find((b) => b.k === k)?.dates ?? []; const a = ds.dates[d[0]]?.label ?? '', b = ds.dates[d[d.length - 1]]?.label ?? ''; return d.length > 1 ? `${a.replace(/\(.\)$/, '')}〜${b.replace(/\(.\)$/, '')}` : a; }
+  // 推移のまとまりの名前は、期間の暦をずらしたもの（取得できた日の端から作らない。UI75-06・UI75b-05）
+  if (v.axis === 'trend') { const b = trendBlocks(ds, v).find((x) => x.k === k); return b ? selLabel(ds, selShift(ds, selOfView(ds, v), -b.shift)).replace(/\(.\)/g, '') : ''; }
   if (v.axis === 'date') {
     const dc = dateCols(ds, v);
     const b = dc?.bs[k];
@@ -204,18 +207,23 @@ export function colLabelOf(ds: Dataset, v: View, k: number): string {
   }
   return v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`;
 }
-/** 表の列に入る日（マスを開くとき、その列の範囲で開く） */
-export function colDatesOf(ds: Dataset, v: View, k: number, pdates: number[]): number[] {
-  if (v.axis === 'date') return dateCols(ds, v)?.bs[k]?.dates ?? [];
-  if (v.axis === 'trend') return trendBlocks(ds, v).find((b) => b.k === k)?.dates ?? pdates;
-  return pdates;
+/**
+ * 表の列の範囲（マスを開くとき、その列の範囲で開く）。期間の正本（vsel）の一部として返す（UI72c-02）：
+ * 日・週・月の枠はその枠の暦の日、推移のまとまりは期間を暦の上でずらしたもの
+ */
+export function colSelOf(ds: Dataset, v: View, k: number, vsel: DateSelection): DateSelection {
+  if (v.axis === 'date') { const b = dateCols(ds, v)?.bs[k]; return b ? selSub(ds, vsel, b.ymds) : selSub(ds, vsel, []); }
+  if (v.axis === 'trend') { const b = trendBlocks(ds, v).find((x) => x.k === k); return b ? selShift(ds, vsel, -b.shift) : vsel; }
+  return vsel;
 }
+/** 表の列に入る日（取得できた日） */
+export const colDatesOf = (ds: Dataset, v: View, k: number, vsel: DateSelection): number[] => colSelOf(ds, v, k, vsel).dates;
 
 /**
  * 列のマスを開くときの範囲。記録のある日が無い列（記録の無い週など）は null（開かない。空の範囲で開くと全期間などに広がる。UI73-01）。
  * 表・上の帯（日ごとの柱）・グラフの枠から開くとき、同じ決まりで使う
  */
-export function openableDates(ds: Dataset, v: View, k: number, pdates: number[]): number[] | null {
-  const dd = colDatesOf(ds, v, k, pdates);
-  return dd.some((d) => dayState(ds, v.store, d) === 'rec') ? dd : null;
+export function openableSel(ds: Dataset, v: View, k: number, vsel: DateSelection): DateSelection | null {
+  const s = colSelOf(ds, v, k, vsel);
+  return s.dates.some((d) => dayState(ds, v.store, d) === 'rec') ? s : null;
 }

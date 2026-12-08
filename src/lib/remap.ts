@@ -1,4 +1,4 @@
-import { periodDates } from './period';
+import { normSpec } from './datesel';
 // データを組み立て直すと、日・店・項目の番号が変わる。表の条件（階層・除外・期間・店）を、コードと日付で新しい番号に付け直す
 import type { Dataset } from '../data/importer';
 import type { View } from '../state/store';
@@ -12,11 +12,11 @@ const keyOf = (ds: Dataset, l: number, id: number) => {
   return l + '|' + p.join('/');
 };
 
-export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
+/** notes：知らせること（読めない指定を外したとき）を足す */
+export function remapView(from: Dataset, to: Dataset, v: View, notes: string[] = []): Partial<View> {
   const idx = new Map<string, number>();
   to.levels.forEach((arr, l) => arr.forEach((_, i) => idx.set(keyOf(to, l, i), i)));
   const node = (l: number, id: number) => (from.levels[l]?.[id] ? idx.get(keyOf(from, l, id)) : undefined);
-  const day = (i: number) => { const y = from.dates[i]?.ymd; const j = to.dates.findIndex((d) => d.ymd === y); return j >= 0 ? j : undefined; };
   const out: Partial<View> = {};
   // 開いている階層：たどれるところまで
   const path: number[] = [];
@@ -25,14 +25,14 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
   out.ex = v.ex.map((e) => { const [l, id] = exNode(e); const j = node(l, id); return j == null ? null : exKey(l, j); }).filter((x): x is string => !!x);
   out.sel = [0, 1, 2, 3].map((l) => (v.sel?.[l] ?? []).map((id) => node(l, id)).filter((x): x is number => x != null));
   if (v.store >= 0) { const j = to.stores.indexOf(from.stores[v.store]); out.store = j; }
-  if (v.period.startsWith('d:')) { const j = day(Number(v.period.slice(2))); out.period = j == null ? 'all' : `d:${j}`; }
+  // 期間は、前のデータの暦の日に直して残す（新しいデータに無い日も、選んだ日・範囲のまま。UI75-08・UI75b-01・INV-D03）
+  const np = normSpec(from, { period: v.period, from: v.from, to: v.to });
+  if ('spec' in np) Object.assign(out, np.spec); else { Object.assign(out, { period: 'all', from: 0, to: 0 }); notes.push(np.error + '。全期間にしました'); }
   // 並べる相手のうち、日・店・項目の番号を持つものは、新しいデータの番号に付け直す（たどれなければ外す）
   if (v.cmp.startsWith('st:')) { const j = to.stores.indexOf(from.stores[Number(v.cmp.slice(3))]); out.cmp = j >= 0 ? `st:${j}` : 'off'; }
   if (v.cmp.startsWith('n:')) { const [l, id] = v.cmp.slice(2).split(':').map(Number); const j = l < 0 ? 0 : node(l, id); out.cmp = j == null ? 'off' : `n:${l}:${j}`; }
-  if (v.cmp.startsWith('p:d:')) { const j = day(Number(v.cmp.slice(4))); out.cmp = j == null ? 'off' : `p:d:${j}`; }
-  if (v.cmp.startsWith('p:s:')) { const js = v.cmp.slice(4).split(',').map((x) => day(Number(x))); out.cmp = js.some((x) => x == null) || !js.length ? 'off' : 'p:s:' + js.join(','); }
-  if (v.period.startsWith('s:')) { const js = v.period.slice(2).split(',').map((x) => day(Number(x))).filter((x): x is number => x != null); out.period = js.length ? 's:' + js.join(',') : 'all'; }
-  if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
+  // 並べる期間も、前のデータの暦の日に直して残す（新しいデータに無くても外さない。UI75b-01）
+  if (v.cmp.startsWith('p:')) { const nc = normSpec(from, { period: v.cmp.slice(2), from: 0, to: 0 }); if ('spec' in nc) out.cmp = 'p:' + nc.spec.period; else { out.cmp = 'off'; notes.push('並べる期間：' + nc.error + '。並べるのをやめました'); } }
   return out;
 }
 
@@ -40,17 +40,17 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
  * 表の条件がデータの範囲に収まっているかを確かめ、外れているものは外す（前のデータがない読み込み・起動のとき）。
  * 黙って間違った数字を見せないため：店・日・除外・階層が今のデータに無ければ、初めの状態に戻す
  */
-export function sanitizeView(ds: Dataset, v: View): Partial<View> {
+export function sanitizeView(ds: Dataset, v: View, notes: string[] = []): Partial<View> {
   const out: Partial<View> = {};
-  const nD = ds.dates.length;
   if (v.store >= ds.stores.length) out.store = -1;
-  if (v.period.startsWith('d:') && !(Number(v.period.slice(2)) < nD)) out.period = 'all';
-  if (v.period === 'custom' && !(v.from < nD && v.to < nD && v.from >= 0 && v.to >= 0)) out.period = 'all';
+  // 期間：暦として読めれば、データが無くてもそのまま（月を開いたまま「記録なし」と出す。UI75b-01・INV-D03）。読めないときだけ全期間にして知らせる
+  const np = normSpec(ds, { period: v.period, from: v.from, to: v.to });
+  if ('spec' in np) { if (np.spec.period !== v.period || np.spec.from !== v.from || np.spec.to !== v.to) Object.assign(out, np.spec); }
+  else { Object.assign(out, { period: 'all', from: 0, to: 0 }); notes.push(np.error + '。全期間にしました'); }
   if (/^st:/.test(v.cmp) && !(Number(v.cmp.slice(3)) < ds.stores.length)) out.cmp = 'off';
   if (/^n:/.test(v.cmp)) { const [l, id] = v.cmp.slice(2).split(':').map(Number); if (!ds.levels[l]?.[id]) out.cmp = 'off'; }
-  if (/^p:/.test(v.cmp) && !periodDates(ds, v.cmp.slice(2)).length) out.cmp = 'off';
-  if (v.period.startsWith('s:') && !v.period.slice(2).split(',').every((x) => Number(x) >= 0 && Number(x) < nD)) out.period = 'all';
-  if (v.period.startsWith('m:') && !ds.dates.some((d) => d.ymd.startsWith(v.period.slice(2)))) out.period = 'all';
+  // 並べる期間も同じ：データが無くても外さない。読めないときだけ外して知らせる
+  if (/^p:/.test(v.cmp)) { const nc = normSpec(ds, { period: v.cmp.slice(2), from: 0, to: 0 }); if ('spec' in nc) { if ('p:' + nc.spec.period !== v.cmp) out.cmp = 'p:' + nc.spec.period; } else { out.cmp = 'off'; notes.push('並べる期間：' + nc.error + '。並べるのをやめました'); } }
   const ex = v.ex.filter((e) => { const [l, id] = exNode(e); return !!ds.levels[l]?.[id]; });
   if (ex.length !== v.ex.length) out.ex = ex;
   let ok = true;

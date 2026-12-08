@@ -1,9 +1,10 @@
 // 分析の条件の不変条件（UIレビュー UI-01・06・07）：変えたものだけが変わる
+import { selDates } from '../lib/datesel';
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
-import { datesPeriod, periodDates, periodLabel, trendBlocks } from '../lib/period';
+import { periodDates, periodLabel, trendBlocks } from '../lib/period';
 import { sanitizeView } from '../lib/remap';
 import { initialView } from '../state/store';
 import type { Scope } from '../lib/scope';
@@ -18,12 +19,13 @@ for (const store of ['01', '02']) for (let d = 1; d <= 28; d++) {
 const ds = buildDataset(recs, ['t.csv']);
 const fr = (p: Partial<Frame>): Frame => ({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, ...p });
 // グラフで絞った状態：05店ではなく 01店（番号 1）・12/5・15〜18時・みかん
-const focused: Scope = { node: [3, 0], store: 1, dates: [4], hours: [15, 16, 17, 18] };
+const focused: Scope = { node: [3, 0], store: 1, sel: selDates(ds, [4]), hours: [15, 16, 17, 18] };
 
 describe('表の指定を変えたとき、開いている画面は変わった範囲だけ合わせる', () => {
   it('日付だけ変える → 日付だけ。店・時間帯・項目はグラフで絞ったまま（UI-07）', () => {
     const r = followFrame(ds, fr({}), fr({ period: 'd:7' }), focused);
-    expect(r).toEqual({ node: [3, 0], store: 1, dates: [7], hours: [15, 16, 17, 18] });
+    expect({ ...r, sel: r.sel.dates }).toEqual({ node: [3, 0], store: 1, sel: [7], hours: [15, 16, 17, 18] });
+    expect(r.sel.spec.period).toBe('d:7'); // 範囲は、表の指定（正本）をそのまま持つ
   });
   it('店だけ変える → 店だけ', () => {
     const r = followFrame(ds, fr({}), fr({ store: 0 }), focused);
@@ -40,15 +42,16 @@ describe('表の指定を変えたとき、開いている画面は変わった�
 });
 
 describe('とびとびの日は、とびとびのまま（UI-06）', () => {
-  it('12/1 と 12/8 → 2日のまま（12/1〜12/8 の8日にしない）', () => {
-    const p = datesPeriod(ds, [7, 0]);
-    expect(p.period).toBe('s:0,7');
-    expect(periodDates(ds, p.period, p.from, p.to)).toEqual([0, 7]);
+  it('12/1 と 12/8 → 2日のまま（12/1〜12/8 の8日にしない）。選んだ日は暦の日で持つ', () => {
+    const p = selDates(ds, [7, 0]);
+    expect(p.spec.period).toBe('y:2025-12-01,2025-12-08');
+    expect(periodDates(ds, p.spec.period)).toEqual([0, 7]);
   });
-  it('1日・続いた日・全部は、今までの形', () => {
-    expect(datesPeriod(ds, [3]).period).toBe('d:3');
-    expect(datesPeriod(ds, [3, 4, 5])).toEqual({ period: 'custom', from: 3, to: 5 });
-    expect(datesPeriod(ds, ds.dates.map((_, i) => i)).period).toBe('all');
+  it('選んだ日は、番号が続いていても・全部でも選んだ日のまま。0日は0日（UI75-03・05）', () => {
+    expect(selDates(ds, [3, 4, 5]).picked).toHaveLength(3);
+    expect(selDates(ds, ds.dates.map((_, i) => i)).kind).toBe('dates');
+    expect(selDates(ds, []).dates).toEqual([]);
+    expect(selDates(ds, []).kind).toBe('dates');
   });
   it('名前：同じ曜日なら「〜の月曜2日」', () => {
     expect(periodLabel(ds, 's:0,7')).toMatch(/月曜2日/);
@@ -58,9 +61,19 @@ describe('とびとびの日は、とびとびのまま（UI-06）', () => {
     expect(b.find((x) => x.k === 0)!.dates).toEqual([14, 21]);
     expect(b.find((x) => x.k === 1)!.dates).toEqual([0, 7]);
   });
-  it('データに無い日の番号が入っていたら、指定を外す', () => {
-    expect(sanitizeView(ds, { ...initialView, period: 's:0,99' }).period).toBe('all');
-    expect(sanitizeView(ds, { ...initialView, period: 's:0,7' }).period).toBeUndefined();
+  it('日の番号が今のデータに結びつけられなければ、外して知らせる。結びつけば暦の日に直す', () => {
+    const notes: string[] = [];
+    expect(sanitizeView(ds, { ...initialView, period: 's:0,99' }, notes).period).toBe('all');
+    expect(notes[0]).toMatch(/結びつけられません/);
+    expect(sanitizeView(ds, { ...initialView, period: 's:0,7' }).period).toBe('y:2025-12-01,2025-12-08');
+  });
+  it('UI75b-01 データが無いだけの指定は、起動しても残す（月・範囲・並べる期間）。暦として読めない指定だけ外す', () => {
+    const notes: string[] = [];
+    expect(sanitizeView(ds, { ...initialView, period: 'm:2030-04', cmp: 'p:r:2030-01-01:2030-01-07' }, notes)).toEqual({});
+    expect(notes).toEqual([]);
+    expect(sanitizeView(ds, { ...initialView, period: 'r:2025-13-01:2025-12-05' }, notes).period).toBe('all');
+    expect(sanitizeView(ds, { ...initialView, cmp: 'p:y:2025-02-30' }, notes).cmp).toBe('off');
+    expect(notes).toHaveLength(2);
   });
 });
 

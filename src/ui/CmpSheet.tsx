@@ -3,7 +3,8 @@
 import { useId, useMemo, useState } from 'react';
 import { useApp } from '../state/store';
 import { cmpKey, parseCmp, type Cmp } from '../lib/compare';
-import { periodDates, presets } from '../lib/period';
+import { periodLabel, presets } from '../lib/period';
+import { selLabel, selOfSpec } from '../lib/datesel';
 import { nodeName, siblings, type Node } from '../lib/scope';
 import { Shell } from './Shell';
 
@@ -25,17 +26,26 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
     });
     return [...m.values()].reverse();
   }, [ds]);
-  // 好きな日付の範囲（はじめ〜おわり。UI71-04）
-  const last = ds.dates.length - 1;
-  // 開いたときは、今の並べる期間（選んでいれば）をそのまま出す。少しだけ変えたいときに両方を選び直さなくてよい（UI71b-07）
-  const curDays = c.k === 'dates' ? periodDates(ds, c.period) : [];
-  const [ra, setRa] = useState(curDays.length ? curDays[0] : Math.max(0, last - 13)), [rb, setRb] = useState(curDays.length ? curDays[curDays.length - 1] : Math.max(0, last - 7));
+  // 好きな日付の範囲（はじめ〜おわり。UI71-04）。暦の日で選ぶ（データに無い日も、はじめ・おわりにできる。UI75b-02）
+  const cs = c.k === 'dates' ? selOfSpec(ds, { period: c.period, from: 0, to: 0 }) : null;
+  const ymds = useMemo(() => {
+    const lo = [ds.dates[0]?.ymd, cs?.calendar[0]].filter(Boolean).sort()[0]!, hi = [ds.dates[ds.dates.length - 1]?.ymd, cs?.calendar[cs.calendar.length - 1]].filter(Boolean).sort().reverse()[0]!;
+    const out: string[] = [];
+    for (let t = Date.parse(lo + 'T00:00:00Z'); t <= Date.parse(hi + 'T00:00:00Z'); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+    return out;
+  }, [ds, cs?.calendar.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const have = useMemo(() => new Set(ds.dates.map((d) => d.ymd)), [ds]);
+  const lastY = ds.dates[ds.dates.length - 1]?.ymd ?? '', back = (n: number) => ymds[Math.max(0, ymds.indexOf(lastY) - n)];
+  // 開いたときは、今の並べる期間（正本の暦）をそのまま出す。少しだけ変えたいときに両方を選び直さなくてよい（UI71b-07）。
+  // 1つの範囲なら、そのはじめ・おわり（取得できた日の端ではない）
+  const one = cs && !cs.picked && cs.span.length === 1 ? cs.span[0] : null;
+  const [ra, setRa] = useState(one?.from ?? back(13)), [rb, setRb] = useState(one?.to ?? back(7));
   // 範囲は暦の日付で持つ（データに無い日も範囲に入る。日の番号で持つと、選んだ日だけと区別できない。UI72b-02）
-  const rangeCmp = (): Cmp => { const a = Math.min(ra, rb), b = Math.max(ra, rb); return { k: 'dates', period: `r:${ds.dates[a].ymd}:${ds.dates[b].ymd}` }; };
+  const rangeCmp = (): Cmp => ({ k: 'dates', period: `r:${ra <= rb ? ra : rb}:${ra <= rb ? rb : ra}` });
+  const ylab = (y: string) => `${+y.slice(5, 7)}/${+y.slice(8, 10)}(${'日月火水木金土'[new Date(y + 'T00:00:00Z').getUTCDay()]})${have.has(y) ? '' : ' 未取込'}`;
   const on = (x: Cmp) => cmpKey(x) === cmpKey(c);
   const btn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} onClick={() => onPick(x)}>{label}</button>;
   const sib = node[0] >= 0 ? siblings(ds, node).filter((id) => id !== node[1]) : [];
-  const span = (d: number[]) => `${ds.dates[d[0]].label.replace(/\(.\)/, '')}〜${ds.dates[d[d.length - 1]].label.replace(/\(.\)/, '')}`;
   return (
     <Shell titleId={titleId} title={<b id={titleId}>並べる</b>} sub={`いま：${nodeName(ds, node)}・${store < 0 ? '全店' : ds.stores[store] + '店'}。店・日付・時間帯はそのままで、並べる相手だけを選びます`} onClose={onClose}>
       <div className="cmps">
@@ -46,11 +56,12 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
           {btn({ k: 'rel', mode: 'prev' }, '前の期間（同じ日数）')}
         </div>
         <h4>期間を選ぶ<small>長さが違ってもよい（合計と1日平均を出します）</small></h4>
+        {cs && <p className="mut">いまの相手：{selLabel(ds, cs)}・対象{cs.calendar.length}日{cs.missing.length ? `（取得${cs.dates.length}日）` : ''}</p>}
         <div className="opts">{presets(ds).filter((p) => p.key !== 'all').map((p) => btn({ k: 'dates', period: p.key }, p.label))}</div>
-        <div className="opts">{weeks.map((w) => { const mon = new Date(ds.dates[w[0]].ymd + 'T00:00:00Z'); mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7)); const sun = new Date(mon); sun.setUTCDate(sun.getUTCDate() + 6); return btn({ k: 'dates', period: `r:${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}` }, span(w) + '週'); })}</div>
+        <div className="opts">{weeks.map((w) => { const mon = new Date(ds.dates[w[0]].ymd + 'T00:00:00Z'); mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7)); const sun = new Date(mon); sun.setUTCDate(sun.getUTCDate() + 6); const per = `r:${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`; return btn({ k: 'dates', period: per }, periodLabel(ds, per).replace(/\(.\)/g, '') + '週'); })}</div>
         <div className="cmpr2">
-          <label>はじめ<select value={ra} onChange={(e) => setRa(+e.target.value)}>{ds.dates.map((d, i) => <option key={i} value={i}>{d.label}</option>)}</select></label>
-          <label>おわり<select value={rb} onChange={(e) => setRb(+e.target.value)}>{ds.dates.map((d, i) => <option key={i} value={i}>{d.label}</option>)}</select></label>
+          <label>はじめ<select value={ra} onChange={(e) => setRa(e.target.value)}>{ymds.map((y) => <option key={y} value={y}>{ylab(y)}</option>)}</select></label>
+          <label>おわり<select value={rb} onChange={(e) => setRb(e.target.value)}>{ymds.map((y) => <option key={y} value={y}>{ylab(y)}</option>)}</select></label>
           <button aria-pressed={on(rangeCmp())} onClick={() => onPick(rangeCmp())}>この日付と並べる</button>
         </div>
         <h4>店</h4>

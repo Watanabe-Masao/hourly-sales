@@ -1,5 +1,6 @@
 // グラフの「並べる」：今見ているもの（基準）と、並べる相手を、同じ時台・同じ指標で並べる（CA01〜CA09）。
 // 並べる相手は共通の設定（表の指定の cmp）。グラフの種類（時間帯・内訳・日別…）を変えても、この欄は残る
+import { selLabel } from '../../lib/datesel';
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
@@ -7,9 +8,9 @@ import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from 
 import { signedAt, signedRange } from './GraphB';
 import { diffRate, pct, scaled } from '../../lib/metrics';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
-import { buckets, calendarOf, calendarOfPeriod, GRAIN_LABEL, shiftBucket, type Bucket } from '../../lib/grain';
+import { buckets, GRAIN_LABEL, shiftBucket, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
-import { dText, hLabel, viewDays } from '../../lib/period';
+import { hLabel, ymdText } from '../../lib/period';
 import { money, fmtInt } from '../../lib/fmt';
 import { SqlNote } from '../SqlNote';
 
@@ -20,9 +21,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   const c = parseCmp(v.cmp);
-  // 基準の暦：表の指定の期間のままなら、その指定から（欠測で範囲を変えない）。グラフで絞った日なら、その日から（UI72b-02）
-  const cal = useMemo(() => (sc.dates.join() === viewDays(ds, v).join() ? calendarOfPeriod(ds, v.period, v.from, v.to) : calendarOf(ds, sc.dates)), [ds, sc.dates, v.period, v.from, v.to]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.dates, sc.store, sc.node, cal), [ds, v.cmp, sc, cal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 基準の期間は、範囲が持つ正本（sc.sel）。日の並びから推さない（UI72c-02）
+  const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.sel, sc.store, sc.node), [ds, v.cmp, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
   // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
   // 並べ方：時間帯か日付か（cg）。日付のときの日・週・月は、表・グラフの日別と共通の設定（dg）
@@ -37,11 +37,11 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const fmt = (x: number) => (mi ? money(x, v.unit) : `${fmtInt(x)}点`);
   const sum = (r: Row[]) => r.reduce((s, x) => s + Number(mi ? x.a : x.q), 0);
   const byH = (r: Row[]) => new Map(r.map((x) => [Number(x.x), Number(mi ? x.a : x.q)]));
-  const curName = `${nodeName(ds, sc.node)}・${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${dText(ds, sc.dates)}`;
+  const curName = `${nodeName(ds, sc.node)}・${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${selLabel(ds, sc.sel)}`;
   const baseName = !sides ? name
     : c.k === 'node' ? `${nodeName(ds, sides.baseNode)}（同じ店・日付）`
     : c.k === 'store' ? `${name}（同じ日付）`
-    : `${name}${sides.baseDates.length ? `：${dText(ds, sides.baseDates)}` : ''}`;
+    : `${name}${sides.baseYmds.length ? `：${ymdText(sides.baseYmds)}` : ''}`;
   const head = (
     <div className="cvh">
       <span><b>並べる</b>：今と <b>{name}</b>（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>

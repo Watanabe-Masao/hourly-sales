@@ -11,7 +11,7 @@
 //  ・とびとびの日は、とびとびのまま（連続した期間に広げない）
 import type { Dataset } from '../data/importer';
 import type { View } from '../state/store';
-import { viewDays } from './period';
+import { sameTarget, selOfView } from './datesel';
 import type { Scope } from './scope';
 
 /** 表の指定の、範囲の部分 */
@@ -22,11 +22,11 @@ export const FRAME_KEYS = ['store', 'period', 'from', 'to', 'h1', 'h2'] as const
 export const frameHours = (ds: Dataset, v: Pick<View, 'h1' | 'h2'>): number[] =>
   v.h1 == null || v.h2 == null ? ds.hours.slice() : ds.hours.filter((h) => h >= v.h1! && h <= v.h2!);
 
-/** 2つの指定で、どの範囲が変わったか（日付は、入る日が同じなら変わっていない） */
+/** 2つの指定で、どの範囲が変わったか（日付は、分析の範囲（暦の日）と取得できた日が同じなら変わっていない） */
 export function frameDiff(ds: Dataset, a: Frame, b: Frame): { store: boolean; dates: boolean; hours: boolean } {
   return {
     store: a.store !== b.store,
-    dates: viewDays(ds, a).join() !== viewDays(ds, b).join(),
+    dates: !sameTarget(selOfView(ds, a), selOfView(ds, b)),
     hours: frameHours(ds, a).join() !== frameHours(ds, b).join(),
   };
 }
@@ -40,7 +40,7 @@ export function followFrame(ds: Dataset, a: Frame, b: Frame, sc: Scope): Scope {
   return {
     node: sc.node,
     store: d.store ? b.store : sc.store,
-    dates: d.dates ? viewDays(ds, b) : sc.dates,
+    sel: d.dates ? selOfView(ds, b) : sc.sel,
     hours: d.hours ? frameHours(ds, b) : sc.hours,
   };
 }

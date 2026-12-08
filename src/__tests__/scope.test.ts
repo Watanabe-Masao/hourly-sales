@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { selDates } from '../lib/datesel';
 import type { Dataset } from '../data/importer';
 import { ancestors, coversNode, exWhere, reach, shapePanel, siblings, sumAt, ROOT, type Row } from '../lib/scope';
 
@@ -34,7 +35,7 @@ describe('パネルの範囲', () => {
   });
   it('内訳ごとの時間別・日別にまとめ、選んだ時間だけ合計する', () => {
     const r = (k: number, x: number, a: number): Row => ({ k, x, q: 1, a, disc: 0, dx: 0 });
-    const p = shapePanel(ds, { node: [2, 0], store: -1, dates: [0, 1], hours: [9, 10] },
+    const p = shapePanel(ds, { node: [2, 0], store: -1, sel: selDates(ds, [0, 1]), hours: [9, 10] },
       [r(0, 9, 100), r(0, 11, 50), r(1, 10, 30)], [r(0, 0, 70), r(1, 1, 30)], { pq: 9, pa: 900, pd: 0, px: 0, q: 20, a: 2000, disc: 0, dx: 0 });
     expect(p.CL).toBe(3);
     expect(p.byH.map((c) => c[1])).toEqual([100, 30, 50]);

@@ -1,5 +1,6 @@
 // 並べる集計を本物の DuckDB で確かめる（UI71c-01・02）。正解は手計算。
 // 表（cmpRowSql）とグラフ（sideHoursSql）が、同じ条件関数（sideWhere）で同じ数字になること
+import { selDates } from '../lib/datesel';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { buildDataset } from '../data/importer';
@@ -36,7 +37,7 @@ const view = (p: Partial<View>): View => ({ ...initialView, store: 0, period: 'd
 const tableSum = async (v: View) => (await q(cmpRowSql(ds, v))).reduce((s, r) => s + Number(r.a), 0);
 const graphSum = async (v: View, cur: Node) => {
   const c = { k: 'node' as const, node: JSON.parse(`[${v.cmp.slice(2).replace(':', ',')}]`) as Node };
-  const s = cmpSides(ds, c, [0], 0, cur)!;
+  const s = cmpSides(ds, c, selDates(ds, [0]), 0, cur)!;
   return (await q(sideHoursSql(ds, c, s.baseNode, s.base, H, { ex: v.ex, sel: v.sel }, 'base'))).reduce((t, r) => t + Number(r.a), 0);
 };
 

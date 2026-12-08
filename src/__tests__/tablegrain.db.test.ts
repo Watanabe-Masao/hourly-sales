@@ -4,8 +4,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { colDatesOf, colLabelOf, openableDates, shapeTable, tableSql } from '../lib/agg';
-import { buckets, calendarOfPeriod, dateCols } from '../lib/grain';
+import { colDatesOf, colLabelOf, openableSel, shapeTable, tableSql } from '../lib/agg';
+import { buckets, dateCols } from '../lib/grain';
+import { calendarOfPeriod } from '../lib/period';
+import { selOfView } from '../lib/datesel';
 import { fillLast, lastRowsSql } from '../lib/lastsale';
 import { initialView, type View } from '../state/store';
 
@@ -53,8 +55,8 @@ describe('表の日別を週・月に', () => {
   it('マスを開く範囲は、その列の日（表とグラフで同じ範囲）', () => {
     const v = view({ dg: 'w' });
     const dc = dateCols(ds, v)!;
-    expect(colDatesOf(ds, v, 0, [])).toEqual(dc.bs[0].dates);
-    expect(colDatesOf(ds, v, 1, [])).toEqual([]);
+    expect(colDatesOf(ds, v, 0, selOfView(ds, v))).toEqual(dc.bs[0].dates);
+    expect(colDatesOf(ds, v, 1, selOfView(ds, v))).toEqual([]);
   });
   it('最終販売：週の列も、その週の店×日の中央値（日→列の読み替えが表と同じ）', async () => {
     const v = view({ dg: 'w', metric: 'l' });
@@ -70,8 +72,8 @@ describe('表の日別を週・月に', () => {
 describe('#73 の審査（UI73-01〜03）', () => {
   it('T73-01 記録の無い週のマスは開かない（空の範囲を全期間に広げない）', () => {
     const v = view({ dg: 'w' });
-    expect(openableDates(ds, v, 1, ds.dates.map((_, i) => i))).toBeNull();
-    expect(openableDates(ds, v, 0, [])).toEqual(dateCols(ds, v)!.bs[0].dates);
+    expect(openableSel(ds, v, 1, selOfView(ds, v))).toBeNull();
+    expect(openableSel(ds, v, 0, selOfView(ds, v))!.dates).toEqual(dateCols(ds, v)!.bs[0].dates);
   });
   it('T73-02 列の名前は、集計した時の指定で作り、結果と一組で持つ', async () => {
     const vd = view({ dg: 'd' }), vw = view({ dg: 'w' });

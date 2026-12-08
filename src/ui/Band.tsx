@@ -8,7 +8,8 @@ import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
 import { colLabelOf, effectiveEx, type TableData } from '../lib/agg';
 import { GRAIN_LABEL } from '../lib/grain';
-import { viewDays, hn } from '../lib/period';
+import { hn } from '../lib/period';
+import { selOfView } from '../lib/datesel';
 import { exWhere, nodeWhere } from '../lib/scope';
 import { datesW } from '../lib/sql';
 import { selWhere } from '../lib/cond';
@@ -181,7 +182,7 @@ function StoreView({ data, top, val }: { data: TableData; top: { id: number; c: 
   const negIn = ks.map((k) => live.some((r) => raw(r.c.get(k)) < 0));
   // 店ごとの時間帯の形（各店の1日＝100%）
   const node = v.path.length ? nodeWhere([v.path.length - 1, v.path[v.path.length - 1]]) : [];
-  const w = [datesW(viewDays(ds, v)), ...node, ...selWhere(v.sel), ...exWhere(ds, effectiveEx(ds, v))];
+  const w = [datesW(selOfView(ds, v).dates), ...node, ...selWhere(v.sel), ...exWhere(ds, effectiveEx(ds, v))];
   const q = useSql([`SELECT store, h, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`], ([r]) => r);
   const hs = ds.hours, NH = hs.length;
   // 時間帯の形（各店の1日＝100%）：マイナスの時台がある店は、形を出さない（lib/net.ts）

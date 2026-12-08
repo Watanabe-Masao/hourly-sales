@@ -57,4 +57,21 @@ describe('画面は指標を自分で計算しない', () => {
     expect(seg).toContain('if (tq.error) return');
     expect(seg).toContain('if (tq.loading || !tq.fresh || !td || !t || stale || !data) return');
   });
+  it('期間の意味は datesel.ts（正本）から読む。画面で日の並びから暦・範囲を推さない（UI72c-02・UI73-07）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) {
+      for (const m of s.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g)) {
+        const names = m[1].split(',').map((x) => x.trim().split(/\s+as\s+/)[0]);
+        const hit = names.filter((n) => ['periodDates', 'viewDays', 'calendarOfPeriod', 'calendarOf', 'datesPeriod'].includes(n));
+        if (hit.length) bad.push(`${p}: ${hit.join(', ')} from ${m[2]}`);
+      }
+      s.split('\n').forEach((l, i) => { if (/\.dates\.join\(\)\s*[!=]==/.test(l)) bad.push(`${p}:${i + 1}: 日の並びで期間を比べない（sameSel を使う）`); });
+    }
+    expect(bad).toEqual([]);
+  });
+  it('画面で日の番号の期間（d:・s:・custom）を新しく作らない。期間は暦の日（r:・y:）で持つ（UI75-08）', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) s.split('\n').forEach((l, i) => { if (/period: `d:|period: 's:|'s:' \+|period: 'custom'/.test(l)) bad.push(`${p}:${i + 1}`); });
+    expect(bad).toEqual([]);
+  });
 });
