@@ -984,7 +984,6 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .cpab .cpa { background: var(--co); }
 .cpab .cpb { background: var(--mut); }
 .cvhow summary { cursor: pointer; }
-.gbt button[aria-disabled=true] { opacity: .45; }
 .calt .calm { border: 0; background: none; padding: 4px 0; font: inherit; color: var(--link); display: inline-flex; gap: 8px; align-items: baseline; min-height: 36px; }
 .calt .calm small { font-size: 11px; color: var(--mut); font-weight: 400; }
 .calt .calm[aria-pressed=true] { color: var(--ink); text-decoration: underline; }

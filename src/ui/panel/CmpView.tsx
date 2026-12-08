@@ -11,7 +11,7 @@ import { pct, scaled } from '../../lib/metrics';
 import { cmpResult, cmpResultKey, sidesStatus, statusText } from '../../lib/cmpres';
 import { numVal, type Cell } from '../../lib/agg';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
-import { buckets, GRAIN_LABEL, mapBucket, shiftBucket, type Bucket } from '../../lib/grain';
+import { autoGrain, buckets, GRAIN_LABEL, mapBucket, shiftBucket, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
 import { hLabel, ymdText } from '../../lib/period';
 import { money, fmtQty } from '../../lib/fmt';
@@ -29,7 +29,9 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
   // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
   // 並べ方：時間帯か日付か（cg）。日付のときの日・週・月は、表・グラフの日別と共通の設定（dg）
-  const g: 'h' | 'd' | 'w' | 'm' = v.cg === 'h' || !v.cg ? 'h' : v.dg ?? 'd';
+  // 日付で並べるときの日・週・月は期間の長さで決める（autoGrain）。1日だけなら時間帯だけ（日付で並べても1本にしかならない）
+  const multi = !!sides && new Set(sides.curYmds).size > 1;
+  const g: 'h' | 'd' | 'w' | 'm' = v.cg === 'h' || !v.cg || !multi ? 'h' : v.dg ?? autoGrain(ds, sides!.curYmds);
   // 合計か1日平均か：表・グラフと共通の設定（v.per）。長さの違う期間の上の数字だけは、いつも1日平均（UI71-01）
   const perDay = v.per === 'day';
   const sq = g === 'h' ? sideHoursSql : sideDaysSql;
@@ -124,7 +126,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
       {/* 比べる顔ぶれ（日付の相手）：切り替えと、どの店×日で比べているか。集計の有無に関係なく出す（UI76-01） */}
       <SqlNote q={q} what="並べる集計" />
       {/* 集計の失敗・待ちは、比較結果の状態の文で出す（0 にしない。UI77-02） */}
-      {!d ? <><PopBar sides={sides} /><p className={'mut' + (q.error ? ' neg' : '')}>{statusText(q.error ? 'error' : 'pending', curName, baseName)}{q.error ? `：${q.error}` : ''}</p></> : <>
+      {!d ? <><p className={'mut' + (q.error ? ' neg' : '')}>{statusText(q.error ? 'error' : 'pending', curName, baseName)}{q.error ? `：${q.error}` : ''}</p></> : <>
         <div className="cvt">
           <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{limCur ? '（比べた店×日だけの合計。上の見出しの合計とは違います）' : ''}</small></div>
           <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
@@ -134,23 +136,21 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         {res && res.status !== 'ok' && <p className={'gbn' + (res.status === 'net-zero' ? '' : ' neg')}>{statusText(res.status, curName, baseName)}{noCur || noBase ? '。枠と記録のある側の値は出します' : ''}</p>}
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
         {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
-        {/* 比べる顔ぶれ（数え方の切り替え）は答えのあと。集計の有無に関係なく出す（UI76-01） */}
-        <PopBar sides={sides} />
         {/* 数え方の説明は、答え（上の数字）のあとにたたんでおく。意味が変わる注意（neg）と状態は外に出したまま */}
         <details className="ctd cvhow">
           <summary>どう数えた？</summary>
+          {/* 比べる顔ぶれ（数え方）は、既定で答えを出し、変えたいときだけここで（UI76-01） */}
+          <PopBar sides={sides} />
           {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
           <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
           {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
           {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
           <p className="gbn"><b>棒と表：{barScale}</b>{topAvg !== barAvg ? '（上の数字とは尺度が違います）' : ''}</p>
         </details>
-        <div className="gbq cvg" role="group" aria-label="並べ方">
-          {(['h', 'd', 'w', 'm'] as const).map((k) => <button key={k} aria-pressed={g === k} onClick={() => set(k === 'h' ? { cg: 'h' } : { cg: 'd', dg: k })}>{k === 'h' ? '時間帯' : GRAIN_LABEL[k]}</button>)}
-        </div>
-        {(
-          <div className="gbq cvg" role="group" aria-label="合計か1日平均か">
-            {(['sum', 'day'] as const).map((k) => <button key={k} aria-pressed={(v.per ?? 'sum') === k} onClick={() => set({ per: k })}>{k === 'sum' ? '合計' : '1日平均'}</button>)}
+        {/* 時間帯か日付か：2日以上のときだけ（1日なら意味が無いので出さない） */}
+        {multi && (
+          <div className="gbq cvg" role="group" aria-label="並べ方">
+            {(['h', 'd'] as const).map((k) => <button key={k} aria-pressed={k === 'h' ? g === 'h' : g !== 'h'} onClick={() => set({ cg: k })}>{k === 'h' ? '時間帯' : '日付'}</button>)}
           </div>
         )}
         {g !== 'h' && !slotAvg && slotUneven && <p className="gbn neg">記録のある日の数が違う枠があります。合計は日数の違いも含みます（1日平均で見るときは「1日平均」）</p>}

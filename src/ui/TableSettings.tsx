@@ -50,7 +50,6 @@ export function TableSettings({ page, onClose, onCond, onCheck, onGroups, onCmp,
   return (
     <Shell low titleId="tst" title={<b id="tst">表の設定</b>} sub="" onClose={onClose}>
       <Seg label="列" items={[['date', '日付'], ['hour', '時間帯'], ['store', '店']] as [View['axis'], string][]} value={v.axis} onPick={(x) => set({ axis: x, store: x === 'store' ? -1 : v.store })} />
-      {v.axis === 'date' && <Seg label="日の並べ方" items={[['d', '日ごと'], ['w', '週ごと'], ['m', '月ごと']] as [View['dg'], string][]} value={v.dg ?? 'd'} onPick={(x) => set({ dg: x })} />}
       <Seg label="行" items={LV.map((n, l) => [l, n] as [number, string])} value={row} off={[0, 1, 2, 3].filter((l) => l < minRow)} onPick={setRow} />
       <Seg label="数字" items={[['a', '金額'], ['q', '数量'], ['p', '単価'], ['d', '値引']] as [View['metric'], string][]} value={v.metric} onPick={(x) => set({ metric: x })} />
       <Link note={v.cmp === 'off' ? 'なし' : cmpName} onClick={onCmp}>並べる</Link>

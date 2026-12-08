@@ -5,7 +5,7 @@ import { useTarget } from './target';
 import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { effectiveEx } from '../lib/agg';
-import { presets, hourLabel } from '../lib/period';
+import { hourLabel } from '../lib/period';
 import { sameSpec, selLabel, selOfSpec, selOfView, selRange, type DateSelection } from '../lib/datesel';
 import { inList } from '../lib/sql';
 import { exWhere, nodeWhere, type Node } from '../lib/scope';
@@ -21,7 +21,6 @@ import { selWhere } from '../lib/cond';
 export type CalTab = 'd' | 'h';
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 // 書き方は表示（hourLabel）と同じ「終わりの時刻」でそろえる：12〜17時＝12時台〜16時台
-const HPRE: [string, string][] = [['all', '終日'], ['am', '〜12時'], ['pm', '12〜17時'], ['ev', '17時〜']];
 
 export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => void }) {
   const ds = useApp((s) => s.ds)!;
@@ -34,7 +33,6 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   // 画面の中の今の選択は、期間の正本（DateSelection）そのもの。取得できた日の端から範囲を組み立て直さない（UI75b-02・INV-D04）
   const [tab] = useState<CalTab>(tab0);
   const [sel, setSel] = useState<DateSelection>(() => selOfView(ds, v));
-  const p = presets(ds).some((x) => x.key === sel.spec.period) ? sel.spec.period : 'custom';
   const [h1, setH1] = useState(v.h1 ?? hs[0]);
   const [h2, setH2] = useState(v.h2 ?? hs[hs.length - 1]);
   /** いま選んでいる日のうち、取得できた日（時間ごとの参考の集計に使う）。とびとびの日は、とびとびのまま（UI69-03） */
@@ -69,11 +67,6 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const pickPreset = (k: string) => { const ns = selOfSpec(ds, { period: k, from: 0, to: 0 }); setSel(ns); set(ns.spec); };
   /** 日を選んだ（暦の日。lo＝hi なら1日）。範囲は暦の日で持つ（データの番号に頼らない。UI75-08） */
   const pickDays = (lo: string, hi: string) => { const ns = selRange(ds, lo, hi); setSel(ns); set(ns.spec); };
-  const pickH = (k: string) => {
-    const r: Record<string, [number, number]> = { all: [hs[0], hs[hs.length - 1]], am: [hs[0], 11], pm: [12, 16], ev: [17, hs[hs.length - 1]] };
-    setH1(r[k][0]); setH2(r[k][1]);
-  };
-  const hpre = HPRE.find(([k]) => { const r: Record<string, [number, number]> = { all: [hs[0], hs[hs.length - 1]], am: [hs[0], 11], pm: [12, 16], ev: [17, hs[hs.length - 1]] }; return r[k][0] === x && r[k][1] === y; })?.[0] ?? '';
 
   // 見出し・日数は正本から：対象の日数（暦）と、取得できた日数を分けて出す（INV-D01）
   const dTxt = selLabel(ds, sel);
@@ -99,13 +92,13 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
       {/* 日付と時間帯は指定の②・③で別々に開くので、ここで切り替えるボタンは置かない */}
       {tab === 'd' ? (
         <>
-          <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
+          {/* 決まった期間のボタンは置かない。暦の日をタップ・なぞる、月の見出しで月、全期間は上の帯の × で（課題：ボタンに頼らない） */}
           <SqlNote q={dq} what="日ごとの売上の集計" />
             <Days ds={ds} months={months} sel={sel} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} onMonth={(k) => pickPreset(`m:${k}`)} />
         </>
       ) : (
         <>
-          <div className="opts">{HPRE.map(([k, l]) => <button key={k} aria-pressed={hpre === k} onClick={() => pickH(k)}>{l}</button>)}</div>
+          {/* 午前・午後などのボタンは置かない。つまみで決め、終日に戻すのは上の帯の × */}
           <SqlNote q={hq} what="時間ごとの売上の集計" />
           <HourSlider hs={hs} vals={hs.map((h) => hq.data?.get(h) || 0)} x={x} y={y} onChange={(p1, p2) => { setH1(p1); setH2(p2); }} />
         </>

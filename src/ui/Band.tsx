@@ -7,7 +7,7 @@ import { useMemo, useRef } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
 import { colLabelOf, effectiveEx, type TableData } from '../lib/agg';
-import { GRAIN_LABEL } from '../lib/grain';
+import { GRAIN_LABEL, dateCols } from '../lib/grain';
 import { hn } from '../lib/period';
 import { selOfView } from '../lib/datesel';
 import { exWhere, nodeWhere } from '../lib/scope';
@@ -76,9 +76,9 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
     title = `店舗比較（${LV[lvl]}の構成・${mLabel}）`;
     body = <StoreView data={data} top={top} val={val} />;
   } else if (daily) {
-    title = `${LV[lvl]}の構成比（${GRAIN_LABEL[v.dg ?? 'd']}・${mLabel}）　タップで選ぶ`;
+    title = `${LV[lvl]}の構成比（${GRAIN_LABEL[dateCols(ds, v)?.g ?? 'd']}・${mLabel}）　タップで選ぶ`;
     // 列の並べ方が変わったら、選んでいた柱を引き継がない（UI73-05）
-    body = <DailyCols key={data.colKeys.join() + (v.dg ?? 'd')} data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
+    body = <DailyCols key={data.colKeys.join() + (dateCols(ds, v)?.g ?? 'd')} data={data} top={top} val={val} live={live} onOpen={(k) => onCell(null, k)} />;
   } else {
     body = bandOk
       ? <div className="cmpb">{band.map((g) => <button key={g.id} data-id={g.id < 0 ? undefined : g.id} style={{ flex: g.x, background: g.c }} disabled={g.id < 0} aria-label={`${g.n} ${pct(g.p)}`} onClick={() => tap(g.id)} />)}</div>
@@ -269,7 +269,7 @@ function DailyCols({ data, top, val, live, onOpen }: {
       <div className="cdl">{ks.map((k, n) => <span key={k}>{n % step === 0 ? (data.colLabels?.get(k) ?? colLabelOf(ds, v, k)).replace(/\(.*$/, '').split('〜')[0] : ''}</span>)}</div>
       {sel != null && (
         <div className="cdsel"><b>{(data.colLabels?.get(ks[sel]) ?? colLabelOf(ds, v, ks[sel]))}</b>
-          <button onClick={() => onOpen(ks[sel])}>その{v.axis === 'date' && v.dg === 'w' ? '週' : v.axis === 'date' && v.dg === 'm' ? '月' : '日'}のグラフ ›</button>
+          <button onClick={() => onOpen(ks[sel])}>その{dateCols(ds, v)?.g === 'w' ? '週' : dateCols(ds, v)?.g === 'm' ? '月' : '日'}のグラフ ›</button>
           <button className="ib sm" aria-label="選ぶのをやめる" onClick={() => setSel(null)}>×</button></div>
       )}
     </>

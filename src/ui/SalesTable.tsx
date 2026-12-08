@@ -86,6 +86,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
     const n = k == null ? data.denTot ?? 0 : data.den?.get(k) ?? 0;
     return (shownCell(c, n, 'day') ?? undefined) as T | undefined;
   };
+  // 列が1つだけなら、その列は「合計」と同じ数字なので出さない（同じ数字を2回並べない）
+  const cols = data.colKeys.length === 1 ? [] : data.colKeys;
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = shown(r.c.get(k), k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   // 差は「落ちた順」から（どこが落ちたかを先に見たいので）。ほかは大きい順から
   const first = (k: string) => (k === 'chg' ? 'a' : 'd') as 'a' | 'd';
@@ -165,7 +167,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
             </th>
             <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `${perOn ? (metricScale(v.metric) === 'ratio' ? '期間の単価' : '1日平均') : '合計'}(${unitLabel(v)})`}{arrow('tot')}</th>
             {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{base?.sides.perDay || perOn ? '（1日平均）' : ''}{arrow('chg')}</th>}
-            {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
+            {cols.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -175,7 +177,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
               <span className="nw"><span className="tx">{v.path.length ? ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0] : '全部門'} 計</span></span></td>
             {td(data.tot, null, null, false)}
             {diffTd(data.tot, null)}
-            {data.colKeys.map((k) => td(data.totCol.get(k), k, null, false))}
+            {cols.map((k) => td(data.totCol.get(k), k, null, false))}
           </tr>
           {cmpRow && (() => {
             // 項目どうしを並べる（UI71-06）：相手の行と、差（今−相手）の行。同じ店・期間・時間帯・列
@@ -190,8 +192,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
               return <td key={k} className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{t}</td>;
             };
             return <>
-              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">⇄ {cmpRow.name}</span></span></td>{plain(shown(cmpRow.tot, null), 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => plain(shown(cmpRow.col.get(k), k), k))}</tr>
-              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">差（今−{cmpRow.name}）</span></span></td>{dif(shown(data.tot, null), shown(cmpRow.tot, null), 't')}{base !== undefined && <td className="n chg" />}{data.colKeys.map((k) => dif(shown(data.totCol.get(k), k), cmpRow.col.get(k) === null ? null : shown(cmpRow.col.get(k), k), k))}</tr>
+              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">⇄ {cmpRow.name}</span></span></td>{plain(shown(cmpRow.tot, null), 't')}{base !== undefined && <td className="n chg" />}{cols.map((k) => plain(shown(cmpRow.col.get(k), k), k))}</tr>
+              <tr className="sum cmpr"><td className="nm"><span className="nw"><span className="tx">差（今−{cmpRow.name}）</span></span></td>{dif(shown(data.tot, null), shown(cmpRow.tot, null), 't')}{base !== undefined && <td className="n chg" />}{cols.map((k) => dif(shown(data.totCol.get(k), k), cmpRow.col.get(k) === null ? null : shown(cmpRow.col.get(k), k), k))}</tr>
             </>;
           })()}
           {rows.map((r) => {
@@ -225,7 +227,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
                 </td>
                 {td(r.t, null, r.id, false)}
                 {diffTd(r.t, r.ex ? -1 : r.id)}
-                {data.colKeys.map((k) => td(r.c.get(k), k, r.id, !r.ex))}
+                {cols.map((k) => td(r.c.get(k), k, r.id, !r.ex))}
               </tr>
             );
           })}
