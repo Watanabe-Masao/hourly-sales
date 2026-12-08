@@ -74,4 +74,16 @@ describe('画面は指標を自分で計算しない', () => {
     for (const { p, s } of all) s.split('\n').forEach((l, i) => { if (/period: `d:|period: 's:|'s:' \+|period: 'custom'/.test(l)) bad.push(`${p}:${i + 1}`); });
     expect(bad).toEqual([]);
   });
+  it('画面で差・増減率・要因を計算し直さない。比較結果の正本（cmpres.ts・agg.ts の cmpVal・numVal）から読む', () => {
+    const bad: string[] = [];
+    for (const { p, s } of all) {
+      for (const m of s.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+metrics)'/g)) {
+        const names = m[1].split(',').map((x) => x.trim().split(/\s+as\s+/)[0]);
+        const hit = names.filter((n) => ['diffRate', 'decompose'].includes(n));
+        if (hit.length) bad.push(`${p}: ${hit.join(', ')}`);
+      }
+      s.split('\n').forEach((l, i) => { if (/ctot\[\d\]\s*-\s*\S*tot\[|\.x\s*-\s*s\.y/.test(l)) bad.push(`${p}:${i + 1}`); });
+    }
+    expect(bad).toEqual([]);
+  });
 });

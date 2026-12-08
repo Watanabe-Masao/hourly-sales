@@ -5,9 +5,11 @@ import { selLabel } from '../../lib/datesel';
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
-import { cmpLabel, cmpSides, mixNote, parseCmp, POP_LABEL, SD, storeMix, type Sides } from '../../lib/compare';
+import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from '../../lib/compare';
 import { signedAt, signedRange } from './GraphB';
-import { diffRate, pct, scaled } from '../../lib/metrics';
+import { pct, scaled } from '../../lib/metrics';
+import { cmpResult, sidesStatus, statusText } from '../../lib/cmpres';
+import { numVal, type Cell } from '../../lib/agg';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
 import { buckets, GRAIN_LABEL, mapBucket, shiftBucket, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
@@ -54,7 +56,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 片方だけ無いときは、枠と記録のある側の値は残し、差だけ出さない（UI72b-05）
   if (!sides || (!sides.base.length && !sides.cur.length)) {
     // 比べる組が無くても、比べ方は変えられるようにする（UI76-01）
-    return <section className="ch cv">{head}{sides && <PopBar sides={sides} />}<p className="gbs">{sides?.pop ? `${POP_LABEL[sides.pop]}の条件を満たす店×日がありません` : 'どちらの側にも、記録のある店×日がありません'}。0 とは違うので、差は出しません</p></section>;
+    return <section className="ch cv">{head}{sides && <PopBar sides={sides} />}<p className="gbs">{sides ? statusText(sidesStatus(sides), curName, baseName) : 'どちらの側にも、記録のある店×日がありません。0 とは違うので、差は出しません'}</p></section>;
   }
   const noCur = !sides.cur.length, noBase = !sides.base.length;
   // 今の相手の集計が届くまで、前の相手の数字は出さない（名前だけ新しく、数字が前のまま、を作らない。UI71b-02）
@@ -65,7 +67,10 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   //  ・上の数字：選んだ尺度。ただし長さの違う期間は、比べるための補助として1日平均（そう書く。UI71-01）
   // 1日平均は共通の scaled（元の合計 ÷ 記録のある日。0日なら算出不可）
   const topPer: 'sum' | 'day' = sides.perDay || perDay ? 'day' : 'sum', barPer: 'sum' | 'day' = perDay ? 'day' : 'sum';
-  const A = d ? scaled(sum(d.cur), sides.curDays, topPer).shown.v ?? 0 : 0, B = d ? scaled(sum(d.base), sides.baseDays, topPer).shown.v ?? 0 : 0;
+  // 上の数字・差・増減率は、比較結果の正本（lib/cmpres.ts。表の並べる欄と同じ作り方）から読む。ここで差や率を計算しない
+  const cell = (r: Row[]): Cell => { const t: Cell = [0, 0, 0, 0] as Cell; for (const x of r) { t[0] += Number(x.q); t[1] += Number(x.a); } return t; };
+  const res = d ? cmpResult(ds, sides, cell(d.cur), cell(d.base), mi ? 'a' : 'q', perDay ? 'day' : 'sum', v.cmp) : null;
+  const A = res?.val.cur.v ?? 0, B = res?.val.base.v ?? 0;
   const scaleMap = (m: Map<number, number>, days: number) => new Map([...m].map(([h, x]) => [h, scaled(x, days, barPer).shown.v ?? 0]));
   const hc = d ? scaleMap(byH(d.cur), sides.curDays) : new Map<number, number>(), hb = d ? scaleMap(byH(d.base), sides.baseDays) : new Map<number, number>();
   // 並べる枠（slot）：時間帯なら同じ時台どうし。日・週・月は、それぞれの側の暦で先に枠を作り、何番目どうしで並べる
@@ -107,8 +112,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 尺度の表示は、実際の計算から決める（INV-T05）。上の数字と、棒・表（枠）は別々に書く（UI72b-03）
   const topAvg = topPer === 'day', barAvg = g === 'h' ? barPer === 'day' : slotAvg;
   const barScale = barAvg ? '1日平均（記録のある日あたり）' : '合計';
-  const dA = A, dB = B;
-  const r = diffRate(dA, dB);
+  const dif = res?.val.diff.v ?? null, r = res?.val.rate ?? { v: null, why: 'empty' as const };
   const nSD = (x: number[]) => `${new Set(x.map((y) => Math.floor(y / SD))).size}店・${x.length}店×日・${new Set(x.map((y) => y % SD)).size}日`;
   return (
     <section className="ch cv">
@@ -120,14 +124,14 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         <div className="cvt">
           <div><span>今{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noCur ? <small className="mut">記録なし</small> : fmt(A)}</b><small>{curName}{sides.pairs && !sides.pairs.full ? '（組にできた分）' : ''}</small></div>
           <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
-          {noCur || noBase ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dA - dB > 0 ? 'up' : dA - dB < 0 ? 'dn' : ''}>{dA - dB > 0 ? '＋' : dA - dB < 0 ? '−' : '±'}{fmt(Math.abs(dA - dB))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
+          {dif == null ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dif > 0 ? 'up' : dif < 0 ? 'dn' : ''}>{dif > 0 ? '＋' : dif < 0 ? '−' : '±'}{fmt(Math.abs(dif))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
         {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
         <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
         {sc.store < 0 && !mix.sameDays && (sides.pop !== 'all' || mix.same) && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
         {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
-        {(noCur || noBase) && <p className="gbn neg">{noCur ? `今の範囲（${curName}）` : `並べる相手（${baseName}）`}に、記録のある店×日がありません。枠と記録のある側の値は出し、差は出しません（0 とは違います）</p>}
+        {res && res.status !== 'ok' && <p className={'gbn' + (res.status === 'zero' ? '' : ' neg')}>{statusText(res.status, curName, baseName)}{noCur || noBase ? '。枠と記録のある側の値は出します' : ''}</p>}
         <p className="gbn"><b>棒と表：{barScale}</b>{topAvg !== barAvg ? '（上の数字とは尺度が違います）' : ''}</p>
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
         {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
@@ -160,7 +164,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
             <tbody>
               {slots.map((s) => (
                 <tr key={s.key}><th>{s.label}</th><td>{s.x == null ? <small className="mut">記録なし</small> : fmt(s.x)}</td><td>{s.y == null ? <small className="mut">記録なし</small> : fmt(s.y)}</td>
-                  <td>{s.x == null || s.y == null ? '—' : `${s.x - s.y > 0 ? '＋' : s.x - s.y < 0 ? '−' : '±'}${fmt(Math.abs(s.x - s.y))}`}</td>{g !== 'h' && <td><small>今 {s.sx ? `${s.nx}/${s.sx}日` : '—'}・相手 {s.sy ? `${s.ny}/${s.sy}日` : '—'}</small></td>}</tr>
+                  <td>{(() => { const dv = numVal(s.x, s.y).diff.v; return dv == null ? '—' : `${dv > 0 ? '＋' : dv < 0 ? '−' : '±'}${fmt(Math.abs(dv))}`; })()}</td>{g !== 'h' && <td><small>今 {s.sx ? `${s.nx}/${s.sx}日` : '—'}・相手 {s.sy ? `${s.ny}/${s.sy}日` : '—'}</small></td>}</tr>
               ))}
             </tbody>
           </table>

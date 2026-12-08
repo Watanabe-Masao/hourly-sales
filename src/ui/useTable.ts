@@ -9,6 +9,7 @@ import { SUMS } from '../lib/sql';
 import { useApp, type View } from '../state/store';
 import type { Dataset } from '../data/importer';
 import { cmpSides, parseCmp, SD, storeDays, type Sides } from '../lib/compare';
+import { cmpResult, cmpResultKey, sidesStatus, type CmpResult, type CmpStatus } from '../lib/cmpres';
 import { ROOT, type Node } from '../lib/scope';
 import { fillLast, lastRowsSql } from '../lib/lastsale';
 
@@ -30,7 +31,8 @@ export function useTable(): SqlState<TableData> & { stale: boolean } {
  * 比べる期間の集計。rows/tot は比べる側、cur/ctot は「両方そろった店・日」だけで集計した今の側。
  * 差・増減率は cur と rows で出す（片方しかない日を差に入れない）。比べる値がない行は rows に無く、差は「—」・並べ替えでは最後
  */
-export type Base = { rows: Map<number, Cell>; tot: Cell; cur: Map<number, Cell>; ctot: Cell; n: number; want: number; full: boolean; from: string; to: string; sides: Sides } | null;
+/** 行ごとの値（rows・cur・tot・ctot）は選んだ尺度にしたもの。res：比較結果の正本（要約・差・状態はここから読む。lib/cmpres.ts） */
+export type Base = { rows: Map<number, Cell>; tot: Cell; cur: Map<number, Cell>; ctot: Cell; n: number; want: number; full: boolean; from: string; to: string; sides: Sides; res: CmpResult } | null;
 
 const perDay = (t: { rows: Map<number, Cell>; tot: Cell }, n: number) => {
   const k = (c: Cell) => { for (let i = 0; i < 4; i++) c[i] /= n; };
@@ -38,7 +40,7 @@ const perDay = (t: { rows: Map<number, Cell>; tot: Cell }, n: number) => {
 };
 
 /** 比べる期間の集計（行ごとの合計と全体）。比べないとき・比べる日がないときは null */
-export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /** 記録の無い側（並べられない） */ empty: 'cur' | 'base' | null; /** 集計の前の2つの側（比べ方の切り替え・説明は、集計の有無に関係なく出す。UI76-01） */ sides: Sides | null } {
+export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /** 記録の無い側（並べられない） */ empty: 'cur' | 'base' | null; /** 集計の前の2つの側（比べ方の切り替え・説明は、集計の有無に関係なく出す。UI76-01） */ sides: Sides | null; /** 集計の前に決まる状態（記録なし・全日未取込・共通店舗なし・対応日なし。lib/cmpres.ts） */ status: CmpStatus | null } {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
   // 並べる相手（共通の設定）から、基準と相手の店×日の組を作る。項目を並べるのは表では出さない（グラフで見る）
@@ -47,19 +49,25 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
   const cp = useMemo(() => (ds && cmp.k !== 'node' ? cmpSides(ds, cmp, selOfView(ds, v), v.store, node, v.cpop) : null), [ds, v]); // eslint-disable-line react-hooks/exhaustive-deps
   // 比べるための集計は、表の SQL とは別（列の並べ方に左右されない。lib/agg.ts の compareSql）。店は組の中に入っているので、店の絞り込みは外す
   // 記録の無い側があれば並べない（0 として差を作らない。UI71-02）
+  // 鮮度の key（どの条件の比較結果か）。期間・店・項目・時間帯・絞り込み・除外も入れる
+  const key = cmpResultKey(v, JSON.stringify([v.period, v.from, v.to, v.store, v.path, v.h1, v.h2, v.sel, v.ex]));
   const sqls = useMemo(() => (ds && cp && cp.base.length && cp.cur.length ? [compareSql(ds, { ...v, store: -1 }, cp.base), compareSql(ds, { ...v, store: -1 }, cp.cur)] : null), [ds, v, cp]);
   const q = useSql(sqls, ([rb, rc]) => {
     const tb = shapeCompare(rb as unknown as Parameters<typeof shapeCompare>[0]);
     const tc = shapeCompare(rc as unknown as Parameters<typeof shapeCompare>[0]);
+    // 比較結果の正本は、尺度をかける前の元の集計値から作る（尺度は cmpResult が1か所でかける）
+    const res = cmpResult(ds!, cp!, [...tc.tot] as Cell, [...tb.tot] as Cell, v.metric, v.per ?? 'sum', key);
     // 長さの違う期間は、両方を1日平均（記録のある日あたり）にそろえて差を出す（UI71-01）
     // 1日平均を選んでいるときも、両方の側をそれぞれの記録のある日で割る（v.per。表のマスと同じ尺度）
     if (cp!.perDay || v.per === 'day') { perDay(tb, cp!.baseDays); perDay(tc, cp!.curDays); }
     const bd = cp!.baseDates;
-    return { rows: tb.rows, tot: tb.tot, cur: tc.rows, ctot: tc.tot, n: cp!.pairs?.n ?? cp!.curDays, want: cp!.pairs?.want ?? cp!.curDays, full: cp!.pairs?.full ?? true, from: bd.length ? ds!.dates[bd[0]].label : '', to: bd.length ? ds!.dates[bd[bd.length - 1]].label : '', sides: cp! } as Base;
+    return { res, rows: tb.rows, tot: tb.tot, cur: tc.rows, ctot: tc.tot, n: cp!.pairs?.n ?? cp!.curDays, want: cp!.pairs?.want ?? cp!.curDays, full: cp!.pairs?.full ?? true, from: bd.length ? ds!.dates[bd[0]].label : '', to: bd.length ? ds!.dates[bd[bd.length - 1]].label : '', sides: cp! } as Base;
   }, [ds, v, cp]);
   const empty = cp ? (!cp.base.length ? 'base' : !cp.cur.length ? 'cur' : null) : null;
   // 今の相手の集計が届くまで、前の相手の数字は出さない（グラフの並べる欄と同じ。UI71c-03）
-  return { ...q, empty, sides: cp, data: sqls && q.fresh ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
+  // 今の条件の key と同じ結果だけを出す（古い比較の数字を新しい条件で出さない。T76-10）
+  const fresh = !!q.data && q.data.res.key === key;
+  return { ...q, empty, sides: cp, status: cp ? sidesStatus(cp) : null, data: sqls && q.fresh && fresh ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
 }
 
 /**

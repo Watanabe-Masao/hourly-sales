@@ -127,6 +127,7 @@ export type Sides = {
   /** 比べた店×日の数と、それぞれの側の記録のある店×日の数（両方の側。UI76-06） */ popCount: { curUsed: number; curAll: number; baseUsed: number; baseAll: number } | null;
   /** 日の対応（基準の暦の日 → 相手の暦の日）。対応日で比べるときだけ。日・週・月の相手の枠はこれで作る（UI76-02） */ dayMap: Map<string, string> | null;
   /** 対応させた日のうち、曜日が違う日の数（同じ日数でも販売の条件は同じとは限らない。UI76-04） */ wdDiff: number;
+  /** それぞれの側の暦のうち、取り込んだ日の数（0 なら全日未取込。UI75b-07） */ curImp: number; baseImp: number;
 };
 
 /** 比べる顔ぶれの既定（相手の種類ごと）。今までの数え方と同じ */
@@ -166,6 +167,7 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   // 取得できた日が無くても、指定した暦があれば両側を作る（相手の暦を消さない。今の側は空＝並べない、と画面が出す。UI75-09）
   if (c.k === 'off' || !sel.calendar.length) return null;
   const has = storeDays(ds);
+  const ymdIdx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
   const curYmds = sel.calendar;
@@ -175,7 +177,9 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   const baseStore = c.k === 'store' ? c.store : store;
   type PopInfo = Pick<Sides, 'pop' | 'popAvail' | 'popFall' | 'popAsked' | 'popStores' | 'popCount' | 'dayMap' | 'wdDiff'>;
   const noPop: PopInfo = { pop: null, popAvail: [], popFall: null, popAsked: null, popStores: null, popCount: null, dayMap: null, wdDiff: 0 };
+  const impOf = (ys: string[]) => ys.filter((y) => ymdIdx.has(y)).length;
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null, pi: PopInfo = noPop): Sides => ({
+    curImp: impOf(curYmds), baseImp: impOf(baseYmds),
     cmp: c, cur, base, curNode: node, baseNode, curDays: recOf(cur, store), baseDays: recOf(base, baseStore), pairs, curYmds, baseYmds, shift,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
     // 日数が違えば、上の数字・差は1日平均でそろえる（日付の相手で、対応日でそろえていないとき）

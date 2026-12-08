@@ -52,10 +52,14 @@ describe('差の並べ替え', () => {
   const ds = { levels: [[], [], [], [['a', -1, '1'], ['b', -1, '2'], ['c', -1, '3']]] } as unknown as Dataset;
   const row = (id: number, a: number): TableRow => ({ id, t: [1, a, 0, 0], c: new Map(), ex: null });
   const v = { ...initialView, flat: 3, sk: 'chg', sd: 'a' as const };
-  it('比べる値が無い行は、0 とみなさず最後（表示の「—」とそろえる）', () => {
+  it('相手の側に記録があれば、相手に無い行は「売れていない」＝0 で差を出す（販売ゼロ。差の列と同じ cmpVal。T76-07）', () => {
     const base = new Map([[0, [1, 100, 0, 0] as [number, number, number, number]], [1, [1, 50, 0, 0] as [number, number, number, number]]]);
-    expect(sortRows(ds, v, [row(2, 10), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([0, 1, 2]);
-    expect(sortRows(ds, { ...v, sd: 'd' }, [row(2, 10), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([1, 0, 2]);
+    // 差：0 は −80、1 は ＋10、2（相手で売れていない）は ＋30
+    expect(sortRows(ds, v, [row(2, 30), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([0, 1, 2]);
+    expect(sortRows(ds, { ...v, sd: 'd' }, [row(2, 30), row(0, 20), row(1, 60)], base).map((r) => r.id)).toEqual([2, 1, 0]);
+  });
+  it('相手の側に記録が無い（集計が無い）ときは、差で並べない', () => {
+    expect(sortRows(ds, v, [row(2, 30), row(0, 20)], null).map((r) => r.id)).toEqual([2, 0]);
   });
 });
 

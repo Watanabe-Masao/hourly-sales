@@ -3,7 +3,7 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { metricScale, shownCell } from '../lib/metrics';
-import { cmpDiffVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { cmpDiffVal, cmpVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
@@ -108,20 +108,23 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const drill = (id: number) => { if (lvl < 3) set({ path: chainOf(ds, lvl, id), flat: null }); else onCell(id, null); };
   const cellTap = (rowId: number | null, k: number | null) => { if (!swallowed()) onCell(rowId, k); };
 
-  const dl = (c: Cell, rowId: number | null) => {
+  /**
+   * 比べた値（今・相手・差・増減率）は、行も計も cmpVal の1か所（lib/agg.ts）。画面で差や率を計算し直さない。
+   * 相手の集計が無い（記録なし・集計中）は null。相手に記録はあるがこの行が無い＝売れていない（0）。rowId=-1 は外した行（比べない）
+   */
+  const cv = (rowId: number | null) => {
+    if (base == null || rowId === -1) return null;
+    return cmpVal(rowId == null ? base.ctot : base.cur.get(rowId), rowId == null ? base.tot : base.rows.get(rowId), v.metric);
+  };
+  const dl = (_c: Cell, rowId: number | null) => {
     if (base === undefined) return null;
-    const b = base == null ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
-    const cc = base == null ? c : rowId == null ? base.ctot : base.cur.get(rowId);
-    return <Delta cur={cc ? metricVal(cc, v.metric) : null} base={b ? metricVal(b, v.metric) : null} />;
+    return <Delta m={cv(rowId)?.rate ?? null} />;
   };
   /** 比べる期間との差（今の指標の単位）。rowId=-1 は外した行（比べない） */
-  const diffTd = (c: Cell, rowId: number | null) => {
+  const diffTd = (_c: Cell, rowId: number | null) => {
     if (base === undefined) return null;
-    const b = base == null || rowId === -1 ? undefined : rowId == null ? base.tot : base.rows.get(rowId);
-    const cc = base == null ? c : rowId == null ? base.ctot : base.cur.get(rowId);
-    const x = cc ? metricVal(cc, v.metric) : null, y = b ? metricVal(b, v.metric) : null;
-    if (x == null || y == null) return <td className="n chg" tabIndex={-1}>—</td>;
-    const d = x - y;
+    const d = cv(rowId)?.diff.v;
+    if (d == null) return <td className="n chg" tabIndex={-1}>—</td>;
     const txt = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : v.metric === 'p' ? fmtInt(Math.abs(d)) : fmtInt(Math.abs(d));
     return <td className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{txt}</td>;
   };

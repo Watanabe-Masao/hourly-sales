@@ -36,8 +36,8 @@ export const WHY_LONG: Record<Why, string> = {
 
 /** 計算の結果：値か、出せない理由か */
 export type M = { v: number; why?: undefined } | { v: null; why: Why };
-const ok = (v: number): M => ({ v });
-const no = (why: Why): M => ({ v: null, why });
+export const ok = (v: number): M => ({ v });
+export const no = (why: Why): M => ({ v: null, why });
 
 // ---------------------------------------------------------------- 定義
 

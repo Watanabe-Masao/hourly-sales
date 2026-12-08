@@ -1,6 +1,6 @@
 // 表の集計：SQL を組み立て、結果を表の形にする
 import { unitPrice } from './net';
-import { discRate as mDiscRate } from './metrics';
+import { discRate as mDiscRate, diffRate, no, ok, type M } from './metrics';
 import type { Dataset } from '../data/importer';
 import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
@@ -178,21 +178,32 @@ export function sortRows(ds: Dataset, v: View, rows: TableRow[], base?: Map<numb
   const dir = v.sd === 'a' ? 1 : -1;
   if (v.sk === 'name') return out.sort((a, b) => dir * lv[a.id][0].localeCompare(lv[b.id][0], 'ja'));
   const k = v.sk.startsWith('c:') ? +v.sk.slice(2) : null;
-  const chg = (r: TableRow) => { const b = base?.get(r.id), c = cur ? cur.get(r.id) : r.t, x = c ? metricVal(c, v.metric) : null, y = b ? metricVal(b, v.metric) : null; return x == null || y == null || r.ex ? null : x - y; };
+  // 差での並べ替えも、差の列と同じ cmpVal（相手の側に記録があれば、売れていない行は 0）
+  const chg = (r: TableRow) => (r.ex || base == null ? null : cmpVal(cur ? cur.get(r.id) : r.t, base.get(r.id), v.metric).diff.v);
   if (v.sk === 'chg') return out.sort((a, b) => { const x = chg(a), y = chg(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); });
   const val = (r: TableRow) => { const c = k == null ? r.t : r.c.get(k); const x = c ? metricVal(c, v.metric) : null; return x == null || !Number.isFinite(x) ? null : x; };
   return out.sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); });
 }
 
 /**
- * 項目どうしを並べた差（今 − 相手）の値。相手が null（記録のある店×日が無い）なら出さない。
- * 記録がある列で片方の行が無いのは「売れていない」＝0 として差を出す（両方の側に同じ判定を当てる。UI71c-02）
+ * 比べた値の正本（今・相手・差・増減率）。表のマス・差の列・差での並べ替え・項目の行・グラフ・要約が、みなこれを使う（画面で差や率を計算し直さない）。
+ * a・b：今・相手の側の値（すでに選んだ尺度にしたもの）。null＝その側に記録のある店×日が無い（記録なし）。
+ * undefined＝その側に記録はあるが、この行は売れていない（販売ゼロ。0 として差を出す。両方の側に同じ決まり。UI71c-02・T76-07）
  */
-export function cmpDiffVal(a: Cell | undefined, b: Cell | null | undefined, m: View['metric']): number | null {
-  if (b === null) return null;
-  const z = zero(), x = metricVal(a ?? z, m), y = metricVal(b ?? z, m);
-  return x == null || y == null ? null : x - y;
+export type CmpVal = { cur: M; base: M; diff: M; rate: M };
+export function cmpVal(a: Cell | null | undefined, b: Cell | null | undefined, m: View['metric']): CmpVal {
+  const side = (c: Cell | null | undefined): M => { if (c === null) return no('empty'); const x = metricVal(c ?? zero(), m); return x == null ? no('zero-den') : ok(x); };
+  const cur = side(a), base = side(b);
+  if (cur.v == null || base.v == null) return { cur, base, diff: no('empty'), rate: no('empty') };
+  return { cur, base, diff: ok(cur.v - base.v), rate: diffRate(cur.v, base.v) };
 }
+/** 数値どうし（グラフの枠・時台など、すでに尺度をかけた値）の 今・相手・差・増減率。null＝記録なし。cmpVal と同じ決まり */
+export function numVal(x: number | null, y: number | null): CmpVal {
+  const cur: M = x == null ? no('empty') : ok(x), base: M = y == null ? no('empty') : ok(y);
+  return x == null || y == null ? { cur, base, diff: no('empty'), rate: no('empty') } : { cur, base, diff: ok(x - y), rate: diffRate(x, y) };
+}
+/** 項目どうしを並べた差（今 − 相手）。相手が null（記録のある店×日が無い）なら出さない（cmpVal の差） */
+export const cmpDiffVal = (a: Cell | undefined, b: Cell | null | undefined, m: View['metric']): number | null => cmpVal(a, b, m).diff.v;
 
 /** 表の列の名前（表・上の帯・マスの読み上げで同じ）。週・月の枠は、足りない枠に「一部」 */
 export function colLabelOf(ds: Dataset, v: View, k: number): string {
