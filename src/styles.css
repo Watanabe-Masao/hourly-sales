@@ -921,3 +921,9 @@ button { font: inherit; color: inherit; }
 .cvl i.a { background: var(--gb1); } .cvl i.b { background: color-mix(in srgb, var(--gb1) 30%, transparent); outline: 1px solid color-mix(in srgb, var(--gb1) 60%, transparent); }
 .ib.undo { color: var(--link); display: inline-flex; align-items: center; justify-content: center; }
 .ib.undo svg { width: 20px; height: 20px; }
+.cmpr2 { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 8px 4px; font-size: 12px; }
+.cmpr2 label { display: flex; flex-direction: column; gap: 2px; color: var(--mut); }
+.cmpr2 select { min-height: 36px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg, inherit); }
+.cmpr2 button { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: inherit; }
+.cmpr2 button[aria-pressed=true] { background: var(--co); color: #fff; border-color: var(--co); }
+tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg)); }

@@ -26,8 +26,11 @@ export function remapView(from: Dataset, to: Dataset, v: View): Partial<View> {
   out.sel = [0, 1, 2, 3].map((l) => (v.sel?.[l] ?? []).map((id) => node(l, id)).filter((x): x is number => x != null));
   if (v.store >= 0) { const j = to.stores.indexOf(from.stores[v.store]); out.store = j; }
   if (v.period.startsWith('d:')) { const j = day(Number(v.period.slice(2))); out.period = j == null ? 'all' : `d:${j}`; }
-  // 並べる相手のうち、日・店・項目の番号を持つものは、データが変わると別のものを指すので外す
-  if (/^(p|st|n):/.test(v.cmp)) out.cmp = 'off';
+  // 並べる相手のうち、日・店・項目の番号を持つものは、新しいデータの番号に付け直す（たどれなければ外す）
+  if (v.cmp.startsWith('st:')) { const j = to.stores.indexOf(from.stores[Number(v.cmp.slice(3))]); out.cmp = j >= 0 ? `st:${j}` : 'off'; }
+  if (v.cmp.startsWith('n:')) { const [l, id] = v.cmp.slice(2).split(':').map(Number); const j = l < 0 ? 0 : node(l, id); out.cmp = j == null ? 'off' : `n:${l}:${j}`; }
+  if (v.cmp.startsWith('p:d:')) { const j = day(Number(v.cmp.slice(4))); out.cmp = j == null ? 'off' : `p:d:${j}`; }
+  if (v.cmp.startsWith('p:s:')) { const js = v.cmp.slice(4).split(',').map((x) => day(Number(x))); out.cmp = js.some((x) => x == null) || !js.length ? 'off' : 'p:s:' + js.join(','); }
   if (v.period.startsWith('s:')) { const js = v.period.slice(2).split(',').map((x) => day(Number(x))).filter((x): x is number => x != null); out.period = js.length ? 's:' + js.join(',') : 'all'; }
   if (v.period === 'custom') { const a = day(v.from), b = day(v.to); if (a == null || b == null) out.period = 'all'; else { out.from = a; out.to = b; } }
   return out;

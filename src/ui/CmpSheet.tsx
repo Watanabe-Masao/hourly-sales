@@ -1,6 +1,6 @@
 // 並べる（品質基準 v2.0 CA01〜CA06）：今見ているものと、何を並べるかを1か所で選ぶ。
 // 日付（前日・前週・前の期間・選んだ期間）・店・同じ階層の項目。選んだものは表・グラフ・日×時間帯で共通（表の指定の cmp）
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useApp } from '../state/store';
 import { cmpKey, parseCmp, type Cmp } from '../lib/compare';
 import { presets } from '../lib/period';
@@ -25,6 +25,10 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
     });
     return [...m.values()].reverse();
   }, [ds]);
+  // 好きな日付の範囲（はじめ〜おわり。UI71-04）
+  const last = ds.dates.length - 1;
+  const [ra, setRa] = useState(Math.max(0, last - 13)), [rb, setRb] = useState(Math.max(0, last - 7));
+  const rangeCmp = (): Cmp => { const a = Math.min(ra, rb), b = Math.max(ra, rb); return { k: 'dates', period: a === b ? `d:${a}` : 's:' + Array.from({ length: b - a + 1 }, (_, i) => a + i).join(',') }; };
   const on = (x: Cmp) => cmpKey(x) === cmpKey(c);
   const btn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} onClick={() => onPick(x)}>{label}</button>;
   const sib = node[0] >= 0 ? siblings(ds, node).filter((id) => id !== node[1]) : [];
@@ -41,6 +45,11 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
         <h4>期間を選ぶ<small>長さが違ってもよい（合計と1日平均を出します）</small></h4>
         <div className="opts">{presets(ds).filter((p) => p.key !== 'all').map((p) => btn({ k: 'dates', period: p.key }, p.label))}</div>
         <div className="opts">{weeks.map((w) => btn({ k: 'dates', period: w.length === 1 ? `d:${w[0]}` : `s:${w.join(',')}` }, span(w) + '週'))}</div>
+        <div className="cmpr2">
+          <label>はじめ<select value={ra} onChange={(e) => setRa(+e.target.value)}>{ds.dates.map((d, i) => <option key={i} value={i}>{d.label}</option>)}</select></label>
+          <label>おわり<select value={rb} onChange={(e) => setRb(+e.target.value)}>{ds.dates.map((d, i) => <option key={i} value={i}>{d.label}</option>)}</select></label>
+          <button aria-pressed={on(rangeCmp())} onClick={() => onPick(rangeCmp())}>この日付と並べる</button>
+        </div>
         <h4>店</h4>
         <div className="opts">{ds.stores.map((x, i) => (i === store ? null : btn({ k: 'store', store: i }, `${x}店`)))}</div>
         <h4>同じ{node[0] >= 0 ? ['部門', 'ライン', 'クラス', '商品'][node[0]] : '階層'}<small>売れていないものも選べます</small></h4>

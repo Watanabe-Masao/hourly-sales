@@ -102,6 +102,8 @@ export type Sides = {
   /** 数えた日の数（店をまたいで同じ日は1日） */ curDays: number; baseDays: number;
   /** 組にできた日の数・組にしたかった日の数・すべての店×日が組になったか（相対・店のとき。ほかは null） */ pairs: { n: number; want: number; full: boolean } | null;
   /** 相手の日の表示 */ baseDates: number[];
+  /** 長さの違う期間：差・増減率・時台ごとの棒と表を、どれも1日平均（記録のある日あたり）でそろえる（UI71-01） */ perDay: boolean;
+  /** 相手が基準の内訳（全店と個店・部門とその中の商品など）。別々のものどうしではない（UI71-05） */ part: 'base-in-cur' | 'cur-in-base' | null;
 };
 
 const daysOf = (sds: number[]) => new Set(sds.map((x) => x % SD)).size;
@@ -115,7 +117,16 @@ export function cmpSides(ds: Dataset, c: Cmp, dates: number[], store: number, no
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs']): Sides => ({
     cmp: c, cur, base, curNode: node, baseNode, curDays: daysOf(cur), baseDays: daysOf(base), pairs,
     baseDates: [...new Set(base.map((x) => x % SD))].sort((a, b) => a - b),
+    perDay: c.k === 'dates' && daysOf(cur) !== daysOf(base) && daysOf(cur) > 0 && daysOf(base) > 0,
+    part: c.k === 'store' ? (store < 0 ? 'base-in-cur' : null) : c.k === 'node' ? (covers(node, c.node) ? 'base-in-cur' : covers(c.node, node) ? 'cur-in-base' : null) : null,
   });
+  // a が b を含むか（a が b より上の階層。同じものは含まない）
+  const covers = (a: Node, b: Node) => {
+    if (a[0] < 0) return b[0] >= 0;
+    let x: Node = b;
+    while (x[0] > a[0]) x = [x[0] - 1, ds.levels[x[0]][x[1]][1]];
+    return x[0] === a[0] && x[1] === a[1] && !(b[0] === a[0] && b[1] === a[1]);
+  };
   if (c.k === 'rel') {
     const p = comparePairs(ds, dates, c.mode, store);
     return mk(p.cur, p.base, node, { n: p.n, want: p.want, full: p.cur.length === p.have });

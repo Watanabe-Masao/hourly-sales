@@ -52,6 +52,28 @@ describe('並べる2つの側', () => {
   });
 });
 
+describe('UI71：尺度・内訳・記録なし', () => {
+  it('UI71-01 長さの違う期間は1日平均にそろえる印（perDay）。同じ長さなら合計のまま', () => {
+    expect(cmpSides(ds, parseCmp('p:s:0,1,2'), [7, 8], -1, ROOT)!.perDay).toBe(true);
+    expect(cmpSides(ds, parseCmp('p:s:0,1'), [7, 8], -1, ROOT)!.perDay).toBe(false);
+    expect(cmpSides(ds, parseCmp('wk'), [9], -1, ROOT)!.perDay).toBe(false);
+  });
+  it('UI71-02 今の側に記録が無ければ、今の組は空（0 として並べない）', () => {
+    const s = cmpSides(ds, parseCmp('st:0'), [2], 1, ROOT)!; // 02店は 12/3 に記録なし
+    expect(s.cur).toEqual([]);
+    expect(s.base).toEqual([]);
+    const t = cmpSides(ds, parseCmp('p:d:0'), [2], 1, ROOT)!;
+    expect(t.cur).toEqual([]);
+    expect(t.base).toEqual([SD + 0]);
+  });
+  it('UI71-05 全店と個店・部門とその中は「内訳」と分かる', () => {
+    expect(cmpSides(ds, parseCmp('st:1'), [0], -1, ROOT)!.part).toBe('base-in-cur');
+    expect(cmpSides(ds, parseCmp('st:1'), [0], 0, ROOT)!.part).toBeNull();
+    expect(cmpSides(ds, parseCmp('n:3:0'), [0], -1, [0, 0])!.part).toBe('base-in-cur');
+    expect(cmpSides(ds, parseCmp('n:0:0'), [0], -1, [3, 0])!.part).toBe('cur-in-base');
+  });
+});
+
 describe('増減率', () => {
   it('相手が 0 なら出さない（差は出せる）。0 と 0 は値なし', () => {
     expect(diffRate(120, 100).v).toBeCloseTo(0.2);

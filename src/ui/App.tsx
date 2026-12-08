@@ -4,7 +4,7 @@ import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
 import { pathExcluded } from '../lib/agg';
-import { ROOT, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
+import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
 import { decompose, WHY_LONG } from '../lib/metrics';
@@ -41,7 +41,7 @@ import { abcActive } from '../lib/abc';
 import { Hint, useHintOnce, resetHints } from './hint';
 
 
-import { useTable, useCompare } from './useTable';
+import { useTable, useCompare, useCmpRow } from './useTable';
 import { cmpKey, cmpLabel, parseCmp } from '../lib/compare';
 import { CmpSheet } from './CmpSheet';
 
@@ -92,6 +92,7 @@ function Main({ onImport }: { onImport: () => void }) {
   const set = useApp((s) => s.set);
   const tq = useTable();
   const bq = useCompare();
+  const cr = useCmpRow();
   const base = bq.data;
   const data = tq.data;
   const [sheet, setSheet] = useState<SheetKind>(null);
@@ -406,21 +407,22 @@ function Main({ onImport }: { onImport: () => void }) {
       )}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">
-          <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。項目どうしを並べた数字は、グラフで見られます（表は行が違うため並べません）</>
+          <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。表の「計」の下に、相手の行と差（今−相手）の行を出しています（同じ店・期間・時間帯・列）。行ごとの差は、行の中身が違うため出しません{cmpNow.k === 'node' && !sameNode(cmpNow.node, curNode) && (coversNode(ds, curNode, cmpNow.node) ? `。${cmpName}は今（${nodeName(ds, curNode)}）の内訳です（別々のものどうしではありません）` : coversNode(ds, cmpNow.node, curNode) ? `。今（${nodeName(ds, curNode)}）は${cmpName}の内訳です` : '')}</>
             : bq.stale ? '並べる相手を集計中…' : bq.error ? `並べる相手を集計できませんでした：${bq.error}` : base
             ? <>並べる相手：<b>{cmpName}</b>{cmpNow.k !== 'store' && base.from ? <>（{base.from === base.to ? base.from : `${base.from}〜${base.to}`}）</> : null}
               {cmpNow.k === 'rel' && !base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}
               {cmpNow.k === 'store' ? `・両方の店に記録がある日だけ（${base.want}日のうち${base.n}日）` : ''}
-              {cmpNow.k === 'dates' ? `・記録のある日 今 ${base.sides.curDays}日／相手 ${base.sides.baseDays}日` : ''}
-              　金額の差 <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
-              {cmpNow.k === 'dates' && base.sides.curDays !== base.sides.baseDays ? <>（日数が違うので、1日平均も：今 {money(base.ctot[1] / Math.max(1, base.sides.curDays), v.unit)}・相手 {money(base.tot[1] / Math.max(1, base.sides.baseDays), v.unit)}）</> : (() => {
+              {`・数えた範囲 今 ${base.sides.cur.length}店×日（${base.sides.curDays}日）／相手 ${base.sides.base.length}店×日（${base.sides.baseDays}日）`}
+              {base.sides.part === 'base-in-cur' ? `・相手は今の内訳です（別々の店どうしではありません）` : ''}
+              　金額の差{base.sides.perDay ? '（1日平均）' : ''} <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
+              {base.sides.perDay ? <>（日数が違うので、差の列も1日平均です。今 {money(base.ctot[1], v.unit)}・相手 {money(base.tot[1], v.unit)}）</> : (() => {
               // 数量の分・単価の分（metrics.ts の decompose。足すと金額の差。部門などの単価の分には商品の組み合わせの変化も入る）
               const dc = decompose(base.tot[0], base.tot[1], base.ctot[0], base.ctot[1]);
               return dc.qty.v != null && dc.price.v != null
                 ? <>（数量で {sgnMoney(dc.qty.v, v.unit)}・単価で {sgnMoney(dc.price.v, v.unit)}。単価の分には、商品の組み合わせの変化も入ります）</>
                 : <>（数量と単価には分けられません：{WHY_LONG[dc.qty.why!]}）</>;
             })()}。「差」の見出しで落ちた順・伸びた順</>
-            : <>並べる相手（{cmpName}）に、記録のある日がありません</>}</span>
+            : <>{bq.empty === 'cur' ? '今の範囲' : `並べる相手（${cmpName}）`}に、記録のある店×日がありません。0 とは違うので、差は出しません</>}</span>
           <button onClick={() => setCmpOpen(true)}>変える</button>
           <button onClick={() => { snap(); changeView('並べるのをやめました', () => set({ cmp: 'off' })); }}>やめる</button>
         </div>
@@ -446,7 +448,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       {/* 条件を変えて、今の条件の結果がまだ来ていない間は、表を薄くして触れなくする（前の条件の数字を、今の条件の数字として見せない） */}
-      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale)} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} base={bq.off || v.metric === 'l' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale)} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : base} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
       {mg && !pageOpen && <MergeBar ids={picked} onDone={() => setPicked([])} onClose={() => setMg(false)} onList={() => setGrp(true)} />}
       </div>
       <TargetCtx.Provider value={target}>

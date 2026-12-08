@@ -3,8 +3,8 @@
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
-import { cmpLabel, cmpSides, parseCmp, type Sides } from '../../lib/compare';
-import { diffRate, pct, dayAvg } from '../../lib/metrics';
+import { cmpLabel, cmpSides, parseCmp, SD, type Sides } from '../../lib/compare';
+import { diffRate, pct } from '../../lib/metrics';
 import { nodeName, sideHoursSql, type Scope } from '../../lib/scope';
 import type { Cond } from '../../lib/cond';
 import { dText, hLabel } from '../../lib/period';
@@ -36,30 +36,37 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
       <button onClick={onChange}>変える</button><button onClick={onOff}>やめる</button>
     </div>
   );
-  if (!sides || !sides.base.length) {
-    return <section className="ch cv">{head}<p className="gbs">並べる相手に、記録のある日がありません（{baseName}）。0 とは違います</p></section>;
+  // 記録が無い側は 0 として並べない（記録なし・未取込は 0 円ではない。UI71-02）
+  if (!sides || !sides.base.length || !sides.cur.length) {
+    const which = !sides || !sides.base.length ? `並べる相手（${baseName}）` : `今の範囲（${curName}）`;
+    return <section className="ch cv">{head}<p className="gbs">{which}に、記録のある店×日がありません。0 とは違うので、差は出しません</p></section>;
   }
   const d = q.data;
-  const A = d ? sum(d.cur) : 0, B = d ? sum(d.base) : 0;
-  const hc = d ? byH(d.cur) : new Map<number, number>(), hb = d ? byH(d.base) : new Map<number, number>();
+  // 長さの違う期間は、上の数字・差・時台ごとの棒と表をすべて1日平均（記録のある日あたり）にそろえる（UI71-01）
+  const kA = sides.perDay ? 1 / sides.curDays : 1, kB = sides.perDay ? 1 / sides.baseDays : 1;
+  const scale = (m: Map<number, number>, k: number) => new Map([...m].map(([h, x]) => [h, x * k]));
+  const A = d ? sum(d.cur) * kA : 0, B = d ? sum(d.base) * kB : 0;
+  const hc = d ? scale(byH(d.cur), kA) : new Map<number, number>(), hb = d ? scale(byH(d.base), kB) : new Map<number, number>();
   const mx = Math.max(1e-9, ...sc.hours.map((h) => Math.abs(hc.get(h) ?? 0)), ...sc.hours.map((h) => Math.abs(hb.get(h) ?? 0)));
-  const longDiff = c.k === 'dates' && sides.curDays !== sides.baseDays;
-  const avg = (t: number, n: number) => dayAvg(t, n).v ?? 0;
-  // 長さの違う期間は、合計の差で強い・弱いを言えないので、差と増減率は1日平均（記録のある日あたり）で出す
-  const dA = longDiff ? avg(A, sides.curDays) : A, dB = longDiff ? avg(B, sides.baseDays) : B;
+  const longDiff = sides.perDay;
+  const dA = A, dB = B;
   const r = diffRate(dA, dB);
+  const nSD = (x: number[]) => `${new Set(x.map((y) => Math.floor(y / SD))).size}店・${x.length}店×日・${new Set(x.map((y) => y % SD)).size}日`;
   return (
     <section className="ch cv">
       {head}
       <SqlNote q={q} what="並べる集計" />
       {d && <>
         <div className="cvt">
-          <div><span>今</span><b>{fmt(A)}</b><small>{curName}{sides.pairs && !sides.pairs.full ? '（組にできた分）' : ''}</small></div>
-          <div><span>相手</span><b>{fmt(B)}</b><small>{baseName}</small></div>
+          <div><span>今{longDiff ? '（1日平均）' : ''}</span><b>{fmt(A)}</b><small>{curName}{sides.pairs && !sides.pairs.full ? '（組にできた分）' : ''}</small></div>
+          <div><span>相手{longDiff ? '（1日平均）' : ''}</span><b>{fmt(B)}</b><small>{baseName}</small></div>
           <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dA - dB > 0 ? 'up' : dA - dB < 0 ? 'dn' : ''}>{dA - dB > 0 ? '＋' : dA - dB < 0 ? '−' : '±'}{fmt(Math.abs(dA - dB))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>
         </div>
         {sides.pairs && !sides.pairs.full && <p className="gbn">{c.k === 'store' ? '両方の店に記録がある日だけで並べています' : '同じ店で両方の日に記録がある組だけで並べています'}（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
-        {longDiff && <p className="gbn">日数が違います（記録のある日 今 {sides.curDays}日・相手 {sides.baseDays}日）。1日平均：今 {fmt(dA)}・相手 {fmt(dB)}。差と増減率は1日平均で出しています（合計の差は長さの違いを含むため）</p>}
+        <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
+        {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率・時台ごとの棒と表は、どれも1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
+        {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}
+        {sides.part === 'cur-in-base' && <p className="gbn neg">今（{nodeName(ds, sc.node)}）は相手（{nodeName(ds, sides.baseNode)}）の内訳です。別々のものどうしではありません</p>}
         <div className="cvb" role="img" aria-label={`時台ごとに今と${name}を並べた棒`}>
           {sc.hours.map((h) => {
             const x = hc.get(h) ?? 0, y = hb.get(h) ?? 0;
@@ -76,7 +83,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         <details className="ctd">
           <summary>表で見る（時台ごと）</summary>
           <table className="ctb">
-            <thead><tr><th /><th>今</th><th>相手</th><th>差</th></tr></thead>
+            <thead><tr><th>{longDiff ? '1日平均' : ''}</th><th>今</th><th>相手</th><th>差</th></tr></thead>
             <tbody>
               {sc.hours.map((h) => { const x = hc.get(h) ?? 0, y = hb.get(h) ?? 0; return (
                 <tr key={h}><th>{h}時台</th><td>{fmt(x)}</td><td>{fmt(y)}</td><td>{x - y > 0 ? '＋' : x - y < 0 ? '−' : '±'}{fmt(Math.abs(x - y))}</td></tr>
