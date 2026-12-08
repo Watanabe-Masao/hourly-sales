@@ -53,6 +53,8 @@ describe('画面は指標を自分で計算しない', () => {
     expect(seg).toContain('const weeks = td.weeks');
     expect(seg.match(/recDays\([^)]*\)/g)).toEqual(['recDays(ds, td.store, w.dates)']);
     expect(/\b(sc|dsc)\.(store|hours)\b/.test(seg)).toBe(false);
-    expect(seg).toContain('tq.fresh');
+    // 失敗・集計中・古い結果は描かない（UI74b-01）
+    expect(seg).toContain('if (tq.error) return');
+    expect(seg).toContain('if (tq.loading || !tq.fresh || !td || !t || stale || !data) return');
   });
 });

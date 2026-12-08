@@ -443,10 +443,11 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
       })()}
 
       {vw === 't' && (() => {
+        // 今の条件に対応する結果だけを描く（名前・階層に使う data も、今の条件のものがそろってから）。失敗は失敗として出し、古い結果は出さない（UI74b-01）
+        if (tq.error) return <section className="ch gb"><p className="err">集計できませんでした：{tq.error}</p></section>;
         const td = tq.data, t = td?.t;
-        if (!td || !t) return <section className="ch gb">{tq.error ? <p className="err">集計できませんでした：{tq.error}</p> : <p className="mut">集計中…</p>}</section>;
-        // 古い結果（条件を変えた直後）は、その結果を問い合わせた週・店で数えて薄く出す。今の条件の分母は当てない（UI74b-01）
-        const weeks = td.weeks, tStale = tq.loading || !tq.fresh;
+        if (tq.loading || !tq.fresh || !td || !t || stale || !data) return <section className="ch gb" aria-busy="true"><p className="mut">集計中…</p></section>;
+        const weeks = td.weeks;
         // 前の週と比べるのは、両方の週に記録のある（店×曜日）だけ。欠けのある週は数を出し、「続けて」もそこで止める（lib/trend.ts）
         const last = weeks.length - 1, lp = t.pair(last), m = moveOf(t.tot, t.ok, lp?.tot);
         // 合計・1日平均（共通の設定）。週の値は 週の合計 ÷ 週の記録のある日、差は そろう分の差 ÷ そろう分の日（scaled。UI74-10）。
@@ -483,7 +484,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
         const run = (n: number, up: boolean) => (Math.abs(n) >= 2 ? `（${Math.abs(n)}週続けて${up ? '伸びている' : '下がっている'}）` : '');
         return (
           <>
-            <section className={'ch gb' + (tStale ? ' stale' : '')} aria-busy={tStale}>
+            <section className="ch gb">
               <h4>{name}は伸びているか<small>週ごと（7日）・{mi ? '金額' : '数量'}・{per === 'day' ? '1日平均（週の記録のある日で割る）' : '合計'}</small></h4>
               {pk != null
                 ? <p className="gbs"><b>{weekLabel(weeks[pk])}</b>　{tvs(pk)}{!t.ok[pk] && <small>（{cov(pk)}）</small>}{pm && <>・前の週より <Rate m={pm} />{pgap && <small>（そろう分で比較）</small>}</>}</p>
@@ -493,7 +494,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
               <p className="gbn">{hLabel(td.hours, ds.hours)}・週の名前は最初の日・{weeks.length}週（7日に満たない最初の週は入れていません）{t.ok.some((x) => !x) && '・うすい棒＝記録の無い日がある週（記録なし・未取込。' + (per === 'day' ? '棒は記録のある日だけで割った1日平均。' : '棒は記録のある日だけの合計。') + '前の週との比と差は、両方の週にそろう（店×曜日）だけで出す）'}</p>
             </section>
             {sc.node[0] < 3 && t.kids.size > 1 && (
-              <section className={'ch gb' + (tStale ? ' stale' : '')} aria-busy={tStale}>
+              <section className="ch gb">
                 <h4>何が伸びて、何が下がっているか<small>{LV[data.CL]}・直近の週と前の週</small></h4>
                 <div className="gbq" role="group" aria-label="比べ方">
                   <button aria-pressed={!share} onClick={() => setMvKind('amt')}>売上の差</button>
