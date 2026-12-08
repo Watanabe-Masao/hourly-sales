@@ -97,6 +97,15 @@ function Main({ onImport }: { onImport: () => void }) {
   const [cal, setCal] = useState<CalTab | null>(null);
   // 重なり画面の積み重ね：閉じると、開いた元の画面へ戻る
   const [ovs, setOvs] = useState<Ov[]>([]);
+  // 分析の条件の履歴（UI-13）。条件（店・日付・時間帯・絞り込み・見ている項目・見方）を変える前の、表の指定と開いている画面をまるごと残す。
+  // 「前の条件に戻す」で、直前の条件と見方に戻る（画面を閉じる「戻る」とは別）。続けて変えた分（つまみを動かしている間など）は1つにまとめる
+  const [hist, setHist] = useState<{ v: View; ovs: Ov[]; at: number }[]>([]);
+  const ovsRef = useRef(ovs);
+  ovsRef.current = ovs;
+  const snap = () => {
+    const now = Date.now();
+    setHist((h) => (h.length && now - h[h.length - 1].at < 1500 ? h : [...h.slice(-19), { v: useApp.getState().v, ovs: ovsRef.current, at: now }]));
+  };
   const push = (o: Ov) => setOvs((x) => [...x, o]);
   const pop = () => { if (ovs.length > 1) toast('ひとつ前の画面に戻りました'); setOvs((x) => x.slice(0, -1)); };
   const saveTop = (o: Ov) => setOvs((x) => x.map((p, i) => (i === x.length - 1 && p.k === o.k ? o : p)));
@@ -108,12 +117,13 @@ function Main({ onImport }: { onImport: () => void }) {
   const pageSc = top?.k === 'cell' ? top.memo?.sc ?? top.sc : top?.k === 'mx' ? top.sc : null;
   // ≡ の指定は、開いている画面の今の範囲を見せる。変えた値だけを表の指定（条件の正本）に書き、開いている画面はそれに合わせる
   // （同じ値まで書くと、グラフで絞った店・時間帯まで表の指定に揃って消える。lib/context.ts）
-  const target: Target | null = pageSc ? {
+  const pageTarget: Target | null = pageSc ? {
     v: scopeView(ds, v, pageSc),
     what: 'page',
     set: (p) => {
       const cur = scopeView(ds, v, pageSc);
       const ch = changedKeys(cur, p);
+      if (Object.keys(ch).length) snap();
       // 項目（階層・絞り込み）を変えたら、開いている画面の項目を替える
       if ('path' in ch || 'sel' in ch) {
         const node = viewScope(ds, { ...cur, ...ch }).node;
@@ -136,6 +146,8 @@ function Main({ onImport }: { onImport: () => void }) {
       set(ch);
     },
   } : null;
+  // 表のときも同じ入口（見出し・≡）から変え、変える前を履歴に残す
+  const target: Target = pageTarget ?? { v, set: (p) => { if (Object.keys(changedKeys(v, p)).length) snap(); set(p); } };
   // 表の指定（店・期間・時間帯）が変わったら、開いている画面は、変わった範囲だけを合わせる。
   // 日付だけ変えたら日付だけ。画面で絞った店・時間帯・見ている項目・見方（グラフの種類など）はそのまま（UI-07）
   const fr: Frame = { store: v.store, period: v.period, from: v.from, to: v.to, h1: v.h1, h2: v.h2 };
@@ -175,8 +187,33 @@ function Main({ onImport }: { onImport: () => void }) {
     } });
   };
   const openSo = (st: SoState = { st: null, d: null, it: null }) => push({ k: 'so', st });
+  /** 開いている画面の項目だけを替える（店・日付・時間帯・見方はそのまま。UI-08） */
+  const swapNode = (n: Node) => {
+    snap();
+    setGen((g) => g + 1);
+    setOvs((x) => x.map((o, i) => {
+      if (i !== x.length - 1) return o;
+      if (o.k === 'cell') { const sc = { ...(o.memo?.sc ?? o.sc), node: n }; return { k: 'cell', sc, root: o.root, memo: o.memo ? { ...o.memo, sc, orig: { ...o.memo.orig, node: n }, stack: [], hl: null, dp: null } : undefined }; }
+      if (o.k === 'mx') return { ...o, sc: { ...o.sc, node: n } };
+      return o;
+    }));
+  };
+  /** 前の条件に戻す（表の指定と開いている画面・見方をまるごと戻す） */
+  const undo = () => {
+    const h = hist[hist.length - 1];
+    if (!h) return;
+    setHist((x) => x.slice(0, -1));
+    // 戻した条件に、開いている画面を合わせ直さない（戻すのは画面ごと）
+    fr0.current = { store: h.v.store, period: h.v.period, from: h.v.from, to: h.v.to, h1: h.v.h1, h2: h.v.h2 };
+    pk0.current = (h.v.path.length === 3 && h.v.sel[3]?.length === 1 ? [3, h.v.sel[3][0]] : h.v.path.length ? [h.v.path.length - 1, h.v.path[h.v.path.length - 1]] : ROOT).join();
+    useApp.getState().set(h.v);
+    setOvs(h.ovs);
+    setGen((g) => g + 1);
+    toast('前の条件に戻しました');
+  };
   /** 見ている項目と範囲を、表の指定にする（表・売り切れは表の指定で範囲を決める画面）。単品なら、その単品だけの表（UI69-02） */
   const toTable = (sc: Scope) => {
+    snap();
     const nv = scopeView(ds, v, sc);
     const s3 = sc.node[0] === 3 ? [sc.node[1]] : v.sel[3]?.length === 1 ? [] : v.sel[3] ?? [];
     const pathCh = nv.path.join() !== v.path.join();
@@ -302,7 +339,7 @@ function Main({ onImport }: { onImport: () => void }) {
 
   // 見出しの文字（今の表の範囲）
   // 見出しは、いま見ている範囲（グラフ・日×時間帯を開いていれば、その画面の範囲）を出し、そこで変えるとその範囲が変わる（UI69-01）
-  const hv = target?.v ?? v;
+  const hv = target.v;
   const storeTxt = hv.store < 0 ? '全店' : ds.stores[hv.store] + '店', periodTxt = periodLabel(ds, hv.period, hv.from, hv.to), hourTxt = hourLabel(hv.h1, hv.h2);
   const crumb = [{ i: 0, n: '全部門' }, ...v.path.map((id, l) => ({ i: l + 1, n: ds.levels[l][id][0] }))];
   // 上の帯の部品
@@ -328,6 +365,7 @@ function Main({ onImport }: { onImport: () => void }) {
         <header className="top2">
           <div className="tr1">
             <p className="hc hc2">{chips}</p>
+            {hist.length > 0 && <button className="ib undo" aria-label="前の条件に戻す" title="前の条件に戻す" onClick={undo}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H5V3M5.5 7A8 8 0 1 1 4 13" /></svg></button>}
             <button className="ib" aria-label="データと設定" aria-expanded={menu} onClick={() => { setTset(false); setMenu((x) => !x); }}>⋯</button>
             <button className="ib stpo" aria-label={pageOpen ? '表示の設定を開く' : '表の設定（列・行・数字・対比）を開く'} aria-expanded={tset} onClick={() => { setMenu(false); setSheet(null); setCal(null); setCond(false); setTset((x) => !x); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8m5 0h3M4 12h3m5 0h8M4 18h10m5 0h1" /><circle cx="14.5" cy="6" r="2" /><circle cx="9.5" cy="12" r="2" /><circle cx="16.5" cy="18" r="2" /></svg>
@@ -405,7 +443,7 @@ function Main({ onImport }: { onImport: () => void }) {
           setMg(true); toast('まとめる商品を選んでください（同じクラスの中の商品どうし）');
         }} />}
         {scope && <ScopePick onClose={() => setScope(false)} />}
-      {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); setPeek({ sc: baseScope(n) }); }} />}
+      {srch && <Search onClose={() => setSrch(false)} onPick={(n) => { setSrch(false); if (pageSc) swapNode(n); else setPeek({ sc: baseScope(n) }); }} />}
         {cal && <Calendar tab={cal} onClose={() => setCal(null)} />}
       </SideCtx.Provider>
       </TargetCtx.Provider>
@@ -423,7 +461,7 @@ function Main({ onImport }: { onImport: () => void }) {
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours}
-          onClose={pop} onExit={exitAll} onStockout={(sc) => openSo(soFrom(sc))} onMatrix={(sc) => push({ k: 'mx', sc })}
+          onClose={pop} onExit={exitAll} onStockout={(sc) => openSo(soFrom(sc))} onMatrix={(sc) => push({ k: 'mx', sc })} onFind={() => setSrch(true)}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
         </LoadGuard>
       )}

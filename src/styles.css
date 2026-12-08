@@ -98,6 +98,7 @@ button { font: inherit; color: inherit; }
 .rs { margin-left: 6px; min-height: 28px; border: 1px solid var(--co); background: none; color: var(--link); border-radius: 14px; padding: 0 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
 .sibp { position: sticky; top: 0; z-index: 3; margin: -4px 0 8px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.4); max-height: 50dvh; overflow: auto; }
 .sibp p { margin: 2px 6px 6px; font-size: 11px; color: var(--mut); }
+.sibp button.sibf { display: block; margin-bottom: 6px; border: 1px solid var(--line); color: var(--ac, var(--co)); font-weight: 600; }
 .sibp button { display: grid; grid-template-columns: minmax(0,1fr) auto 44px; gap: 8px; align-items: center; width: 100%; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; }
 .sibp button[aria-selected=true] { background: color-mix(in srgb, var(--co) 18%, transparent); }
 .sibp button:disabled:not([aria-selected=true]) { opacity: .4; cursor: default; }
