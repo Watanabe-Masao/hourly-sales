@@ -9,7 +9,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond, LV } from '../state/store';
-import { viewDays, hn, periodLabel } from '../lib/period';
+import { viewDays, hn, periodLabel, hourLabel } from '../lib/period';
 import { closeSql, hourIndex, itemDaysSql, itemHoursSql, periodItemHoursSql, refDates, soCalc, soDaily, stopCounts, trendDates } from '../lib/stockout';
 import { nodeName, type Node, type Scope } from '../lib/scope';
 import { money } from '../lib/fmt';
@@ -41,14 +41,16 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
   const cond = useCond();
+  // 範囲は表の指定（見出しと同じ）。グラフから来るときは、グラフの範囲を表の指定にしてから開く（App の soFrom。UI69-04）
   const pd = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vstore = v.store;
   const scope: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
   const [s, setS] = useState<SoState>(init);
   const upd = (p: Partial<SoState>) => { const n = { ...s, ...p }; setS(n); onChange(n); };
   const titleId = useId();
   const hi = useMemo(() => hourIndex(ds), [ds]);
   const NH = ds.hours.length;
-  const sts = useMemo(() => (v.store >= 0 ? [v.store] : ds.stores.map((_, i) => i)), [v.store, ds]);
+  const sts = useMemo(() => (vstore >= 0 ? [vstore] : ds.stores.map((_, i) => i)), [vstore, ds]);
   const day = pd.length === 1 ? pd[0] : null;
   // ふだんの売れ方と比べるので、1日（前後の日を参照）か、5日以上（期間のほかの日を参照）のときに出す
   const ok = day != null || pd.length >= 5;
@@ -114,7 +116,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   });
 
   const scn = scope ? nodeName(ds, scope) : '全部門';
-  const stTxt = v.store < 0 ? '全店' : ds.stores[v.store] + '店';
+  const stTxt = vstore < 0 ? '全店' : ds.stores[vstore] + '店';
   // items＝売れた単品すべて、all＝そのうち売り逃しの疑いのあるもの（金額の多い順）
   const items = q.data?.rows;
   const all = useMemo(() => (items ?? []).filter((r) => r.ex > 0).sort((a, b) => b.yen - a.yen), [items]);
@@ -190,7 +192,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
     return (
       <Shell titleId={titleId} title={<b id={titleId}>最終販売を調べる</b>} sub={d0 != null ? `${ds.stores[st0]}店・${ds.dates[d0].label}` : ''} onClose={onClose}>
         <button className="tsl sobk" onClick={() => upd({ tab: 'list' })}><i aria-hidden="true">‹</i><span>売り逃していそうな商品に戻る</span></button>
-        {v.store < 0 && <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st0} onClick={() => upd({ st: i })}>{x}店</button>)}</div>}
+        {vstore < 0 && <div className="seg">{ds.stores.map((x, i) => <button key={i} aria-pressed={i === st0} onClick={() => upd({ st: i })}>{x}店</button>)}</div>}
         {pd.length > 1 && <div className="sodays">{pd.map((x) => <button key={x} aria-pressed={x === d0} onClick={() => upd({ d: x })}>{ds.dates[x].label}</button>)}</div>}
         {d0 != null && <LastSale st={st0} d={d0} pd={pd} it={s.it ?? all[0]?.i ?? null} mode={s.lsm ?? 'g'} onMode={(m) => upd({ lsm: m })} onPick={(i, x) => upd({ it: i, d: x, lsm: 'g' })} onItem={(i) => upd({ it: i })} onDay={(x) => upd({ d: x })} onStockout={() => upd({ tab: 'list' })} />}
         <h4 className="soh4">店全体の最終販売（店×日）</h4>
@@ -200,7 +202,7 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
   }
 
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{vw === 'when' && all.length > 0 ? 'いつ売り逃していそうか' : lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}`} onClose={onClose} busy={q.loading}>
+    <Shell titleId={titleId} title={<b id={titleId}>{vw === 'when' && all.length > 0 ? 'いつ売り逃していそうか' : lv < 3 && all.length > 0 ? 'どこで売り逃していそうか' : '売り逃していそうな商品'}</b>} sub={`${scn}・${stTxt}・${periodLabel(ds, v.period, v.from, v.to)}・終日${v.h1 != null ? `（時間帯の指定 ${hourLabel(v.h1, v.h2)} は使わず、終日の売れ方で調べます）` : ''}`} onClose={onClose} busy={q.loading}>
       {v.path.length > 0 && (
         <div className="crumb sobcr" aria-label="見ている階層">{crumb.map((c, j) => (
           <span key={j}>{j > 0 && <i>›</i>}<button aria-current={j === crumb.length - 1 || undefined} onClick={() => { if (j < crumb.length - 1) { upd({ lv: undefined, st: null, it: null }); set({ path: c.path, flat: null }); } }}>{c.n}</button></span>

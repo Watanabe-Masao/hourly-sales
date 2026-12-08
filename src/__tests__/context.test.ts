@@ -1,0 +1,76 @@
+// 分析の条件の不変条件（UIレビュー UI-01・06・07）：変えたものだけが変わる
+import { describe, expect, it } from 'vitest';
+import { buildDataset } from '../data/importer';
+import type { Rec } from '../data/csv';
+import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
+import { datesPeriod, periodDates, periodLabel, trendBlocks } from '../lib/period';
+import { sanitizeView } from '../lib/remap';
+import { initialView } from '../state/store';
+import type { Scope } from '../lib/scope';
+
+// 2店 × 12/1〜12/28（28日）、9〜20時
+const recs: Rec[] = [];
+for (const store of ['01', '02']) for (let d = 1; d <= 28; d++) {
+  const ymd = `2025-12-${String(d).padStart(2, '0')}`;
+  recs.push({ store, ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'],
+    hours: [9, 20].map((h) => ({ h, q: 1, a: 100, d: 0 })) });
+}
+const ds = buildDataset(recs, ['t.csv']);
+const fr = (p: Partial<Frame>): Frame => ({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, ...p });
+// グラフで絞った状態：05店ではなく 01店（番号 1）・12/5・15〜18時・みかん
+const focused: Scope = { node: [3, 0], store: 1, dates: [4], hours: [15, 16, 17, 18] };
+
+describe('表の指定を変えたとき、開いている画面は変わった範囲だけ合わせる', () => {
+  it('日付だけ変える → 日付だけ。店・時間帯・項目はグラフで絞ったまま（UI-07）', () => {
+    const r = followFrame(ds, fr({}), fr({ period: 'd:7' }), focused);
+    expect(r).toEqual({ node: [3, 0], store: 1, dates: [7], hours: [15, 16, 17, 18] });
+  });
+  it('店だけ変える → 店だけ', () => {
+    const r = followFrame(ds, fr({}), fr({ store: 0 }), focused);
+    expect(r).toEqual({ ...focused, store: 0 });
+  });
+  it('時間帯だけ変える → 時間帯だけ', () => {
+    const r = followFrame(ds, fr({}), fr({ h1: 10, h2: 12 }), focused);
+    expect(r).toEqual({ ...focused, hours: [10, 11, 12] });
+  });
+  it('同じ日になる指定の書きかえ（全期間 → 全部の日を範囲で）は、変わっていないとみなす', () => {
+    expect(frameDiff(ds, fr({}), fr({ period: 'custom', from: 0, to: 27 }))).toEqual({ store: false, dates: false, hours: false });
+    expect(followFrame(ds, fr({}), fr({ period: 'custom', from: 0, to: 27 }), focused)).toEqual(focused);
+  });
+});
+
+describe('とびとびの日は、とびとびのまま（UI-06）', () => {
+  it('12/1 と 12/8 → 2日のまま（12/1〜12/8 の8日にしない）', () => {
+    const p = datesPeriod(ds, [7, 0]);
+    expect(p.period).toBe('s:0,7');
+    expect(periodDates(ds, p.period, p.from, p.to)).toEqual([0, 7]);
+  });
+  it('1日・続いた日・全部は、今までの形', () => {
+    expect(datesPeriod(ds, [3]).period).toBe('d:3');
+    expect(datesPeriod(ds, [3, 4, 5])).toEqual({ period: 'custom', from: 3, to: 5 });
+    expect(datesPeriod(ds, ds.dates.map((_, i) => i)).period).toBe('all');
+  });
+  it('名前：同じ曜日なら「〜の月曜2日」', () => {
+    expect(periodLabel(ds, 's:0,7')).toMatch(/月曜2日/);
+  });
+  it('推移でさかのぼるのも、同じ並びのとびとびの日', () => {
+    const b = trendBlocks(ds, { period: 's:14,21', from: 0, to: 0 });
+    expect(b.find((x) => x.k === 0)!.dates).toEqual([14, 21]);
+    expect(b.find((x) => x.k === 1)!.dates).toEqual([0, 7]);
+  });
+  it('データに無い日の番号が入っていたら、指定を外す', () => {
+    expect(sanitizeView(ds, { ...initialView, period: 's:0,99' }).period).toBe('all');
+    expect(sanitizeView(ds, { ...initialView, period: 's:0,7' }).period).toBeUndefined();
+  });
+});
+
+describe('≡ の指定は、変えた値だけを書く', () => {
+  it('同じ値は書かない（グラフで絞った店・時間帯が、表の指定に揃って消えないように）', () => {
+    expect(changedKeys({ store: 1, period: 'all', h1: 15, h2: 18 }, { store: 1, period: 'd:3', h1: 15, h2: 18 })).toEqual({ period: 'd:3' });
+    expect(changedKeys({ sel: [[], [], [], [1]] }, { sel: [[], [], [], [1]] })).toEqual({});
+  });
+  it('時間帯の指定から時台の並び', () => {
+    expect(frameHours(ds, { h1: 9, h2: 11 })).toEqual([9, 10, 11]);
+    expect(frameHours(ds, { h1: null, h2: null })).toEqual(ds.hours);
+  });
+});
