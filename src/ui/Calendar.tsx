@@ -22,7 +22,7 @@ export type CalTab = 'd' | 'h';
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 // 書き方は表示（hourLabel）と同じ「終わりの時刻」でそろえる：12〜17時＝12時台〜16時台
 
-export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => void }) {
+export function Calendar({ tab: tab0, onClose, block }: { tab: CalTab; onClose: () => void; /** 選べない日（比べるの B を選ぶとき、A で選んでいる日）。薄くして押せない */ block?: string[] }) {
   const ds = useApp((s) => s.ds)!;
   const tg = useTarget();
   const { v, set } = tg;
@@ -94,7 +94,7 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
         <>
           {/* 決まった期間のボタンは置かない。暦の日をタップ・なぞる、月の見出しで月、全期間は上の帯の × で（課題：ボタンに頼らない） */}
           <SqlNote q={dq} what="日ごとの売上の集計" />
-            <Days ds={ds} months={months} sel={sel} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} onMonth={(k) => pickPreset(`m:${k}`)} />
+            <Days ds={ds} months={months} sel={sel} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} onMonth={(k) => pickPreset(`m:${k}`)} block={block} />
         </>
       ) : (
         <>
@@ -115,12 +115,14 @@ type Month = { key: string; m: number; lead: number; days: Map<number, number>; 
  *  ・「範囲を選ぶ」を押すと、はじめの日 → おわりの日 の2回のタップで範囲（なぞらなくても選べるように。なぞる操作だけに頼らない）
  *  ・Shift を押しながら選ぶと、はじめの日からそこまでの範囲（キーボード・マウス用）
  */
-function Days({ ds, months, sel, day, off: offOf, dmax, onPick, onMonth }: {
+function Days({ ds, months, sel, day, off: offOf, dmax, onPick, onMonth, block }: {
+  block?: string[];
   /** 月の見出しを押したら、その月を選ぶ（課題7） */ onMonth?: (key: string) => void;
   ds: Dataset; months: Month[]; /** いまの指定（正本）。塗る日・はじめ・おわりはここから（INV-D04） */ sel: DateSelection; day: Map<number, number> | null; off: (i: number) => string | null; dmax: number; onPick: (lo: string, hi: string) => void;
 }) {
   // 暦の日（YYYY-MM-DD）で扱う。データに無い日も、指定の範囲の中なら塗る
   const inSel = useMemo(() => new Set(sel.calendar), [sel.calendar]);
+  const blk = useMemo(() => new Set(block ?? []), [block]);
   const starts = new Set(sel.span.map((x) => x.from)), ends = new Set(sel.span.map((x) => x.to));
   const a = sel.calendar[0] ?? '', b = sel.calendar[sel.calendar.length - 1] ?? '';
   const md = (y: string) => `${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
@@ -199,6 +201,8 @@ function Days({ ds, months, sel, day, off: offOf, dmax, onPick, onMonth }: {
                 const wc = w === 0 ? 'su' : w === 6 ? 'sa' : '';
                 // 取り込んでいない日：選べないが、指定の範囲の中なら塗る（対象に入っていることが見える）
                 if (i == null) return <button key={d} data-y={y} className={['d', 'na', wc, inr ? 'in' : '', st ? 'st' : '', en ? 'en' : ''].filter(Boolean).join(' ')} disabled aria-label={`${md(y)} 未取込${inr ? '（指定の範囲の中）' : ''}`}><b>{d}</b>{inr && <small>未</small>}</button>;
+                // A で選んでいる日（B を選ぶとき）：薄くして押せない
+                if (blk.has(y)) return <button key={d} data-y={y} className={['d', 'blk', wc].filter(Boolean).join(' ')} aria-disabled aria-label={`${md(y)} A で選んでいる日`} onClick={() => toast('A で選んでいる日です')}><b>{d}</b><small>A</small></button>;
                 const offL = offOf(i), off = !!offL;
                 const val = day?.get(i) || 0;
                 const cls = ['d', wc, inr ? 'in' : '', st ? 'st' : '', en ? 'en' : ''].filter(Boolean).join(' ');
