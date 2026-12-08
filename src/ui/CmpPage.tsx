@@ -10,6 +10,7 @@ import { hLabel } from '../lib/period';
 import { CmpPicks } from './CmpSheet';
 import { CmpView } from './panel/CmpView';
 import { CmpList } from './CmpList';
+import { CmpLast } from './CmpLast';
 import type { Base } from './useTable';
 
 export type Kind = 'date' | 'store' | 'node';
@@ -20,7 +21,8 @@ const KIND: [Kind, string, string][] = [
 ];
 export const kindOf = (c: Cmp): Kind | null => (c.k === 'rel' || c.k === 'dates' ? 'date' : c.k === 'store' ? 'store' : c.k === 'node' ? 'node' : null);
 
-export function CmpPage({ sc, kind, setKind, base, level, onDrill, onPick, onFind, onStore }: {
+export function CmpPage({ sc, view, kind, setKind, base, level, onDrill, onPick, onFind, onStore }: {
+  /** 見方（下の切り替え）：表＝行ごとの一覧、グラフ＝A・B の棒、時間帯＝時台ごとの A・B・差 */ view: 'table' | 'graph' | 'mx';
   /** 行ごとの比べた集計（表の比べる欄と同じ）。集計中・項目どうしは null */ base: Base; /** 表の行の階層 */ level: number | null; onDrill: (id: number) => void;
   /** 選んでいる種類（見出しの A・B と共有するので、外で持つ） */ kind: Kind | null; setKind: (k: Kind | null) => void;
   /** 今見ている範囲（A の側） */ sc: Scope;
@@ -38,10 +40,11 @@ export function CmpPage({ sc, kind, setKind, base, level, onDrill, onPick, onFin
   const mi = v.metric === 'q' ? 0 : 1;
   const node: Node = sc.node;
   const storeTxt = sc.store < 0 ? '全店' : ds.stores[sc.store] + '店';
-  const aTxt = `${nodeName(ds, node)}・${storeTxt}・${selLabel(ds, sc.sel)}・${hLabel(sc.hours, ds.hours)}`;
   const name = c.k === 'off' ? null : cmpLabel(ds, c, (n) => nodeName(ds, n));
-  return (
-    <div className="cpg">
+  /** B まで選び終えたか（選んでいる種類と比べる相手の種類が同じ） */
+  const chosen = c.k !== 'off' && kindOf(c) === k;
+  const setupBody = (
+    <>
       <section className="cps">
         <h3><i>1</i>何と何を比べますか</h3>
         <div className="cpk" role="group" aria-label="比べる種類">
@@ -69,18 +72,31 @@ export function CmpPage({ sc, kind, setKind, base, level, onDrill, onPick, onFin
           <CmpPicks node={node} store={sc.store} period={v.period} only={k} noRel onPick={onPick} onFind={onFind} />
         </section>
       )}
-      {c.k !== 'off' && (
+    </>
+  );
+  return (
+    <div className="cpg">
+      {/* 比べ方（1 何と何を・2 2つを選ぶ）。選び終えたら、たたんで答えを上に出す（見出しの A・B からも変えられる） */}
+      {chosen ? (
+        <details className="cps cpset">
+          <summary>比べ方：{KIND.find(([x]) => x === k)?.[1]}（A：{k === 'date' ? selLabel(ds, sc.sel) : k === 'store' ? storeTxt : nodeName(ds, node)}／B：{name}）　変える</summary>
+          {setupBody}
+        </details>
+      ) : setupBody}
+      {chosen && (
         <section className="cps" ref={res}>
-          <h3><i>3</i>結果</h3>
-          <p className="mut">A：{aTxt}</p>
-          <CmpView sc={sc} cond={cond} mi={mi as 0 | 1} onOff={() => { setKind(null); onPick({ k: 'off' }); }} />
-          {/* 中身の差：D3 の比較画面と同じ、行ごとの A・B・対比・率・差（項目どうしは中身が別々なので出さない） */}
-          {c.k !== 'node' && (
+          {view === 'table' && c.k !== 'node' && (
             <>
-              <h4>中身の差{base?.sides.perDay ? <small>日数が違うので1日平均</small> : null}</h4>
+              <h3>{KIND.find(([x]) => x === k)?.[1]}の中身{base?.sides.perDay ? <small>日数が違うので1日平均</small> : null}</h3>
+              {/* D3 の比較画面と同じ、行ごとの A・B・対比・率・差 */}
               {base && level != null ? <CmpList cur={base.cur} base={base.rows} level={level} aName={selLabel(ds, sc.sel) + (sc.store < 0 ? '・全店' : `・${ds.stores[sc.store]}店`)} bName={name ?? ''} onDrill={onDrill} /> : <p className="mut">集計中…</p>}
             </>
           )}
+          {/* 項目どうしは中身が別々なので、表でも A・B の数字と棒で見る */}
+          {(view === 'graph' || (view === 'table' && c.k === 'node')) && <CmpView sc={sc} cond={cond} mi={mi as 0 | 1} onOff={() => { setKind(null); onPick({ k: 'off' }); }} />}
+          {view === 'mx' && <CmpView sc={sc} cond={cond} mi={mi as 0 | 1} hourOnly onOff={() => { setKind(null); onPick({ k: 'off' }); }} />}
+          {/* 売り切れ：最後に売れた時台を A・B で並べる（項目どうしは中身が別々なので出さない） */}
+          {view === 'mx' && c.k !== 'node' && base && level != null && <CmpLast sides={base.sides} level={level} />}
         </section>
       )}
     </div>
