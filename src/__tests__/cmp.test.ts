@@ -89,8 +89,14 @@ describe('UI71b', () => {
   });
   it('T71b-04 記録のある店の顔ぶれが違えば分かる', () => {
     const s = cmpSides(ds, parseCmp('p:d:2'), [3], -1, ROOT)!; // 12/3 は 02店に記録なし
-    expect(storeMix(s)).toEqual({ cur: 2, base: 1, same: false });
+    expect(storeMix(s)).toMatchObject({ cur: 2, base: 1, same: false, sameDays: false });
     expect(storeMix(cmpSides(ds, parseCmp('p:d:4'), [3], -1, ROOT)!).same).toBe(true);
+  });
+  it('UI71c-04 店はそろっていても、店ごとの記録のある日の割合が違えば分かる', () => {
+    const s = cmpSides(ds, parseCmp('p:s:1,2'), [4, 5], -1, ROOT)!; // 相手：02店は 12/3 が無い（2日のうち1日）
+    const m = storeMix(s);
+    expect([m.same, m.sameDays, m.uneven]).toEqual([true, false, ['1']]);
+    expect(storeMix(cmpSides(ds, parseCmp('p:s:4,5'), [6, 7], -1, ROOT)!).sameDays).toBe(true);
   });
 });
 

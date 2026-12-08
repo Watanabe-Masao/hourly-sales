@@ -120,10 +120,18 @@ export function sideConds(c: Cmp, cond: Cond): { cur: Cond; base: Cond } {
   return { cur: cond, base: { ex: cond.ex, sel: cond.sel.map(() => []) } };
 }
 
-/** 店の顔ぶれ：両方の側で、記録のある店が違うか（全店の1日平均は、記録のある店の数に左右される。UI71b-04） */
-export function storeMix(s: Sides): { cur: number; base: number; same: boolean } {
-  const a = new Set(s.cur.map((x) => Math.floor(x / SD))), b = new Set(s.base.map((x) => Math.floor(x / SD)));
-  return { cur: a.size, base: b.size, same: a.size === b.size && [...a].every((x) => b.has(x)) };
+/**
+ * 店の顔ぶれと取得日数：両方の側で、記録のある店・店ごとの日数が違うか（全店の数字は、記録のある店×日に左右される。UI71b-04・UI71c-04）。
+ * same＝店がそろっている、sameDays＝店ごとの記録のある日の数（日数の割合）もそろっている
+ */
+export function storeMix(s: Sides): { cur: number; base: number; same: boolean; sameDays: boolean; uneven: string[] } {
+  const cnt = (sds: number[]) => { const m = new Map<number, number>(); for (const x of sds) m.set(Math.floor(x / SD), (m.get(Math.floor(x / SD)) ?? 0) + 1); return m; };
+  const a = cnt(s.cur), b = cnt(s.base);
+  const same = a.size === b.size && [...a.keys()].every((x) => b.has(x));
+  // 日数は、それぞれの側の日数に対する割合でくらべる（長さの違う期間でも、欠けた店がわかるように）
+  const ra = (st: number) => (a.get(st) ?? 0) / Math.max(1, s.curDays), rb = (st: number) => (b.get(st) ?? 0) / Math.max(1, s.baseDays);
+  const uneven = [...new Set([...a.keys(), ...b.keys()])].filter((st) => Math.abs(ra(st) - rb(st)) > 1e-9).sort((x, y) => x - y).map(String);
+  return { cur: a.size, base: b.size, same, sameDays: same && !uneven.length, uneven };
 }
 
 /** 今の範囲（店・日・項目）と並べる相手から、2つの側を作る。並べないとき・相手が作れないときは null */
@@ -170,4 +178,10 @@ export function cmpLabel(ds: Dataset, c: Cmp, nodeName: (n: Node) => string): st
   if (c.k === 'dates') return periodLabel(ds, c.period);
   if (c.k === 'store') return (ds.stores[c.store] ?? '?') + '店';
   return nodeName(c.node);
+}
+
+/** 店の顔ぶれ・取得日数が違うときの注意書き（表とグラフで同じ文） */
+export function mixNote(ds: Dataset, m: ReturnType<typeof storeMix>): string {
+  if (!m.same) return `記録のある店の顔ぶれが違います（今 ${m.cur}店・相手 ${m.base}店）。全店の数字は、記録のある店に左右されます。店をそろえて見るときは、見出しで店を選んでください`;
+  return `店はそろっていますが、記録のある日の割合が店によって違います（${m.uneven.map((x) => ds.stores[+x] + '店').join('・')}）。全店の数字は、その違いに左右されます`;
 }

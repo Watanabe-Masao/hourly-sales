@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
-import { cmpLabel, cmpSides, parseCmp, SD, sideConds, storeMix, type Sides } from '../../lib/compare';
+import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from '../../lib/compare';
 import { signedAt, signedRange } from './GraphB';
 import { diffRate, pct } from '../../lib/metrics';
 import { nodeName, sideHoursSql, type Scope } from '../../lib/scope';
@@ -19,9 +19,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const v = useApp((s) => s.v);
   const c = parseCmp(v.cmp);
   const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.dates, sc.store, sc.node), [ds, v.cmp, sc]); // eslint-disable-line react-hooks/exhaustive-deps
-  // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。UI71b-03）
-  const cc = sideConds(c, cond);
-  const q = useSql(sides ? [sideHoursSql(ds, sides.curNode, sides.cur, sc.hours, cc.cur), sideHoursSql(ds, sides.baseNode, sides.base, sc.hours, cc.base)] : null,
+  // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
+  const q = useSql(sides ? [sideHoursSql(ds, c, sides.curNode, sides.cur, sc.hours, cond, 'cur'), sideHoursSql(ds, c, sides.baseNode, sides.base, sc.hours, cond, 'base')] : null,
     ([a, b]) => ({ cur: a as unknown as Row[], base: b as unknown as Row[] }));
   if (c.k === 'off') return null;
   const name = cmpLabel(ds, c, (n) => nodeName(ds, n));
@@ -70,7 +69,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
         </div>
         {sides.pairs && !sides.pairs.full && <p className="gbn">{c.k === 'store' ? '両方の店に記録がある日だけで並べています' : '同じ店で両方の日に記録がある組だけで並べています'}（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
         <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
-        {sc.store < 0 && !mix.same && <p className="gbn neg">記録のある店の顔ぶれが違います（今 {mix.cur}店・相手 {mix.base}店）。全店の数字は、記録のある店の数に左右されます。店をそろえて見るときは、見出しで店を選んでください</p>}
+        {sc.store < 0 && !mix.sameDays && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
         {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率・時台ごとの棒と表は、どれも1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
         {sides.part === 'base-in-cur' && <p className="gbn neg">相手（{baseName.replace(/（.*$/, '')}）は今（{c.k === 'store' ? '全店' : nodeName(ds, sc.node)}）の内訳です。別々のものどうしではないので、差は「内訳を除いた残り」です</p>}

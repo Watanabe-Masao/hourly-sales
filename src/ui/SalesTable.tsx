@@ -2,7 +2,7 @@
 // 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
-import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { cmpDiffVal, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange, trendBlocks } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
@@ -164,11 +164,13 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
           {cmpRow && (() => {
             // 項目どうしを並べる（UI71-06）：相手の行と、差（今−相手）の行。同じ店・期間・時間帯・列
             // null＝記録のある店×日が無い（0 ではない。UI71b-05）
-            const plain = (c: Cell | null | undefined, k: string | number) => <td key={k} className="n" tabIndex={-1}>{c === null ? <small className="mut">記録なし</small> : c ? cellMain(c, v) : ''}</td>;
-            const dif = (a: Cell | undefined, b: Cell | null | undefined, k: string | number) => {
-              const x = a ? metricVal(a, v.metric) : null, y = b ? metricVal(b, v.metric) : null;
-              if (x == null || y == null || !a || !b) return <td key={k} className="n" tabIndex={-1}>—</td>;
-              const d = x - y, t = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : fmtInt(Math.abs(d));
+            const plain = (c: Cell | null | undefined, k: string | number) => <td key={k} className="n" tabIndex={-1}>{c === null ? <small className="mut">記録なし</small> : cellMain(c ?? [0, 0, 0, 0] as Cell, v)}</td>;
+            // 記録があるか（null＝記録のある店×日が無い）は、両方の側で同じ判定（同じ店×日で項目だけ替えるため）。
+            // 記録がある列で今の側の行が無いのは「売れていない」＝0。差は出す（UI71c-02）。単価など 0 から出せない指標は「—」
+            const dif = (a0: Cell | undefined, b0: Cell | null | undefined, k: string | number) => {
+              const d = cmpDiffVal(a0, b0, v.metric);
+              if (d == null) return <td key={k} className="n" tabIndex={-1}>—</td>;
+              const t = v.metric === 'a' || v.metric === 'd' ? money(Math.abs(d), v.unit, false) : fmtInt(Math.abs(d));
               return <td key={k} className={'n chg ' + (d > 0 ? 'up' : d < 0 ? 'dn' : '')} tabIndex={-1}>{d > 0 ? '＋' : d < 0 ? '−' : '±'}{t}</td>;
             };
             return <>

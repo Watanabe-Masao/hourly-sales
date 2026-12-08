@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useSql, type SqlState } from '../data/useSql';
-import { colExpr, compareSql, effectiveEx, hourIn, shapeCompare, shapeTable, tableSql, tableWhere, type TableData, type Cell } from '../lib/agg';
-import { exWhere, nodeName, nodeWhere } from '../lib/scope';
+import { colExpr, compareSql, hourIn, shapeCompare, shapeTable, tableSql, tableWhere, type TableData, type Cell } from '../lib/agg';
+import { nodeName, sideWhere } from '../lib/scope';
 import { trendBlocks } from '../lib/period';
 import { SUMS } from '../lib/sql';
-import { useApp } from '../state/store';
+import { useApp, type View } from '../state/store';
+import type { Dataset } from '../data/importer';
 import { cmpSides, parseCmp, SD, storeDays, viewDates, type Sides } from '../lib/compare';
 import { ROOT, type Node } from '../lib/scope';
 import { fillLast, lastRowsSql } from '../lib/lastsale';
@@ -54,7 +55,8 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
     return { rows: tb.rows, tot: tb.tot, cur: tc.rows, ctot: tc.tot, n: cp!.pairs?.n ?? cp!.curDays, want: cp!.pairs?.want ?? cp!.curDays, full: cp!.pairs?.full ?? true, from: bd.length ? ds!.dates[bd[0]].label : '', to: bd.length ? ds!.dates[bd[bd.length - 1]].label : '', sides: cp! } as Base;
   }, [ds, v, cp]);
   const empty = cp ? (!cp.base.length ? 'base' : !cp.cur.length ? 'cur' : null) : null;
-  return { ...q, empty, data: sqls ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
+  // 今の相手の集計が届くまで、前の相手の数字は出さない（グラフの並べる欄と同じ。UI71c-03）
+  return { ...q, empty, data: sqls && q.fresh ? q.data : null, off: v.cmp === 'off', stale: !!sqls && (q.loading || !q.fresh) };
 }
 
 /**
@@ -62,16 +64,19 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
  * 条件は「両方に共通・基準だけ・相手だけ」に分ける（lib/compare.ts の sideConds。絞り込みは基準だけ、除外は両方。UI71b-03）。
  * 記録のある店×日が無い列は 0 ではなく「記録なし」（null）にする（UI71b-05）
  */
+/** 表で並べる相手の項目の、列ごとの合計の SQL。範囲（期間・店・時間帯）は表と同じ。項目・絞り込み・除外は、グラフと同じ sideWhere（UI71c-01） */
+export function cmpRowSql(ds: Dataset, v: View): string {
+  const c = parseCmp(v.cmp);
+  if (c.k !== 'node') throw new Error('項目を並べるときだけ');
+  const w = [...tableWhere(ds, { ...v, path: [], sel: v.sel.map(() => []) }), ...sideWhere(ds, c, { ex: v.ex, sel: v.sel }, c.node, 'base')];
+  return `SELECT ${colExpr(ds, v)} AS k, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`;
+}
 export type CmpRow = { name: string; tot: Cell | null; col: Map<number, Cell | null> } | null;
 export function useCmpRow(): SqlState<CmpRow> & { stale: boolean } {
   const ds = useApp((s) => s.ds);
   const v = useApp((s) => s.v);
   const c = parseCmp(v.cmp);
-  const sqls = useMemo(() => {
-    if (!ds || c.k !== 'node') return null;
-    const w = [...tableWhere(ds, { ...v, path: [], sel: v.sel.map(() => []) }), ...nodeWhere(c.node), ...exWhere(ds, effectiveEx(ds, v), c.node)];
-    return [`SELECT ${colExpr(ds, v)} AS k, ${SUMS} FROM facts WHERE ${w.join(' AND ')} GROUP BY 1`];
-  }, [ds, v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sqls = useMemo(() => (ds && c.k === 'node' ? [cmpRowSql(ds, v)] : null), [ds, v]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = useSql(sqls, ([r]) => {
     const has = storeDays(ds!);
     const stores = v.store >= 0 ? [v.store] : ds!.stores.map((_, i) => i);

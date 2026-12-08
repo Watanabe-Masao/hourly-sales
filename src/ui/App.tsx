@@ -42,7 +42,7 @@ import { Hint, useHintOnce, resetHints } from './hint';
 
 
 import { useTable, useCompare, useCmpRow } from './useTable';
-import { cmpKey, cmpLabel, parseCmp } from '../lib/compare';
+import { cmpKey, cmpLabel, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpSheet } from './CmpSheet';
 
 /** 下の切り替え（見方） */
@@ -414,6 +414,7 @@ function Main({ onImport }: { onImport: () => void }) {
               {cmpNow.k === 'store' ? `・両方の店に記録がある日だけ（${base.want}日のうち${base.n}日）` : ''}
               {`・数えた範囲 今 ${base.sides.cur.length}店×日（${base.sides.curDays}日）／相手 ${base.sides.base.length}店×日（${base.sides.baseDays}日）`}
               {base.sides.part === 'base-in-cur' ? `・相手は今の内訳です（別々の店どうしではありません）` : ''}
+              {v.store < 0 && !storeMix(base.sides).sameDays ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
               　金額の差{base.sides.perDay ? '（1日平均）' : ''} <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
               {base.sides.perDay ? <>（日数が違うので、差の列も1日平均です。今 {money(base.ctot[1], v.unit)}・相手 {money(base.tot[1], v.unit)}）</> : (() => {
               // 数量の分・単価の分（metrics.ts の decompose。足すと金額の差。部門などの単価の分には商品の組み合わせの変化も入る）
