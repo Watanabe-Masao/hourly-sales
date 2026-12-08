@@ -131,7 +131,8 @@ export type Sides = {
 };
 
 /** 比べる顔ぶれの既定（相手の種類ごと）。今までの数え方と同じ */
-export const popDefault = (c: Cmp): Pop => (c.k === 'rel' ? 'pair' : 'all');
+// 比べるで変えるのは1つだけ。期間どうしでは店の顔ぶれもそろえる（片方にしか記録のない店で、店の数まで変わらないように）。店どうし・商品どうしは「記録すべて」
+export const popDefault = (c: Cmp): Pop => (c.k === 'rel' ? 'pair' : c.k === 'dates' ? 'st' : 'all');
 
 
 /**

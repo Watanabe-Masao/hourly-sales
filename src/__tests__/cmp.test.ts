@@ -64,7 +64,7 @@ describe('UI71：尺度・内訳・記録なし', () => {
     const s = cmpSides(ds, parseCmp('st:0'), selDates(ds, [2]), 1, ROOT)!; // 02店は 12/3 に記録なし
     expect(s.cur).toEqual([]);
     expect(s.base).toEqual([]);
-    const t = cmpSides(ds, parseCmp('p:d:0'), selDates(ds, [2]), 1, ROOT)!;
+    const t = cmpSides(ds, parseCmp('p:d:0'), selDates(ds, [2]), 1, ROOT, 'all')!;
     expect(t.cur).toEqual([]);
     expect(t.base).toEqual([SD + 0]);
   });
@@ -89,9 +89,9 @@ describe('UI71b', () => {
     expect(sideConds(parseCmp('wk'), cond).base).toBe(cond);
   });
   it('T71b-04 記録のある店の顔ぶれが違えば分かる', () => {
-    const s = cmpSides(ds, parseCmp('p:d:2'), selDates(ds, [3]), -1, ROOT)!; // 12/3 は 02店に記録なし
+    const s = cmpSides(ds, parseCmp('p:d:2'), selDates(ds, [3]), -1, ROOT, 'all')!; // 12/3 は 02店に記録なし（記録すべてで数えたとき）
     expect(storeMix(s)).toMatchObject({ cur: 2, base: 1, same: false, sameDays: false });
-    expect(storeMix(cmpSides(ds, parseCmp('p:d:4'), selDates(ds, [3]), -1, ROOT)!).same).toBe(true);
+    expect(storeMix(cmpSides(ds, parseCmp('p:d:4'), selDates(ds, [3]), -1, ROOT, 'all')!).same).toBe(true);
   });
   it('UI71c-04 店はそろっていても、店ごとの記録のある日の割合が違えば分かる', () => {
     const s = cmpSides(ds, parseCmp('p:s:1,2'), selDates(ds, [4, 5]), -1, ROOT)!; // 相手：02店は 12/3 が無い（2日のうち1日）
