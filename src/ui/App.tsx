@@ -1,4 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { PopBar } from './PopBar';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
@@ -444,11 +445,10 @@ function Main({ onImport }: { onImport: () => void }) {
           <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。表の「計」の下に、相手の行と差（今−相手）の行を出しています（同じ店・期間・時間帯・列）。行ごとの差は、行の中身が違うため出しません{cmpNow.k === 'node' && !sameNode(cmpNow.node, curNode) && (coversNode(ds, curNode, cmpNow.node) ? `。${cmpName}は今（${nodeName(ds, curNode)}）の内訳です（別々のものどうしではありません）` : coversNode(ds, cmpNow.node, curNode) ? `。今（${nodeName(ds, curNode)}）は${cmpName}の内訳です` : '')}</>
             : bq.stale ? '並べる相手を集計中…' : bq.error ? `並べる相手を集計できませんでした：${bq.error}` : base
             ? <>並べる相手：<b>{cmpName}</b>{cmpNow.k !== 'store' && base.from ? <>（{base.from === base.to ? base.from : `${base.from}〜${base.to}`}）</> : null}
-              {cmpNow.k === 'rel' && !base.full ? `・同じ店で両方の日がそろった分だけで比べる（${base.n < base.want ? `${base.want}日のうち${base.n}日` : '一部の店の日を除く'}）` : ''}
               {cmpNow.k === 'store' ? `・両方の店に記録がある日だけ（${base.want}日のうち${base.n}日）` : ''}
               {`・数えた範囲 今 ${base.sides.cur.length}店×日（${base.sides.curDays}日）／相手 ${base.sides.base.length}店×日（${base.sides.baseDays}日）`}
               {base.sides.part === 'base-in-cur' ? `・相手は今の内訳です（別々の店どうしではありません）` : ''}
-              {v.store < 0 && !storeMix(base.sides).sameDays ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
+              {v.store < 0 && !storeMix(base.sides).sameDays && (base.sides.pop !== 'all' || storeMix(base.sides).same) ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
               　金額の差{base.sides.perDay || v.per === 'day' ? '（1日平均）' : ''} <b>{sgnMoney(base.ctot[1] - base.tot[1], v.unit)}</b>
               {base.sides.perDay ? <>（日数が違うので、差の列も1日平均です。今 {money(base.ctot[1], v.unit)}・相手 {money(base.tot[1], v.unit)}）</> : (() => {
               // 数量の分・単価の分（metrics.ts の decompose。足すと金額の差。部門などの単価の分には商品の組み合わせの変化も入る）
@@ -462,6 +462,8 @@ function Main({ onImport }: { onImport: () => void }) {
           <button onClick={() => { snap(); changeView('並べるのをやめました', () => set({ cmp: 'off' })); }}>やめる</button>
         </div>
       )}
+      {/* 比べる顔ぶれ（日付の相手）：並べる欄のすぐ下に、切り替えと説明（グラフの並べる欄と同じ部品） */}
+      {cmpNow.k !== 'off' && bq.sides?.pop && <div className="exb popw"><PopBar sides={bq.sides} /></div>}
       {selCount(v.sel) > 0 && (
         <div className="exb selb">
           <span>絞り込み中：{v.sel.map((ids, l) => ids.length ? <b key={l}>{LV[l]} {ids.length === 1 ? ds.levels[l][ids[0]][0] : `${ds.levels[l][ids[0]][0]} ほか${ids.length - 1}件`}　</b> : null)}</span>

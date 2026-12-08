@@ -944,3 +944,8 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .seg.tgr { margin: 6px 12px 0; }
 .tgrr { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; }
 .tgrr .seg.tgr { margin: 0; }
+
+/* 比べる顔ぶれ（取得実績・共通店舗・対応日） */
+.popb .seg { flex-wrap: wrap; margin: 4px 0; }
+.popb .gbn { margin: 2px 0 6px; }
+.exb.popw { display: block; padding-top: 2px; padding-bottom: 2px; }

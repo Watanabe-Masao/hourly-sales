@@ -46,12 +46,21 @@ export function buckets(ds: Dataset, ymds: string[], g: Grain, year = false): Bu
  * 相手の暦を別に週・月へ分け直さない（前日を週で見ると、相手の週の切れ目がずれて 1日＋6日に分かれるため）
  */
 export function shiftBucket(ds: Dataset, b: Bucket, days: number, year = false): Bucket {
+  return mapBucket(ds, b, (y) => addDays(y, -days), year);
+}
+/**
+ * 基準の枠に対応する相手の枠：基準の枠の日を、日の対応（前週ならずらす、同じ日数の期間なら i 番目の日）で写したもの。
+ * 日・週・月を切り替えても、日の対応は変えない（相手の暦で枠を作り直さない。UI72b-01・UI76-02）
+ */
+export function mapBucket(ds: Dataset, b: Bucket, f: (y: string) => string | null, year = false): Bucket {
   const idx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
-  const ymds = b.ymds.map((y) => addDays(y, -days));
+  const ymds = b.ymds.map(f).filter((y): y is string => !!y);
   const dates = ymds.map((y) => idx.get(y)).filter((x): x is number => x != null);
-  const f = (y: string, yr = year) => `${yr ? y.slice(0, 4) + '/' : ''}${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
+  const fm = (y: string, yr = year) => `${yr ? y.slice(0, 4) + '/' : ''}${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
+  if (!ymds.length) return { key: b.key, label: '—', ymds, dates, partial: b.partial, span: b.span };
+  const sorted = [...ymds].sort();
   // 年を書くとき（2つの側で年が違うとき）は、はじめの日に年を書く（UI72c-05）
-  const label = ymds.length === 1 ? (year ? f(ymds[0]) : dates.length ? ds.dates[dates[0]].label : f(ymds[0])) : `${f(ymds[0])}〜${f(ymds[ymds.length - 1], false)}`;
+  const label = ymds.length === 1 ? (year ? fm(ymds[0]) : dates.length ? ds.dates[dates[0]].label : fm(ymds[0])) : `${fm(sorted[0])}〜${fm(sorted[sorted.length - 1], false)}`;
   return { key: b.key, label, ymds, dates, partial: b.partial, span: b.span };
 }
 

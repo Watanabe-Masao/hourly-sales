@@ -28,7 +28,7 @@ describe('並べる2つの側', () => {
     const s = cmpSides(ds, parseCmp('wk'), selDates(ds, [9]), -1, ROOT)!;
     expect(s.cur).toEqual([0 * SD + 9]);
     expect(s.base).toEqual([0 * SD + 2]);
-    expect(s.pairs).toEqual({ n: 1, want: 1, full: false });
+    expect(s.pairs).toEqual({ n: 1, want: 1, full: false, have: 2 });
   });
   it('選んだ期間：長さが違ってもそのまま。記録のある店×日すべて', () => {
     const s = cmpSides(ds, parseCmp('p:s:0,1,2'), selDates(ds, [7, 8]), -1, ROOT)!;

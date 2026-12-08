@@ -1,17 +1,18 @@
 // グラフの「並べる」：今見ているもの（基準）と、並べる相手を、同じ時台・同じ指標で並べる（CA01〜CA09）。
 // 並べる相手は共通の設定（表の指定の cmp）。グラフの種類（時間帯・内訳・日別…）を変えても、この欄は残る
+import { PopBar } from '../PopBar';
 import { selLabel } from '../../lib/datesel';
 import { useMemo } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp } from '../../state/store';
-import { cmpLabel, cmpSides, mixNote, parseCmp, SD, storeMix, type Sides } from '../../lib/compare';
+import { cmpLabel, cmpSides, mixNote, parseCmp, POP_LABEL, SD, storeMix, type Sides } from '../../lib/compare';
 import { signedAt, signedRange } from './GraphB';
 import { diffRate, pct, scaled } from '../../lib/metrics';
 import { nodeName, sideDaysSql, sideHoursSql, type Scope } from '../../lib/scope';
-import { buckets, GRAIN_LABEL, shiftBucket, type Bucket } from '../../lib/grain';
+import { buckets, GRAIN_LABEL, mapBucket, shiftBucket, type Bucket } from '../../lib/grain';
 import type { Cond } from '../../lib/cond';
 import { hLabel, ymdText } from '../../lib/period';
-import { money, fmtInt } from '../../lib/fmt';
+import { money, fmtQty } from '../../lib/fmt';
 import { SqlNote } from '../SqlNote';
 
 type Row = { x: number; q: number; a: number };
@@ -22,7 +23,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const set = useApp((s) => s.set);
   const c = parseCmp(v.cmp);
   // 基準の期間は、範囲が持つ正本（sc.sel）。日の並びから推さない（UI72c-02）
-  const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.sel, sc.store, sc.node), [ds, v.cmp, sc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sides = useMemo<Sides | null>(() => cmpSides(ds, c, sc.sel, sc.store, sc.node, v.cpop), [ds, v.cmp, v.cpop, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件は、両方に共通・基準だけ・相手だけに分けて当てる（絞り込みは基準だけ。表と同じ sideWhere。UI71b-03・UI71c-01）
   // 並べ方（時間帯・日・週・月。CA04）。日・週・月は日ごとに取って、まとまりに足す
   // 並べ方：時間帯か日付か（cg）。日付のときの日・週・月は、表・グラフの日別と共通の設定（dg）
@@ -34,7 +35,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
     ([a, b]) => ({ cur: a as unknown as Row[], base: b as unknown as Row[] }));
   if (c.k === 'off') return null;
   const name = cmpLabel(ds, c, (n) => nodeName(ds, n));
-  const fmt = (x: number) => (mi ? money(x, v.unit) : `${fmtInt(x)}点`);
+  // 数量の1日平均は小数を出す（表と同じ fmtQty。UI76-09）
+  const fmt = (x: number) => (mi ? money(x, v.unit) : `${fmtQty(x)}点`);
   const sum = (r: Row[]) => r.reduce((s, x) => s + Number(mi ? x.a : x.q), 0);
   const byH = (r: Row[]) => new Map(r.map((x) => [Number(x.x), Number(mi ? x.a : x.q)]));
   const curName = `${nodeName(ds, sc.node)}・${sc.store < 0 ? '全店' : ds.stores[sc.store] + '店'}・${selLabel(ds, sc.sel)}`;
@@ -51,7 +53,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   // 記録が無い側は 0 として並べない（記録なし・未取込は 0 円ではない。UI71-02）。
   // 片方だけ無いときは、枠と記録のある側の値は残し、差だけ出さない（UI72b-05）
   if (!sides || (!sides.base.length && !sides.cur.length)) {
-    return <section className="ch cv">{head}<p className="gbs">どちらの側にも、記録のある店×日がありません。0 とは違うので、差は出しません</p></section>;
+    // 比べる組が無くても、比べ方は変えられるようにする（UI76-01）
+    return <section className="ch cv">{head}{sides && <PopBar sides={sides} />}<p className="gbs">{sides?.pop ? `${POP_LABEL[sides.pop]}の条件を満たす店×日がありません` : 'どちらの側にも、記録のある店×日がありません'}。0 とは違うので、差は出しません</p></section>;
   }
   const noCur = !sides.cur.length, noBase = !sides.base.length;
   // 今の相手の集計が届くまで、前の相手の数字は出さない（名前だけ新しく、数字が前のまま、を作らない。UI71b-02）
@@ -80,7 +83,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
     // 2つの側で年が違えば、どちらの枠にも年を書く（UI72b-08）
     const yr = new Set([...sides.curYmds, ...sides.baseYmds].map((y) => y.slice(0, 4))).size > 1;
     const bc = buckets(ds, sides.curYmds, g, yr);
-    const bb = sides.shift != null ? bc.map((b) => shiftBucket(ds, b, sides.shift!, yr)) : c.k === 'dates' ? buckets(ds, sides.baseYmds, g, yr) : bc;
+    // 対応日で比べる選んだ期間は、日の対応（dayMap）で相手の枠を作る（日・週・月を切り替えても対応を変えない。UI76-02）
+    const bb = sides.shift != null ? bc.map((b) => shiftBucket(ds, b, sides.shift!, yr)) : sides.dayMap ? bc.map((b) => mapBucket(ds, b, (y) => sides.dayMap!.get(y) ?? null, yr)) : c.k === 'dates' ? buckets(ds, sides.baseYmds, g, yr) : bc;
     const recN = (b: Bucket | undefined, r: Set<number>) => (b ? b.dates.filter((k) => r.has(k)).length : 0);
     const n = Math.max(bc.length, bb.length);
     slotUneven = Array.from({ length: n }, (_, i) => i).some((i) => recN(bc[i], rc) && recN(bb[i], rb) && recN(bc[i], rc) !== recN(bb[i], rb));
@@ -109,6 +113,8 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   return (
     <section className="ch cv">
       {head}
+      {/* 比べる顔ぶれ（日付の相手）：切り替えと、どの店×日で比べているか。集計の有無に関係なく出す（UI76-01） */}
+      <PopBar sides={sides} />
       <SqlNote q={q} what="並べる集計" />
       {!d ? <p className="mut">並べる相手を集計中…</p> : <>
         <div className="cvt">
@@ -116,9 +122,9 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
           <div><span>相手{topAvg ? (perDay ? '（1日平均）' : '（比べるための1日平均）') : '（合計）'}</span><b>{noBase ? <small className="mut">記録なし</small> : fmt(B)}</b><small>{baseName}</small></div>
           {noCur || noBase ? <div><span>差</span><b>—</b><small>片方に記録がありません</small></div> : <div><span>{longDiff ? '1日平均の差' : '差'}</span><b className={dA - dB > 0 ? 'up' : dA - dB < 0 ? 'dn' : ''}>{dA - dB > 0 ? '＋' : dA - dB < 0 ? '−' : '±'}{fmt(Math.abs(dA - dB))}</b><small>増減率 {pct(r, { digits: 1 })}</small></div>}
         </div>
-        {sides.pairs && !sides.pairs.full && <p className="gbn">{c.k === 'store' ? '両方の店に記録がある日だけで並べています' : '同じ店で両方の日に記録がある組だけで並べています'}（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
+        {c.k === 'store' && sides.pairs && !sides.pairs.full && <p className="gbn">両方の店に記録がある日だけで並べています（{sides.pairs.want}日のうち{sides.pairs.n}日）</p>}
         <p className="gbn">数えた範囲：今 {nSD(sides.cur)}／相手 {nSD(sides.base)}</p>
-        {sc.store < 0 && !mix.sameDays && <p className="gbn neg">{mixNote(ds, mix)}</p>}
+        {sc.store < 0 && !mix.sameDays && (sides.pop !== 'all' || mix.same) && <p className="gbn neg">{mixNote(ds, mix)}</p>}
         {c.k === 'node' && cond.sel.some((x) => x.length) && <p className="gbn">絞り込みは今の側だけに当てています（相手は {nodeName(ds, sides.baseNode)} 全体。除外は両方に当てています）</p>}
         {longDiff && <p className="gbn">日数が違うので、上の数字・差・増減率は1日平均（記録のある日あたり）です。合計：今 {fmt(d ? sum(d.cur) : 0)}・相手 {fmt(d ? sum(d.base) : 0)}</p>}
         {(noCur || noBase) && <p className="gbn neg">{noCur ? `今の範囲（${curName}）` : `並べる相手（${baseName}）`}に、記録のある店×日がありません。枠と記録のある側の値は出し、差は出しません（0 とは違います）</p>}
@@ -134,7 +140,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
           </div>
         )}
         {g !== 'h' && !slotAvg && slotUneven && <p className="gbn neg">記録のある日の数が違う枠があります。合計は日数の違いも含みます（1日平均で見るときは「1日平均」）</p>}
-        {g !== 'h' && <p className="gbn">{g === 'd' ? '日' : g === 'w' ? '週（月曜はじまり）' : '月'}のまとまりを、それぞれの側の何番目どうしで並べています{c.k === 'node' || c.k === 'store' ? '（同じ日付）' : ''}。日数が足りないまとまりは「一部」</p>}
+        {g !== 'h' && <p className="gbn">{g === 'd' ? '日' : g === 'w' ? '週（月曜はじまり）' : '月'}のまとまりを、{sides.shift != null || sides.dayMap ? '今の側の枠で作り、相手は対応する日（' + (sides.shift != null ? `${sides.shift}日前` : 'i 番目の日どうし') + '）で並べています' : 'それぞれの側の何番目どうしで並べています'}{c.k === 'node' || c.k === 'store' ? '（同じ日付）' : ''}。日数が足りないまとまりは「一部」</p>}
         <div className="cvb" role="img" aria-label={`${g === 'h' ? '時台' : GRAIN_LABEL[g]}に今と${name}を並べた棒`}>
           {slots.map((s) => (
             <div key={s.key} className="cvc">

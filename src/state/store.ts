@@ -28,6 +28,7 @@ export type View = {
   abc: 'A' | 'B' | 'C' | null; // ABC で表を絞る
   /** 並べる相手（lib/compare.ts の parseCmp）。'off'・'day'・'wk'・'prev'・'p:期間'・'st:店'・'n:階層:番号' */
   cmp: string;
+  /** 比べる顔ぶれ（取得実績・共通店舗・共通店舗・対応日）。無ければ相手の種類の既定（compare.ts の popDefault） */ cpop?: 'all' | 'st' | 'pair';
   /** 並べるときの並べ方（時間帯・日・週・月。CA04）。見方を変えても残す */
   cg: 'h' | 'd' | 'w' | 'm';
   /** 日の並べ方（日・週・月。CA04）。表の日別の列・グラフの日別・並べる欄の日付の並べ方で、同じ1つの設定 */
