@@ -1,6 +1,6 @@
 // 推移：週のまとまり（暦の7日・曜日がそろう・足りない週は入れない）と、直近の週の動き
 import { describe, expect, it } from 'vitest';
-import { moveOf, shapeTrend, shareOf, weekBlocks, weekLabel } from '../lib/trend';
+import { dayBlocks, moveOf, sameDowBlocks, shapeTrend, shareOf, trendModes, weekBlocks, weekLabel } from '../lib/trend';
 
 const days = (from: string, n: number, skip: string[] = []) => {
   const out: { ymd: string }[] = [];
@@ -157,5 +157,33 @@ describe('推移の1日平均（UI74-10）', () => {
     const rows = w.flatMap((x) => x.dates).flatMap((d) => [0, 1].flatMap((s) => (skip.some(([sd, ss]) => sd === d && ss === s) ? [] : [{ k: 1, x: d, s, q: 1, a: 100 }])));
     const t = shapeTrend(rows, haveAll(w, [0, 1], skip), w, ds, 1);
     expect(t.pair(1)!.days).toBe(6);
+  });
+});
+
+describe('推移の並べ方（日別・同曜日別・週別）', () => {
+  const ds = days('2025-12-01', 62); // 12/1〜1/31
+  const ix = (y: string) => ds.findIndex((d) => d.ymd === y);
+  it('7日より短い区間は同曜日別と日別（週別は出さない）。7日以上は週別と日別', () => {
+    expect(trendModes(['2025-12-30', '2025-12-31'])).toEqual(['s', 'd']);
+    expect(trendModes(['2025-12-31'])).toEqual(['s', 'd']);
+    expect(trendModes(Array.from({ length: 7 }, (_, i) => `2025-12-${25 + i}`))).toEqual(['w', 'd']);
+  });
+  it('同曜日別：選んだ区間（火・水）と同じ曜日を1週ずつさかのぼる', () => {
+    const b = sameDowBlocks(ds, ['2025-12-30', '2025-12-31']);
+    expect(b.map((x) => weekLabel(x))).toEqual(['12/2〜12/3', '12/9〜12/10', '12/16〜12/17', '12/23〜12/24', '12/30〜12/31']);
+    expect(b.every((x) => x.dates.length === 2)).toBe(true);
+  });
+  it('日別：最後の日から1日ずつ。1日の名前は曜日つき', () => {
+    const b = dayBlocks(ds, ix('2025-12-31'));
+    expect(b).toHaveLength(14);
+    expect(weekLabel(b[13])).toBe('12/31(水)');
+    expect(weekLabel(b[0])).toBe('12/18(木)');
+  });
+  it('日別でも、前の日とはそろう店だけで比べる', () => {
+    const b = dayBlocks(ds, ix('2025-12-31'), 2);
+    const rows = [{ k: 1, x: b[0].dates[0], s: 0, a: 100, q: 1 }, { k: 1, x: b[1].dates[0], s: 0, a: 150, q: 1 }, { k: 1, x: b[1].dates[0], s: 1, a: 999, q: 1 }];
+    const have = [{ x: b[0].dates[0], s: 0 }, { x: b[1].dates[0], s: 0 }, { x: b[1].dates[0], s: 1 }];
+    const t = shapeTrend(rows, have, b, ds, 1);
+    expect(t.pair(1)!.tot).toEqual([100, 150]);
   });
 });
