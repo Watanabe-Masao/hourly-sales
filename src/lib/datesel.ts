@@ -77,6 +77,11 @@ export function selSub(ds: Dataset, parent: DateSelection, ymds: string[]): Date
   if (parent.picked || !ys.length) return selPicked(ds, ys);
   return selOfSpec(ds, rSpec(spansOf(ys)));
 }
+/** 親の範囲から選んだ日だけ（同じ曜日の日など）。親の範囲との積で、データに無い日も選んだまま（UI75b-03・INV-D05） */
+export const selPickSub = (ds: Dataset, parent: DateSelection, ymds: string[]): DateSelection => {
+  const inP = new Set(parent.calendar);
+  return selPicked(ds, ymds.filter((y) => inP.has(y)));
+};
 /** 日の番号で受け取る一部（曜日の行など、データにある日を指すとき）。とびとびの日は選んだ日 */
 export const selSubDates = (ds: Dataset, parent: DateSelection, dates: number[]): DateSelection => {
   const ys = dates.map((i) => ds.dates[i].ymd);
@@ -95,4 +100,35 @@ export function selShift(ds: Dataset, sel: DateSelection, n: number): DateSelect
 export function selSpan(ds: Dataset, parent: DateSelection, from: string, to: string): DateSelection {
   const [a, b] = from <= to ? [from, to] : [to, from];
   return selSub(ds, parent, parent.calendar.filter((y) => y >= a && y <= b));
+}
+
+const validYmd = (y: string) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(y)) return false; const t = new Date(y + 'T00:00:00Z'); return !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === y; };
+
+/**
+ * 期間の指定を解いて、暦の日の書き方（all・ny・m:・r:・y:）にそろえる（1か所。UI75b-06・08）。
+ * 日の番号の書き方（d:・s:・custom）は、その番号が指すデータ（ds）の暦の日に直す。
+ * 暦として正しくない指定は error を返す（黙って全期間にしない）。データが無いだけの指定は、そのまま正しい（INV-D01・D03）
+ */
+export function normSpec(ds: Dataset, spec: DateSpec): { spec: DateSpec } | { error: string } {
+  const p = spec.period, ok = (period: string) => ({ spec: { period, from: 0, to: 0 } });
+  const ymdOf = (i: number) => (Number.isInteger(i) && i >= 0 && i < ds.dates.length ? ds.dates[i].ymd : null);
+  if (p === 'all' || p === 'ny') return ok(p);
+  if (p.startsWith('m:')) return /^\d{4}-(0[1-9]|1[0-2])$/.test(p.slice(2)) ? ok(p) : { error: `月の指定（${p.slice(2)}）が読めません` };
+  if (p.startsWith('r:')) {
+    const parts = p.slice(2).split(';').map((x) => x.split(':'));
+    if (!parts.length || parts.some((x) => x.length !== 2 || !validYmd(x[0]) || !validYmd(x[1]))) return { error: `日付の範囲（${p.slice(2)}）が読めません` };
+    const ys = parts.flatMap(([a, b]) => { const [lo, hi] = a <= b ? [a, b] : [b, a]; const out: string[] = []; for (let y = lo; y <= hi; y = next(y)) out.push(y); return out; });
+    return ok(rSpec(spansOf([...new Set(ys)].sort())).period);
+  }
+  if (p.startsWith('y:')) {
+    const ys = p.slice(2).split(',').filter((x) => x !== '');
+    return ys.every(validYmd) ? ok(ySpec(ys).period) : { error: `選んだ日（${p.slice(2)}）が読めません` };
+  }
+  if (p.startsWith('d:')) { const y = ymdOf(Number(p.slice(2))); return y ? ok(`r:${y}:${y}`) : { error: '保存していた日が、今のデータの日と結びつけられません' }; }
+  if (p.startsWith('s:')) {
+    const ys = p.slice(2).split(',').filter((x) => x !== '').map((x) => ymdOf(Number(x)));
+    return ys.every((y) => y) ? ok(ySpec(ys as string[]).period) : { error: '保存していた日が、今のデータの日と結びつけられません' };
+  }
+  if (p === 'custom') { const a = ymdOf(Math.min(spec.from, spec.to)), b = ymdOf(Math.max(spec.from, spec.to)); return a && b ? ok(`r:${a}:${b}`) : { error: '保存していた範囲が、今のデータの日と結びつけられません' }; }
+  return { error: `期間の指定（${p}）が読めません` };
 }

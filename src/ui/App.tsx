@@ -4,7 +4,7 @@ import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel } from '../lib/period';
 import { colSelOf, openableSel, pathExcluded } from '../lib/agg';
-import { sameTarget, selOfView } from '../lib/datesel';
+import { sameTarget, selLabel, selOfView } from '../lib/datesel';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
@@ -187,6 +187,9 @@ function Main({ onImport }: { onImport: () => void }) {
   // 期間の正本（暦の指定・選んだ日・取得できた日）。画面は日の並びから期間の意味を推測しない（UI72c-02）
   const vsel = useMemo(() => selOfView(ds, v), [ds, v.period, v.from, v.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const pdates = vsel.dates;
+  // 読み込みのときに外した指定があれば知らせる（黙って変えない。UI75b-01）
+  const notice = useApp((s) => s.notice);
+  useEffect(() => { if (notice) { toast(notice); useApp.setState({ notice: null }); } }, [notice]);
   const tableHours = useMemo(() => frameHours(ds, v), [ds, v.h1, v.h2]); // eslint-disable-line react-hooks/exhaustive-deps
   const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
@@ -422,6 +425,8 @@ function Main({ onImport }: { onImport: () => void }) {
         <p className="exn">「{ds.levels[v.path.length - 1][v.path[v.path.length - 1]][0]}」は集計から外しています。中身はそのまま表示しています。</p>
       )}
       {/* 日の並べ方（日・週・月）を、数字のすぐ上で切り替える（表の設定の奥だけに置かない。UI73-09）。グラフの日別と同じ設定 */}
+      {/* 指定した期間に取り込んだ日が無い：期間はそのまま、記録が無いことを出す。全期間へは自分で切り替える（UI75b-01・INV-D01） */}
+      {!vsel.dates.length && <p className="exn" role="status">{selLabel(ds, vsel)}（対象{vsel.calendar.length}日・取得0日）は、このデータに記録がありません。<button className="link" onClick={() => changeView('全期間にしました', () => set({ period: 'all', from: 0, to: 0 }))}>全期間を見る</button></p>}
       <div className="tgrr">
         {v.axis === 'date' && (
           <div className="seg tgr" role="group" aria-label="日の並べ方">

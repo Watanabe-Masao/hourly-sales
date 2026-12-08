@@ -61,9 +61,19 @@ describe('とびとびの日は、とびとびのまま（UI-06）', () => {
     expect(b.find((x) => x.k === 0)!.dates).toEqual([14, 21]);
     expect(b.find((x) => x.k === 1)!.dates).toEqual([0, 7]);
   });
-  it('データに無い日の番号が入っていたら、指定を外す', () => {
-    expect(sanitizeView(ds, { ...initialView, period: 's:0,99' }).period).toBe('all');
-    expect(sanitizeView(ds, { ...initialView, period: 's:0,7' }).period).toBeUndefined();
+  it('日の番号が今のデータに結びつけられなければ、外して知らせる。結びつけば暦の日に直す', () => {
+    const notes: string[] = [];
+    expect(sanitizeView(ds, { ...initialView, period: 's:0,99' }, notes).period).toBe('all');
+    expect(notes[0]).toMatch(/結びつけられません/);
+    expect(sanitizeView(ds, { ...initialView, period: 's:0,7' }).period).toBe('y:2025-12-01,2025-12-08');
+  });
+  it('UI75b-01 データが無いだけの指定は、起動しても残す（月・範囲・並べる期間）。暦として読めない指定だけ外す', () => {
+    const notes: string[] = [];
+    expect(sanitizeView(ds, { ...initialView, period: 'm:2030-04', cmp: 'p:r:2030-01-01:2030-01-07' }, notes)).toEqual({});
+    expect(notes).toEqual([]);
+    expect(sanitizeView(ds, { ...initialView, period: 'r:2025-13-01:2025-12-05' }, notes).period).toBe('all');
+    expect(sanitizeView(ds, { ...initialView, cmp: 'p:y:2025-02-30' }, notes).cmp).toBe('off');
+    expect(notes).toHaveLength(2);
   });
 });
 

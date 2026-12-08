@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDataset } from '../data/importer';
 import type { Rec } from '../data/csv';
-import { sameSpec, sameTarget, selDates, selLabel, selOfSpec, selOfView, selPicked, selRange, selShift, selSpan, selSub, selSubDates } from '../lib/datesel';
+import { sameSpec, sameTarget, selDates, selLabel, selOfSpec, selOfView, selPicked, selRange, selShift, normSpec, selPickSub, selSpan, selSub, selSubDates } from '../lib/datesel';
 import { cmpSides, parseCmp } from '../lib/compare';
 import { colSelOf } from '../lib/agg';
 import { trendBlocks } from '../lib/period';
@@ -111,6 +111,8 @@ describe('UI75 の受入（データの有無で、指定した分析の範囲�
     const s = selSpan(ds2, ny, '2024-12-24', '2026-01-07');
     expect(s.calendar).toHaveLength(30);
     expect(s.span).toEqual([{ from: '2024-12-24', to: '2025-01-07' }, { from: '2025-12-24', to: '2026-01-07' }]);
+    // UI75b-04 複数年の見出しには年を書く
+    expect(selLabel(ds2, s)).toBe('2024/12/24〜2025/1/7・2025/12/24〜2026/1/7');
     expect(selSub(ds2, ny, ny.calendar).calendar).toHaveLength(30);
   });
   it('T75-03 空の日の集まりは全期間にならない', () => {
@@ -148,5 +150,32 @@ describe('UI75 の受入（データの有無で、指定した分析の範囲�
     const c = cmpSides(ds, parseCmp('wk'), selRange(ds, '2025-12-29', '2026-01-04'), -1, ROOT)!;
     expect(c.pairs!.want).toBe(7);
     expect(c.pairs!.n).toBe(5);
+  });
+});
+
+describe('UI75b の受入', () => {
+  it('UI75b-05 取得できた日が無いまとまりも推移の枠に残る', () => {
+    // 12/29〜1/4 の週の1つ前（12/22〜12/28）は取り込んである。2つ前も。1/1 を含む週だけ欠けがある
+    const ds4 = buildDataset(recs.filter((r) => !(r.ymd >= '2025-12-22' && r.ymd <= '2025-12-28')), ['t.csv']);
+    const b = trendBlocks(ds4, { period: 'r:2026-01-05:2026-01-11', from: 0, to: 0 });
+    const k2 = b.find((x) => x.k === 2)!;
+    expect(k2.dates).toEqual([]);
+    expect(b.find((x) => x.k === 3)!.dates).toHaveLength(7);
+  });
+  it('UI75b-03 曜日の行は、その曜日の対象の日（データに無い日も入る）。集計の分母とは別', () => {
+    const par = sp('m:2025-12');
+    const wed = par.calendar.filter((y) => new Date(y + 'T00:00:00Z').getUTCDay() === 3); // 12/31 は未取込
+    const s = selPickSub(ds, par, wed);
+    expect(s.calendar).toHaveLength(5);
+    expect(s.dates).toHaveLength(4);
+    expect(s.missing).toEqual(['2025-12-31']);
+  });
+  it('UI75b-06 暦として読めない指定は error、データが無いだけの指定は正しい', () => {
+    expect(normSpec(ds, { period: 'r:2025-02-30:2025-03-01', from: 0, to: 0 })).toHaveProperty('error');
+    expect(normSpec(ds, { period: 'm:2025-13', from: 0, to: 0 })).toHaveProperty('error');
+    expect(normSpec(ds, { period: 'x:1', from: 0, to: 0 })).toHaveProperty('error');
+    expect(normSpec(ds, { period: 'm:2030-04', from: 0, to: 0 })).toEqual({ spec: { period: 'm:2030-04', from: 0, to: 0 } });
+    // 重なる範囲・逆向きの範囲は、そろえた書き方に
+    expect(normSpec(ds, { period: 'r:2025-12-05:2025-12-01;2025-12-03:2025-12-08', from: 0, to: 0 })).toEqual({ spec: { period: 'r:2025-12-01:2025-12-08', from: 0, to: 0 } });
   });
 });

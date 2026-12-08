@@ -19,7 +19,8 @@ export function presets(ds: Dataset): Preset[] {
  *  r:2025-12-30:2026-01-02 … 暦の範囲。;で区切ると複数の範囲（年末年始を年ごとになど。UI75-02）
  *  前からの書き方（d:・s:・custom は日の番号）も読む */
 const ySet = (period: string) => [...new Set(period.slice(2).split(',').filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
-const rSpans = (period: string) => period.slice(2).split(';').map((x) => x.split(':')).filter((x) => x.length === 2 && x[0] && x[1]).map(([a, b]) => (a <= b ? [a, b] : [b, a]));
+const okYmd = (y: string) => /^\d{4}-\d{2}-\d{2}$/.test(y) && !isNaN(Date.parse(y + 'T00:00:00Z'));
+const rSpans = (period: string) => period.slice(2).split(';').map((x) => x.split(':')).filter((x) => x.length === 2 && okYmd(x[0]) && okYmd(x[1])).map(([a, b]) => (a <= b ? [a, b] : [b, a]));
 
 /** 期間に入る日の番号 */
 export function periodDates(ds: Dataset, period: string, from = 0, to = 0): number[] {
@@ -41,8 +42,15 @@ export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): stri
   const p = presets(ds).find((x) => x.key === period);
   if (p) return p.label;
   // 指定した暦で書く（取り込んだ日の端から作らない。UI75-06）
-  if (period.startsWith('m:')) return `${+period.slice(7, 9)}月`;
-  if (period.startsWith('r:')) return rSpans(period).map(([a, b]) => ymdText(range(a, b))).join('・') || '—';
+  // データに無い月（取り込んだ月の名前に無い）は、どの年か分かるように年も書く
+  if (period.startsWith('m:')) return `${period.slice(2, 6)}年${+period.slice(7, 9)}月`;
+  if (period.startsWith('r:')) {
+    const sp = rSpans(period);
+    // 範囲が2つ以上の年にまたがるときは、それぞれに年を書く（UI75b-04）
+    const yr = sp.length > 1 && (Date.parse(sp[sp.length - 1][1]) - Date.parse(sp[0][0])) / 864e5 >= 365;
+    const f = (y: string) => `${yr ? y.slice(0, 4) + '/' : ''}${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
+    return yr ? sp.map(([a, b]) => (a === b ? f(a) : `${f(a)}〜${f(b)}`)).join('・') : sp.map(([a, b]) => ymdText(range(a, b))).join('・') || '—';
+  }
   if (period.startsWith('y:')) return ymdText(ySet(period));
   const d = periodDates(ds, period, from, to);
   if (!d.length) return '—';
@@ -77,7 +85,10 @@ export function dText(ds: { dates: { label: string; ymd?: string }[] }, d: numbe
 export function ymdText(ys: string[]): string {
   if (!ys.length) return '日の指定なし（0日）';
   const w = (y: string) => '日月火水木金土'[new Date(y + 'T00:00:00Z').getUTCDay()];
-  const f = (y: string, wd = true) => `${+y.slice(5, 7)}/${+y.slice(8, 10)}${wd ? `(${w(y)})` : ''}`;
+  // 2つ以上の年にまたがる日（複数年の年末年始など）は年を書く（UI75b-04）
+  // （年をまたぐだけの短い範囲は月日のまま。端から端が1年以上のとき）
+  const yr = (Date.parse(ys[ys.length - 1]) - Date.parse(ys[0])) / 864e5 >= 365;
+  const f = (y: string, wd = true) => `${yr ? y.slice(0, 4) + '/' : ''}${+y.slice(5, 7)}/${+y.slice(8, 10)}${wd ? `(${w(y)})` : ''}`;
   if (ys.length === 1) return f(ys[0]);
   const a = ys[0], b = ys[ys.length - 1];
   if ((Date.parse(b) - Date.parse(a)) / 864e5 + 1 === ys.length) return `${f(a)}〜${f(b)}`;
@@ -121,7 +132,8 @@ export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: 
     if (k > 0 && a - k * step * 864e5 < first) break;
     const dates: number[] = [];
     for (const j of offs) { const i = idx.get(new Date(a + (j - k * step) * 864e5).toISOString().slice(0, 10)); if (i != null) dates.push(i); }
-    if (dates.length) out.push({ k, dates, shift: k * step });
+    // 取得できた日が無いまとまりも枠として残す（欠けで推移の並びを詰めない。UI75b-05）
+    out.push({ k, dates, shift: k * step });
   }
   return out.reverse();
 }

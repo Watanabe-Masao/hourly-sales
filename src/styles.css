@@ -338,6 +338,9 @@ button { font: inherit; color: inherit; }
 .calg .d.in { background: color-mix(in srgb, var(--co) 20%, transparent); border-radius: 0; }
 .calg .d.st { border-radius: 10px 0 0 10px; }
 .calg .d.en { border-radius: 0 10px 10px 0; }
+/* 取り込んでいない日：選べないが、指定の範囲の中なら塗る（対象に入っていることが見える。UI75b-02） */
+.calg .d.na.in { opacity: .6; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--co) 18%, transparent) 0 4px, transparent 4px 8px); }
+.calg .d.st.en { border-radius: 10px; }
 .calg .d.st.en { border-radius: 10px; }
 .calg .d.st, .calg .d.en { background: var(--co); }
 .calg .d.st b, .calg .d.en b { color: #fff; }

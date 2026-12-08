@@ -5,8 +5,8 @@ import { useTarget } from './target';
 import { useSql } from '../data/useSql';
 import { useApp } from '../state/store';
 import { effectiveEx } from '../lib/agg';
-import { presets, hourLabel, dText } from '../lib/period';
-import { selOfSpec, selOfView, selRange } from '../lib/datesel';
+import { presets, hourLabel } from '../lib/period';
+import { sameSpec, selLabel, selOfSpec, selOfView, selRange, type DateSelection } from '../lib/datesel';
 import { inList } from '../lib/sql';
 import { exWhere, nodeWhere, type Node } from '../lib/scope';
 import { DAY_LABEL, dayState } from '../lib/coverage';
@@ -30,38 +30,30 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
   const titleId = useId();
   // 選んだらすぐ表に反映する（× はただ閉じる）。開いたときの指定を覚えておき、閉じるときに「元に戻す」を出す
   const v0 = useRef(v);
-  const pd0 = selOfView(ds, v).dates;
   const hs = ds.hours;
-  // 画面の中の今の選択（選ぶたびに表へも反映する）
+  // 画面の中の今の選択は、期間の正本（DateSelection）そのもの。取得できた日の端から範囲を組み立て直さない（UI75b-02・INV-D04）
   const [tab] = useState<CalTab>(tab0);
-  const [p, setP] = useState(presets(ds).some((x) => x.key === v.period) ? v.period : 'custom');
-  const [f, setF] = useState(pd0[0] ?? 0);
-  const [t, setT] = useState(pd0[pd0.length - 1] ?? 0);
+  const [sel, setSel] = useState<DateSelection>(() => selOfView(ds, v));
+  const p = presets(ds).some((x) => x.key === sel.spec.period) ? sel.spec.period : 'custom';
   const [h1, setH1] = useState(v.h1 ?? hs[0]);
   const [h2, setH2] = useState(v.h2 ?? hs[hs.length - 1]);
-  // とびとびの日（曜日別の表などから選んだ日）は、とびとびのまま見せる。日や範囲を選び直したら外れる（UI69-03）
-  const [pick, setPick] = useState<number[] | null>(v.period.startsWith('s:') || v.period.startsWith('y:') ? pd0 : null);
-  const a = Math.min(f, t), b = Math.max(f, t);
-  /** いま選んでいる日（とびとびなら、その日だけ） */
-  const days = pick ?? Array.from({ length: b - a + 1 }, (_, k) => a + k);
+  /** いま選んでいる日のうち、取得できた日（時間ごとの参考の集計に使う）。とびとびの日は、とびとびのまま（UI69-03） */
+  const days = sel.dates;
   const x = Math.min(h1, h2), y = Math.max(h1, h2);
   const allDay = x === hs[0] && y === hs[hs.length - 1];
 
-  // 月ごとのまとまり
+  // 月ごとのまとまり。取り込んだ月と、指定した月（データが無い月も）を並べる
   const months = useMemo(() => {
-    const g: { key: string; m: number; lead: number; days: Map<number, number>; max: number }[] = [];
-    ds.dates.forEach((d, i) => {
-      const key = d.ymd.slice(0, 7);
-      let m = g.find((x) => x.key === key);
-      if (!m) {
-        const first = new Date(+key.slice(0, 4), +key.slice(5, 7) - 1, 1);
-        const last = new Date(+key.slice(0, 4), +key.slice(5, 7), 0).getDate();
-        g.push((m = { key, m: +key.slice(5, 7), lead: first.getDay(), days: new Map(), max: last }));
-      }
-      m.days.set(+d.ymd.slice(8, 10), i);
+    const keys = [...new Set([...ds.dates.map((d) => d.ymd.slice(0, 7)), ...sel.calendar.map((y) => y.slice(0, 7))])].sort();
+    const idx = new Map(ds.dates.map((d, i) => [d.ymd, i]));
+    return keys.map((key) => {
+      const first = new Date(+key.slice(0, 4), +key.slice(5, 7) - 1, 1);
+      const last = new Date(+key.slice(0, 4), +key.slice(5, 7), 0).getDate();
+      const days = new Map<number, number>();
+      for (let d = 1; d <= last; d++) { const i = idx.get(`${key}-${String(d).padStart(2, '0')}`); if (i != null) days.set(d, i); }
+      return { key, m: +key.slice(5, 7), lead: first.getDay(), days, max: last };
     });
-    return g;
-  }, [ds]);
+  }, [ds, sel.calendar]);
 
   // 日ごと・時間ごとの売上（今の店・階層・除外で）
   const node: Node | null = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : null;
@@ -74,16 +66,18 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     ([r]) => new Map(r.map((z) => [Number(z.h), Number(z.a)])));
   const dmax = Math.max(1, ...(dq.data ? [...dq.data.day.values()] : [1]));
 
-  const pickPreset = (k: string) => { const d = selOfSpec(ds, { period: k, from: 0, to: 0 }).dates; setPick(null); setP(k); setF(d[0]); setT(d[d.length - 1]); set({ period: k }); };
-  /** 日を選んだ（lo＝hi なら1日） */
-  const pickDays = (lo: number, hi: number) => { setPick(null); setP('custom'); setF(lo); setT(hi); set(selRange(ds, ds.dates[Math.min(lo, hi)].ymd, ds.dates[Math.max(lo, hi)].ymd).spec); }; // 範囲は暦の日で持つ（データの番号に頼らない。UI75-08）
+  const pickPreset = (k: string) => { const ns = selOfSpec(ds, { period: k, from: 0, to: 0 }); setSel(ns); set(ns.spec); };
+  /** 日を選んだ（暦の日。lo＝hi なら1日）。範囲は暦の日で持つ（データの番号に頼らない。UI75-08） */
+  const pickDays = (lo: string, hi: string) => { const ns = selRange(ds, lo, hi); setSel(ns); set(ns.spec); };
   const pickH = (k: string) => {
     const r: Record<string, [number, number]> = { all: [hs[0], hs[hs.length - 1]], am: [hs[0], 11], pm: [12, 16], ev: [17, hs[hs.length - 1]] };
     setH1(r[k][0]); setH2(r[k][1]);
   };
   const hpre = HPRE.find(([k]) => { const r: Record<string, [number, number]> = { all: [hs[0], hs[hs.length - 1]], am: [hs[0], 11], pm: [12, 16], ev: [17, hs[hs.length - 1]] }; return r[k][0] === x && r[k][1] === y; })?.[0] ?? '';
 
-  const dTxt = pick ? dText(ds, pick) : p !== 'custom' ? presets(ds).find((z) => z.key === p)?.label ?? '' : a === b ? ds.dates[a].label : `${ds.dates[a].label}〜${ds.dates[b].label}`;
+  // 見出し・日数は正本から：対象の日数（暦）と、取得できた日数を分けて出す（INV-D01）
+  const dTxt = selLabel(ds, sel);
+  const nTxt = sel.missing.length ? `対象${sel.calendar.length}日（取得${sel.dates.length}日）` : `${sel.calendar.length}日間`;
   const hTxt = allDay ? '終日' : hourLabel(x, y);
   // 時間帯は、つまみを止めてから少し待って反映する（動かしている間じゅう集計し直さない）
   const nh1 = allDay ? null : x, nh2 = allDay ? null : y;
@@ -96,19 +90,18 @@ export function Calendar({ tab: tab0, onClose }: { tab: CalTab; onClose: () => v
     const o = v0.current;
     if (tab === 'h' && (nh1 !== v.h1 || nh2 !== v.h2)) set({ h1: nh1, h2: nh2 }); // 待っている途中で閉じても反映する
     onClose();
-    const per = tab === 'd' ? [v.period, v.period === 'custom' ? v.from : 0, v.period === 'custom' ? v.to : 0] : [o.period, 0, 0];
-    const same = per[0] === o.period && (o.period !== 'custom' || (per[1] === o.from && per[2] === o.to)) && (tab === 'd' || (nh1 === o.h1 && nh2 === o.h2));
+    const same = (tab === 'h' || sameSpec(sel, selOfView(ds, o))) && (tab === 'd' || (nh1 === o.h1 && nh2 === o.h2));
     if (!same) toast(`${tab === 'd' ? dTxt : hTxt}にしました`, () => { set({ period: o.period, from: o.from, to: o.to, h1: o.h1, h2: o.h2 }); toast('元に戻しました'); });
   };
 
   return (
-    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub={`${tab === 'd' ? `${dTxt}・${days.length}日間` : hTxt}`} onClose={close}>
+    <Shell titleId={titleId} title={<b id={titleId}>{tab === 'd' ? '日付' : '時間帯'}</b>} sub={`${tab === 'd' ? `${dTxt}・${nTxt}` : hTxt}`} onClose={close}>
       {/* 日付と時間帯は指定の②・③で別々に開くので、ここで切り替えるボタンは置かない */}
       {tab === 'd' ? (
         <>
           <div className="opts">{presets(ds).map((z) => <button key={z.key} aria-pressed={p === z.key} onClick={() => pickPreset(z.key)}>{z.label}</button>)}</div>
           <SqlNote q={dq} what="日ごとの売上の集計" />
-            <Days ds={ds} months={months} a={a} b={b} pick={pick} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} />
+            <Days ds={ds} months={months} sel={sel} day={dq.data?.day ?? null} off={off} dmax={dmax} onPick={pickDays} />
         </>
       ) : (
         <>
@@ -129,25 +122,31 @@ type Month = { key: string; m: number; lead: number; days: Map<number, number>; 
  *  ・「範囲を選ぶ」を押すと、はじめの日 → おわりの日 の2回のタップで範囲（なぞらなくても選べるように。なぞる操作だけに頼らない）
  *  ・Shift を押しながら選ぶと、はじめの日からそこまでの範囲（キーボード・マウス用）
  */
-function Days({ ds, months, a, b, pick, day, off: offOf, dmax, onPick }: {
-  ds: Dataset; months: Month[]; a: number; b: number; /** とびとびの日（あれば、その日だけを塗る） */ pick: number[] | null; day: Map<number, number> | null; off: (i: number) => string | null; dmax: number; onPick: (lo: number, hi: number) => void;
+function Days({ ds, months, sel, day, off: offOf, dmax, onPick }: {
+  ds: Dataset; months: Month[]; /** いまの指定（正本）。塗る日・はじめ・おわりはここから（INV-D04） */ sel: DateSelection; day: Map<number, number> | null; off: (i: number) => string | null; dmax: number; onPick: (lo: string, hi: string) => void;
 }) {
+  // 暦の日（YYYY-MM-DD）で扱う。データに無い日も、指定の範囲の中なら塗る
+  const inSel = useMemo(() => new Set(sel.calendar), [sel.calendar]);
+  const starts = new Set(sel.span.map((x) => x.from)), ends = new Set(sel.span.map((x) => x.to));
+  const a = sel.calendar[0] ?? '', b = sel.calendar[sel.calendar.length - 1] ?? '';
+  const md = (y: string) => `${+y.slice(5, 7)}/${+y.slice(8, 10)}`;
+  const nDays = (lo: string, hi: string) => Math.round((Date.parse(hi) - Date.parse(lo)) / 864e5) + 1;
   const box = useRef<HTMLDivElement>(null);
-  const [pv, setPv] = useState<[number, number] | null>(null); // なぞっている途中の範囲
-  const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
+  const [pv, setPv] = useState<[string, string] | null>(null); // なぞっている途中の範囲
+  const g = useRef<{ i0: string; x: number; y: number; on: boolean; id: number } | null>(null);
   const dragged = useRef(false);
   // 2回のタップで範囲を選ぶ：on＝選んでいる途中、from＝はじめの日（まだなら null）
-  const [rg, setRg] = useState<{ on: boolean; from: number | null }>({ on: false, from: null });
+  const [rg, setRg] = useState<{ on: boolean; from: string | null }>({ on: false, from: null });
   // 開いたとき、選んでいる日が見える位置へ
-  useEffect(() => { box.current?.querySelector(`[data-i="${a}"]`)?.scrollIntoView({ block: 'center' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { box.current?.querySelector(`[data-y="${a}"]`)?.scrollIntoView({ block: 'center' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const at = (x: number, y: number) => {
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-i]');
-    return el && box.current?.contains(el) ? Number(el.dataset.i) : null;
+    return el && box.current?.contains(el) ? el.dataset.y! : null;
   };
   const down = (e: React.PointerEvent) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
     if (!el || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    g.current = { i0: Number(el.dataset.i), x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+    g.current = { i0: el.dataset.y!, x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
     dragged.current = false;
   };
   const move = (e: React.PointerEvent) => {
@@ -164,7 +163,7 @@ function Days({ ds, months, a, b, pick, day, off: offOf, dmax, onPick }: {
     }
     const i = at(e.clientX, e.clientY);
     if (i == null) return;
-    const lo = Math.min(s.i0, i), hi = Math.max(s.i0, i);
+    const lo = s.i0 <= i ? s.i0 : i, hi = s.i0 <= i ? i : s.i0;
     setPv((p) => (p && p[0] === lo && p[1] === hi ? p : [lo, hi]));
   };
   const end = (commit: boolean) => {
@@ -175,18 +174,18 @@ function Days({ ds, months, a, b, pick, day, off: offOf, dmax, onPick }: {
     setTimeout(() => { dragged.current = false; }, 60); // なぞった直後のタップ扱いを捨てる
   };
   const lo = pv ? pv[0] : rg.from ?? a, hi = pv ? pv[1] : rg.from ?? b;
-  const tap = (i: number, shift: boolean) => {
+  const tap = (y: string, shift: boolean) => {
     if (rg.on) {
-      if (rg.from == null) { setRg({ on: true, from: i }); return; }
-      onPick(Math.min(rg.from, i), Math.max(rg.from, i)); setRg({ on: false, from: null }); return;
+      if (rg.from == null) { setRg({ on: true, from: y }); return; }
+      onPick(rg.from, y); setRg({ on: false, from: null }); return;
     }
-    if (shift) onPick(Math.min(a, i), Math.max(a, i)); else onPick(i, i);
+    if (shift && a) onPick(a, y); else onPick(y, y);
   };
   return (
     <>
       <div className="calr">
-        <p className="hint calh" aria-live="polite">{pv ? `${ds.dates[lo].label}${lo === hi ? '' : `〜${ds.dates[hi].label}・${hi - lo + 1}日間`}`
-          : rg.on ? (rg.from == null ? 'はじめの日をタップしてください' : `${ds.dates[rg.from].label}から。おわりの日をタップしてください`)
+        <p className="hint calh" aria-live="polite">{pv ? `${md(lo)}${lo === hi ? '' : `〜${md(hi)}・${nDays(lo, hi)}日間`}`
+          : rg.on ? (rg.from == null ? 'はじめの日をタップしてください' : `${md(rg.from)}から。おわりの日をタップしてください`)
           : 'タップで1日。横になぞると範囲（そのまま上下の週へも）'}</p>
         <button aria-pressed={rg.on} onClick={() => setRg(rg.on ? { on: false, from: null } : { on: true, from: null })}>{rg.on ? 'やめる' : '範囲を選ぶ'}</button>
       </div>
@@ -198,14 +197,20 @@ function Days({ ds, months, a, b, pick, day, off: offOf, dmax, onPick }: {
               {WD.map((w, k) => <span key={w} className={'wd' + (k === 0 ? ' su' : k === 6 ? ' sa' : '')}>{w}</span>)}
               {Array.from({ length: mo.lead }, (_, k) => <span key={'l' + k} />)}
               {Array.from({ length: mo.max }, (_, k) => {
-                const d = k + 1, i = mo.days.get(d), w = (mo.lead + k) % 7;
-                if (i == null) return <button key={d} className="d" disabled><b>{d}</b></button>;
-                const offL = offOf(i), off = !!offL, solo = !!pick && !pv && rg.from == null, inr = solo ? pick!.includes(i) : i >= lo && i <= hi;
+                const d = k + 1, i = mo.days.get(d), w = (mo.lead + k) % 7, y = `${mo.key}-${String(d).padStart(2, '0')}`;
+                // 選んでいる途中（なぞる・2回のタップ）はその範囲、そうでなければ正本の分析の範囲を塗る
+                const live = !!pv || rg.from != null;
+                const inr = live ? y >= lo && y <= hi : inSel.has(y);
+                const st = live ? y === lo : !sel.picked && starts.has(y), en = live ? y === hi : !sel.picked && ends.has(y);
+                const wc = w === 0 ? 'su' : w === 6 ? 'sa' : '';
+                // 取り込んでいない日：選べないが、指定の範囲の中なら塗る（対象に入っていることが見える）
+                if (i == null) return <button key={d} data-y={y} className={['d', 'na', wc, inr ? 'in' : '', st ? 'st' : '', en ? 'en' : ''].filter(Boolean).join(' ')} disabled aria-label={`${md(y)} 未取込${inr ? '（指定の範囲の中）' : ''}`}><b>{d}</b>{inr && <small>未</small>}</button>;
+                const offL = offOf(i), off = !!offL;
                 const val = day?.get(i) || 0;
-                const cls = ['d', w === 0 ? 'su' : w === 6 ? 'sa' : '', inr ? 'in' : '', !solo && i === lo ? 'st' : '', !solo && i === hi ? 'en' : ''].filter(Boolean).join(' ');
+                const cls = ['d', wc, inr ? 'in' : '', st ? 'st' : '', en ? 'en' : ''].filter(Boolean).join(' ');
                 return (
-                  <button key={d} data-i={i} className={cls} aria-disabled={off || undefined} aria-pressed={inr} aria-label={`${ds.dates[i].label}${off ? ` ${offL}` : ` ${fmtInt(val / 1000)}千円`}`}
-                    onClick={(e) => { if (dragged.current || off) return; tap(i, e.shiftKey); }}>
+                  <button key={d} data-i={i} data-y={y} className={cls} aria-disabled={off || undefined} aria-pressed={inr} aria-label={`${ds.dates[i].label}${off ? ` ${offL}` : ` ${fmtInt(val / 1000)}千円`}`}
+                    onClick={(e) => { if (dragged.current || off) return; tap(y, e.shiftKey); }}>
                     <b>{d}</b>{off ? <small>{offL === '記録なし' ? 'なし' : '未'}</small> : <i style={{ width: `${Math.round(6 + (18 * val) / dmax)}px` }} />}
                   </button>
                 );

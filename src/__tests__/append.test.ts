@@ -48,7 +48,8 @@ describe('前のデータがないときの表の条件', () => {
   it('今のデータの範囲にない店・日・除外・階層は外す', () => {
     const ds = buildDataset([rec('26', '2026-01-01', '1', 100)], []);
     const fix = sanitizeView(ds, { ...initialView, store: 3, period: 'd:9', ex: ['3:0', '3:7'], path: [5] });
-    expect(fix).toEqual({ store: -1, period: 'all', ex: ['3:0'], path: [] });
-    expect(sanitizeView(ds, { ...initialView, store: 0, period: 'd:0' })).toEqual({});
+    expect(fix).toEqual({ store: -1, period: 'all', from: 0, to: 0, ex: ['3:0'], path: [] });
+    // 前の日の番号の書き方は、暦の日に直す（UI75-08）
+    expect(sanitizeView(ds, { ...initialView, store: 0, period: 'd:0' })).toEqual({ period: 'r:2026-01-01:2026-01-01', from: 0, to: 0 });
   });
 });

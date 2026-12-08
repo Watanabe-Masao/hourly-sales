@@ -1,6 +1,6 @@
 // 日×時間帯の表（縦：日付、横：時間帯、マス：上段 金額／下段 数量）。マスをタップでグラフと内訳、長押しでプレビュー
 import { selLabel } from '../lib/datesel';
-import { selSubDates } from '../lib/datesel';
+import { selPickSub, selSubDates } from '../lib/datesel';
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, useCond } from '../state/store';
@@ -43,19 +43,22 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
   const [mode, setMode] = useState<'day' | 'wd'>(mode0 ?? 'day');
   const lp = useLongPress(box, 'td[data-c]', (td) => {
     const dl = td.dataset.ds ? td.dataset.ds.split(',').map(Number) : null, h = td.dataset.h != null ? Number(td.dataset.h) : null;
-    onPeek({ ...sc, sel: dl ? selSubDates(ds, sc.sel, dl) : sc.sel, hours: h != null ? [h] : sc.hours });
+    const ys = td.dataset.ys ? td.dataset.ys.split(',') : null;
+    onPeek({ ...sc, sel: selOf(dl, ys), hours: h != null ? [h] : sc.hours });
   });
-  const tap = (dl: number[] | null, h: number | null) => { if (lp.fired()) return; onCell({ ...sc, sel: dl ? selSubDates(ds, sc.sel, dl) : sc.sel, hours: h != null ? [h] : sc.hours }); };
+  // 開く範囲：曜日の行は、その曜日の対象の日（データに無い日も入る。集計の分母とは別。UI75b-03）。日の行はその日
+  const selOf = (dl: number[] | null, ys: string[] | null) => (ys ? selPickSub(ds, sc.sel, ys) : dl ? selSubDates(ds, sc.sel, dl) : sc.sel);
+  const tap = (dl: number[] | null, h: number | null, ys: string[] | null = null) => { if (lp.fired()) return; onCell({ ...sc, sel: selOf(dl, ys), hours: h != null ? [h] : sc.hours }); };
 
-  /** dl：このマスの日（null は期間すべて）。n：1日平均にするときの日数 */
-  const td = (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls = '', n = 1, mx = max) => {
+  /** dl：このマスの集計の日（記録のある日。null は期間すべて）。n：1日平均にするときの日数。ys：開くときの対象の日（曜日の行） */
+  const td = (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls = '', n = 1, mx = max, ys: string[] | null = null) => {
     const key = `${dl?.join(',') ?? 'all'}|${h}`;
     if (!c) return <td key={key} className={cls} />;
     // 曜日ごとの1日平均も、共通の計算（合計 ÷ その曜日の日数。metrics.ts の shownCell）
     const cc: Cell = (shownCell(c, n, 'day') ?? [0, 0, 0, 0]) as Cell;
     const x = heat && mx > 0 && cc[1] > 0 ? cc[1] / mx : 0;
     return (
-      <td key={key} className={cls} data-c="1" data-ds={dl?.join(',')} data-h={h ?? undefined} {...tapRow(() => tap(dl, h))}
+      <td key={key} className={cls} data-c="1" data-ds={dl?.join(',')} data-ys={ys?.join(',')} data-h={h ?? undefined} {...tapRow(() => tap(dl, h, ys))}
         style={x ? { background: `color-mix(in srgb, var(--co) ${Math.round(x * 60)}%, transparent)`, color: x > 0.6 ? '#fff' : undefined } : undefined}>
         {money(cc[1])}<small>{fmtInt(cc[0])}点</small>
       </td>
@@ -87,7 +90,7 @@ export function Matrix({ sc, mode0, onMode, onClose, onCell, onPeek }: {
                 ? <tr key={d}><th>{ds.dates[d].label}</th><td className="off" colSpan={hs.length + 1}>{DAY_LABEL[st]}</td></tr>
                 : <tr key={d}><th>{ds.dates[d].label}</th>{q.data!.rowT.has(d) ? td(q.data!.rowT.get(d), false, [d], null, 't') : <td className="t z">0</td>}{hs.map((h) => td(q.data!.cells.get(d + '|' + h), true, [d], h))}</tr>; })}
             </tbody>
-            ) : <WdBody ds={ds} dates={sc.sel.dates} data={q.data} hs={hs} td={td} rec={(d) => dayState(ds, sc.store, d) === 'rec'} />}
+            ) : <WdBody ds={ds} dates={sc.sel.dates} cal={sc.sel.calendar} data={q.data} hs={hs} td={td} rec={(d) => dayState(ds, sc.store, d) === 'rec'} />}
           </table>
       ))}
       </div>
@@ -101,26 +104,28 @@ const WDN = ['日', '月', '火', '水', '木', '金', '土'];
  * 曜日ごと（月〜日）：その曜日の1日平均。分母は、店の明細がある日（記録のある日）。その項目が売れなかった日も入れる
  * （前は、その項目が売れた日だけで割っていた。たまにしか売れない商品ほど平均が高く出る。レビュー R06）。マスをタップでその曜日の日をまとめたグラフ
  */
-function WdBody({ ds, dates, data, hs, td, rec }: {
-  ds: { dates: { ymd: string }[] }; dates: number[];
+function WdBody({ ds, dates, cal, data, hs, td, rec }: {
+  ds: { dates: { ymd: string }[] }; dates: number[]; /** 分析の範囲（暦の日） */ cal: string[];
   data: { cells: Map<string, Cell>; rowT: Map<number, Cell> }; hs: number[];
-  td: (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls?: string, n?: number, mx?: number) => ReactNode;
+  td: (c: Cell | undefined, heat: boolean, dl: number[] | null, h: number | null, cls?: string, n?: number, mx?: number, ys?: string[] | null) => ReactNode;
   /** 店の明細がある日か */ rec: (d: number) => boolean;
 }) {
   const rows = [1, 2, 3, 4, 5, 6, 0].map((w) => {
+    // 対象（ys）：分析の範囲のうち、その曜日の日（未取込も入る）。集計（dl）：そのうち記録のある日（1日平均の分母）。INV-D05
+    const ys = cal.filter((y) => new Date(y + 'T00:00:00').getDay() === w);
     const dl = dates.filter((d) => new Date(ds.dates[d].ymd + 'T00:00:00').getDay() === w && rec(d));
     const sold = dl.filter((d) => data.rowT.has(d)).length;
     const sum = (h: number | null) => { const t = zero(); dl.forEach((d) => { const c = h == null ? data.rowT.get(d) : data.cells.get(d + '|' + h); if (c) addTo(t, c); }); return t; };
-    return { w, dl, sold, tot: sum(null), byH: new Map(hs.map((h) => [h, sum(h)])) };
+    return { w, ys, dl, sold, tot: sum(null), byH: new Map(hs.map((h) => [h, sum(h)])) };
   }).filter((r) => r.dl.length);
   const mx = Math.max(1, ...rows.flatMap((r) => hs.map((h) => r.byH.get(h)![1] / r.dl.length)));
   return (
     <tbody>
       {rows.map((r) => (
         <tr key={r.w}>
-          <th className={r.w === 0 ? 'su' : r.w === 6 ? 'sa' : ''}>{WDN[r.w]}曜<small>{r.dl.length}日{r.sold < r.dl.length ? `（売れた${r.sold}日）` : ''}</small></th>
-          {td(r.tot, false, r.dl, null, 't', r.dl.length)}
-          {hs.map((h) => td(r.byH.get(h), true, r.dl, h, '', r.dl.length, mx))}
+          <th className={r.w === 0 ? 'su' : r.w === 6 ? 'sa' : ''}>{WDN[r.w]}曜<small>{r.ys.length}日{r.dl.length < r.ys.length ? `（記録${r.dl.length}日）` : ''}{r.sold < r.dl.length ? `（売れた${r.sold}日）` : ''}</small></th>
+          {td(r.tot, false, r.dl, null, 't', r.dl.length, undefined, r.ys)}
+          {hs.map((h) => td(r.byH.get(h), true, r.dl, h, '', r.dl.length, mx, r.ys))}
         </tr>
       ))}
     </tbody>
