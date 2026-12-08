@@ -35,6 +35,8 @@ export function periodDates(ds: Dataset, period: string, from = 0, to = 0): numb
   if (period.startsWith('d:')) { const i = +period.slice(2); return i >= 0 && i < all.length ? [i] : all; }
   // とびとびの日（曜日だけ集めた日など）。連続した期間に広げない（UIレビュー UI-06）
   if (period.startsWith('s:')) return [...new Set(period.slice(2).split(',').map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < all.length).sort((a, b) => a - b);
+  // 暦の範囲（はじめ〜おわりの日付で持つ。データに無い日も範囲に入る。UI72b-02）
+  if (period.startsWith('r:')) { const [a, b] = period.slice(2).split(':'); return all.filter((i) => ds.dates[i].ymd >= a && ds.dates[i].ymd <= b); }
   if (period === 'custom') { const a = Math.max(0, Math.min(from, to)), b = Math.min(all.length - 1, Math.max(from, to)); return all.slice(a, b + 1); }
   return all;
 }
@@ -42,6 +44,7 @@ export function periodDates(ds: Dataset, period: string, from = 0, to = 0): numb
 export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): string {
   const p = presets(ds).find((x) => x.key === period);
   if (p) return p.label;
+  if (period.startsWith('r:')) { const [a, b] = period.slice(2).split(':'); const f = (y: string) => `${+y.slice(5, 7)}/${+y.slice(8, 10)}`; return a === b ? f(a) : `${f(a)}〜${f(b)}`; }
   const d = periodDates(ds, period, from, to);
   if (!d.length) return '—';
   if (period.startsWith('s:')) return dText(ds, d);

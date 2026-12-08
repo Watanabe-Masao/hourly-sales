@@ -30,7 +30,8 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
   // 開いたときは、今の並べる期間（選んでいれば）をそのまま出す。少しだけ変えたいときに両方を選び直さなくてよい（UI71b-07）
   const curDays = c.k === 'dates' ? periodDates(ds, c.period) : [];
   const [ra, setRa] = useState(curDays.length ? curDays[0] : Math.max(0, last - 13)), [rb, setRb] = useState(curDays.length ? curDays[curDays.length - 1] : Math.max(0, last - 7));
-  const rangeCmp = (): Cmp => { const a = Math.min(ra, rb), b = Math.max(ra, rb); return { k: 'dates', period: a === b ? `d:${a}` : 's:' + Array.from({ length: b - a + 1 }, (_, i) => a + i).join(',') }; };
+  // 範囲は暦の日付で持つ（データに無い日も範囲に入る。日の番号で持つと、選んだ日だけと区別できない。UI72b-02）
+  const rangeCmp = (): Cmp => { const a = Math.min(ra, rb), b = Math.max(ra, rb); return { k: 'dates', period: `r:${ds.dates[a].ymd}:${ds.dates[b].ymd}` }; };
   const on = (x: Cmp) => cmpKey(x) === cmpKey(c);
   const btn = (x: Cmp, label: string) => <button key={cmpKey(x)} aria-pressed={on(x)} onClick={() => onPick(x)}>{label}</button>;
   const sib = node[0] >= 0 ? siblings(ds, node).filter((id) => id !== node[1]) : [];
@@ -46,7 +47,7 @@ export function CmpSheet({ node, store, onPick, onFind, onClose }: {
         </div>
         <h4>期間を選ぶ<small>長さが違ってもよい（合計と1日平均を出します）</small></h4>
         <div className="opts">{presets(ds).filter((p) => p.key !== 'all').map((p) => btn({ k: 'dates', period: p.key }, p.label))}</div>
-        <div className="opts">{weeks.map((w) => btn({ k: 'dates', period: w.length === 1 ? `d:${w[0]}` : `s:${w.join(',')}` }, span(w) + '週'))}</div>
+        <div className="opts">{weeks.map((w) => { const mon = new Date(ds.dates[w[0]].ymd + 'T00:00:00Z'); mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7)); const sun = new Date(mon); sun.setUTCDate(sun.getUTCDate() + 6); return btn({ k: 'dates', period: `r:${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}` }, span(w) + '週'); })}</div>
         <div className="cmpr2">
           <label>はじめ<select value={ra} onChange={(e) => setRa(+e.target.value)}>{ds.dates.map((d, i) => <option key={i} value={i}>{d.label}</option>)}</select></label>
           <label>おわり<select value={rb} onChange={(e) => setRb(+e.target.value)}>{ds.dates.map((d, i) => <option key={i} value={i}>{d.label}</option>)}</select></label>

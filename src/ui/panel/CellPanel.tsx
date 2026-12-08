@@ -14,7 +14,7 @@ import {
   type Node, type PanelData, type Row, type Scope,
 } from '../../lib/scope';
 import { Shell } from '../Shell';
-import { dText, hLabel, hourLabel, hn } from '../../lib/period';
+import { dText, hLabel, hourLabel, hn, viewDays } from '../../lib/period';
 import { chainOf } from '../SalesTable';
 import { toast, changeView } from '../toast';
 import { tapRow } from '../a11y';
@@ -26,7 +26,7 @@ import { HeatDrill, discRow, halfOf } from './HeatDrill';
 import { hasNeg, NEG_NOTE } from '../../lib/net';
 import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, share, shareBy } from '../../lib/metrics';
 import { CmpView } from './CmpView';
-import { buckets, calendarOf, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
+import { buckets, calendarOf, calendarOfPeriod, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -329,7 +329,8 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
           {hlChip}
           {dg !== 'd' && dIdx.length > 1 ? (() => {
             // 週・月にまとめる（CA04）。値はまとまりの日の和。記録のある日が無いまとまりは 0 ではなく「記録なし」
-            const bs = buckets(ds, calendarOf(ds, dIdx), dg);
+            // 枠の暦：表の指定の期間のままなら指定から（欠測で範囲を変えない。INV-T01）
+            const bs = buckets(ds, dIdx.join() === viewDays(ds, v).join() ? calendarOfPeriod(ds, v.period, v.from, v.to) : calendarOf(ds, dIdx), dg);
             const recN = (b: Bucket) => b.dates.filter((k) => dayState(ds, sc.store, k) === 'rec').length;
             const val = (b: Bucket) => (recN(b) ? b.dates.reduce((t, k) => t + serD[k][mi], 0) : undefined);
             const selS = new Set(dsc.dates);
@@ -337,7 +338,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
               <p className="gbs">{GRAIN_LABEL[dg]}に{bs.length}まとまり。{dg === 'w' ? '週は月曜はじまり。' : ''}期間の端などで日数が足りないまとまりは「一部」（合計は小さく出ます。1日平均もくらべてください）</p>
               <Bars n={bs.length} value={(n) => val(bs[n])} on={(n) => bs[n].dates.every((k) => selS.has(k))}
                 tick={(n) => (dg === 'm' ? bs[n].label : bs.length > 8 && n % 2 ? '' : bs[n].label.split('〜')[0])} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
-                peek={gPeek} onPeek={setGPeek} onNarrow={(lo, hi) => { const d = bs.slice(lo, hi + 1).flatMap((b) => b.dates); setSc({ ...sc, dates: d }); toast(`${dText(ds, d)}に絞りました（「元のマスに戻す」で戻せます）`); }}
+                peek={gPeek} onPeek={setGPeek} onNarrow={(lo, hi) => { const d = bs.slice(lo, hi + 1).flatMap((b) => b.dates); if (!d.length) { toast('記録のある日が無い枠です（範囲はそのまま）'); return; } setSc({ ...sc, dates: d }); toast(`${dText(ds, d)}に絞りました（「元のマスに戻す」で戻せます）`); }}
                 label={`${GRAIN_LABEL[dg]}の売上（左右の矢印で読む、Enter でそのまとまりに絞る）`} />
               {gPeek != null && <p className="gbs sel"><span><b>{bs[gPeek].label}{bs[gPeek].partial ? '（一部）' : ''}</b>　{val(bs[gPeek]) == null ? '記録なし' : fmt(val(bs[gPeek])!)}</span></p>}
               <details className="ctd" open>

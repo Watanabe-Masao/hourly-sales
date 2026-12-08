@@ -3,6 +3,7 @@ import { useSql, type SqlState } from '../data/useSql';
 import { colExpr, compareSql, hourIn, shapeCompare, shapeTable, tableSql, tableWhere, type TableData, type Cell } from '../lib/agg';
 import { nodeName, sideWhere } from '../lib/scope';
 import { trendBlocks } from '../lib/period';
+import { calendarOfPeriod } from '../lib/grain';
 import { SUMS } from '../lib/sql';
 import { useApp, type View } from '../state/store';
 import type { Dataset } from '../data/importer';
@@ -42,7 +43,7 @@ export function useCompare(): SqlState<Base> & { off: boolean; stale: boolean; /
   // 並べる相手（共通の設定）から、基準と相手の店×日の組を作る。項目を並べるのは表では出さない（グラフで見る）
   const cmp = parseCmp(v.cmp);
   const node: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
-  const cp = useMemo(() => (ds && cmp.k !== 'node' ? cmpSides(ds, cmp, viewDates(ds, v), v.store, node) : null), [ds, v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cp = useMemo(() => (ds && cmp.k !== 'node' ? cmpSides(ds, cmp, viewDates(ds, v), v.store, node, calendarOfPeriod(ds, v.period, v.from, v.to)) : null), [ds, v]); // eslint-disable-line react-hooks/exhaustive-deps
   // 比べるための集計は、表の SQL とは別（列の並べ方に左右されない。lib/agg.ts の compareSql）。店は組の中に入っているので、店の絞り込みは外す
   // 記録の無い側があれば並べない（0 として差を作らない。UI71-02）
   const sqls = useMemo(() => (ds && cp && cp.base.length && cp.cur.length ? [compareSql(ds, { ...v, store: -1 }, cp.base), compareSql(ds, { ...v, store: -1 }, cp.cur)] : null), [ds, v, cp]);

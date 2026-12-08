@@ -51,8 +51,71 @@ describe('並べる2つの側の暦（UI72-01）', () => {
   it('期間：相手の期間の暦で枠を作る（記録の無い週も残る）', () => {
     const s = cmpSides(ds, parseCmp('p:custom'), [0], -1, [-1, 0]);
     expect(s).not.toBeNull();
-    const t = cmpSides(ds, { k: 'dates', period: 's:' + all.join(',') }, [0], -1, [-1, 0])!;
-    // データにある日が続いていれば、間の記録の無い週も暦に入る（枠として残る）
+    // 範囲（r:）は暦のすべての日。間の記録の無い週も枠として残る
+    const t = cmpSides(ds, { k: 'dates', period: 'r:2025-12-24:2026-01-11' }, [0], -1, [-1, 0])!;
     expect(buckets(ds, t.baseYmds, 'w').map((b) => b.dates.length)).toEqual([5, 0, 7]);
+    // 選んだ日（s:）は、その日だけ（広げない。INV-T04）
+    const u = cmpSides(ds, { k: 'dates', period: 's:' + all.join(',') }, [0], -1, [-1, 0])!;
+    expect(buckets(ds, u.baseYmds, 'w').map((b) => b.dates.length)).toEqual([5, 7]);
+  });
+});
+
+// ---------------------------------------------------------------- UI72b（第2回の審査）と時系列の不変条件
+import { calendarOfPeriod, shiftBucket } from '../lib/grain';
+
+// 2025-11-24（月）〜 2026-03-31。ただし 2025-12-01〜12-03 は全店で記録なし。2月・3月もあり
+const recs2: Rec[] = [];
+for (let t = Date.UTC(2025, 10, 24); t <= Date.UTC(2026, 2, 31); t += 864e5) {
+  const ymd = new Date(t).toISOString().slice(0, 10);
+  if (ymd >= '2025-12-01' && ymd <= '2025-12-03') continue;
+  recs2.push({ store: '01', ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 1, a: +ymd.slice(8, 10), d: 0 }] });
+}
+const ds2 = buildDataset(recs2, ['t2.csv']);
+const at = (y: string) => ds2.dates.findIndex((x) => x.ymd === y);
+const between = (a: string, b: string) => ds2.dates.map((x, i) => [x.ymd, i] as const).filter(([y]) => y >= a && y <= b).map(([, i]) => i);
+
+describe('UI72b・INV-T01〜06', () => {
+  it('T72b-01 前日を週で見る：相手の枠は基準の週を1日ずらした7日（12/6〜12/12）。1日＋6日に分けない', () => {
+    const cur = between('2025-12-08', '2025-12-14');
+    const s = cmpSides(ds2, parseCmp('day'), cur, -1, [-1, 0], calendarOfPeriod(ds2, 'r:2025-12-08:2025-12-14'))!;
+    expect(s.shift).toBe(1);
+    const bc = buckets(ds2, s.curYmds, 'w'), bb = bc.map((b) => shiftBucket(ds2, b, s.shift!));
+    expect(bb).toHaveLength(1);
+    expect([bb[0].ymds[0], bb[0].ymds[6], bb[0].ymds.length]).toEqual(['2025-12-07', '2025-12-13', 7]);
+  });
+  it('T72b-02 前週を月で見る：1月の枠をそのまま7日ずらす（12/25〜1/24 が1つの枠。月の切れ目で分けない）', () => {
+    const s = cmpSides(ds2, parseCmp('wk'), between('2026-01-01', '2026-01-31'), -1, [-1, 0], calendarOfPeriod(ds2, 'm:2026-01'))!;
+    const bb = buckets(ds2, s.curYmds, 'm').map((b) => shiftBucket(ds2, b, s.shift!));
+    expect(bb).toHaveLength(1);
+    expect([bb[0].ymds[0], bb[0].ymds[30]]).toEqual(['2025-12-25', '2026-01-24']);
+  });
+  it('T72b-03・INV-T01 月初が全店で未取込でも、12月の暦は 12/1 から（欠測で範囲を変えない）', () => {
+    const cal = calendarOfPeriod(ds2, 'm:2025-12');
+    expect([cal[0], cal.length]).toEqual(['2025-12-01', 31]);
+    const w = buckets(ds2, cal, 'w');
+    expect(w[0]).toMatchObject({ label: '12/1〜12/7', partial: false });
+    expect(w[0].dates).toHaveLength(4); // 12/1〜12/3 は記録なし
+  });
+  it('T72b-04・INV-T04 範囲と選んだ日は、日の番号ではなく指定で区別する', () => {
+    expect(calendarOfPeriod(ds2, 'r:2025-12-01:2025-12-08')).toHaveLength(8);
+    expect(calendarOfPeriod(ds2, `s:${at('2025-12-04')},${at('2025-12-08')}`)).toEqual(['2025-12-04', '2025-12-08']);
+  });
+  it('T72b-05 2月と3月：枠の暦の日数はそれぞれ（28日・31日）', () => {
+    expect(buckets(ds2, calendarOfPeriod(ds2, 'm:2026-02'), 'm')[0].span).toBe(28);
+    expect(buckets(ds2, calendarOfPeriod(ds2, 'm:2026-03'), 'm')[0].span).toBe(31);
+  });
+  it('T72b-07・INV-T03 日・週・月のどれでも、実績の合計は同じ', () => {
+    const val = (i: number) => +ds2.dates[i].ymd.slice(8, 10);
+    const cal = calendarOfPeriod(ds2, 'all');
+    const tot = (g: 'd' | 'w' | 'm') => buckets(ds2, cal, g).reduce((t, b) => t + b.dates.reduce((u, i) => u + val(i), 0), 0);
+    expect(tot('w')).toBe(tot('d'));
+    expect(tot('m')).toBe(tot('d'));
+  });
+  it('INV-T02 粒度を変えても、相対の相手の日の対応は変わらない（どの粒度でも、相手の日＝基準の日−ずらす日数）', () => {
+    const s = cmpSides(ds2, parseCmp('wk'), between('2026-01-05', '2026-02-15'), -1, [-1, 0], calendarOfPeriod(ds2, 'r:2026-01-05:2026-02-15'))!;
+    for (const g of ['d', 'w', 'm'] as const) {
+      const pairs = buckets(ds2, s.curYmds, g).flatMap((b) => { const sb = shiftBucket(ds2, b, s.shift!); return b.ymds.map((y, i) => [y, sb.ymds[i]]); });
+      expect(pairs.every(([a, b]) => (Date.parse(a) - Date.parse(b)) / 864e5 === 7)).toBe(true);
+    }
   });
 });
