@@ -3,8 +3,9 @@ import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
 import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
-import { hourIn, pathExcluded } from '../lib/agg';
+import { pathExcluded } from '../lib/agg';
 import { ROOT, type Scope, type Node } from '../lib/scope';
+import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
 import { decompose, WHY_LONG } from '../lib/metrics';
 
@@ -105,32 +106,52 @@ function Main({ onImport }: { onImport: () => void }) {
   // グラフと内訳・日×時間帯を開いている間、指定（≡）はその画面の今の範囲を出し、変えるとその画面に反映する
   // （店・日付・時間帯・条件の開いている項目）。列・表示・比較などは表のまま
   const pageSc = top?.k === 'cell' ? top.memo?.sc ?? top.sc : top?.k === 'mx' ? top.sc : null;
+  // ≡ の指定は、開いている画面の今の範囲を見せる。変えた値だけを表の指定（条件の正本）に書き、開いている画面はそれに合わせる
+  // （同じ値まで書くと、グラフで絞った店・時間帯まで表の指定に揃って消える。lib/context.ts）
   const target: Target | null = pageSc ? {
     v: scopeView(ds, v, pageSc),
     what: 'page',
     set: (p) => {
-      const nv = { ...scopeView(ds, v, pageSc), ...p };
-      const sc = viewScope(ds, nv);
-      const rest: Partial<View> = {};
-      for (const k of ['axis', 'metric', 'sub', 'unit', 'cmp', 'flat'] as const) if (k in p) (rest as Record<string, unknown>)[k] = p[k];
-      if (Object.keys(rest).length) set(rest);
-      setGen((g) => g + 1);
-      setOvs((x) => x.map((o, i) => (i !== x.length - 1 ? o : o.k === 'cell' ? { k: 'cell', sc, root: o.root } : o.k === 'mx' ? { ...o, sc } : o)));
+      const cur = scopeView(ds, v, pageSc);
+      const ch = changedKeys(cur, p);
+      // 項目（階層・絞り込み）を変えたら、開いている画面の項目を替える
+      if ('path' in ch || 'sel' in ch) {
+        const node = viewScope(ds, { ...cur, ...ch }).node;
+        setGen((g) => g + 1);
+        setOvs((x) => x.map((o, i) => (i !== x.length - 1 ? o : o.k === 'cell' ? { k: 'cell', sc: { ...(o.memo?.sc ?? o.sc), node }, root: o.root } : o.k === 'mx' ? { ...o, sc: { ...o.sc, node } } : o)));
+        delete ch.path; delete ch.sel;
+      }
+      if (Object.keys(ch).length) set(ch);
     },
   } : null;
-  // 開いている画面は、店・期間・時間帯の指定に合わせ直す（≡ の指定で期間を替えたら、今見ている項目のまま新しい期間で出し直す）
-  const vk = `${v.store}|${v.period}|${v.from}|${v.to}|${v.h1}|${v.h2}`;
-  const vk0 = useRef(vk);
+  // 表の指定（店・期間・時間帯）が変わったら、開いている画面は、変わった範囲だけを合わせる。
+  // 日付だけ変えたら日付だけ。画面で絞った店・時間帯・見ている項目・見方（グラフの種類など）はそのまま（UI-07）
+  const fr: Frame = { store: v.store, period: v.period, from: v.from, to: v.to, h1: v.h1, h2: v.h2 };
+  const vk = JSON.stringify(fr);
+  const fr0 = useRef(fr);
   const [gen, setGen] = useState(0); // 合わせ直したら、開いている画面を新しい範囲で作り直す
   useEffect(() => {
-    if (vk0.current === vk) return;
-    vk0.current = vk;
+    const a = fr0.current;
+    fr0.current = fr;
+    if (JSON.stringify(a) === vk) return;
+    const dif = frameDiff(ds, a, fr);
     setGen((g) => g + 1);
-    setOvs((x) => x.map((o) => (o.k === 'cell' ? { k: 'cell', sc: baseScope((o.memo?.sc ?? o.sc).node), root: o.root } : o.k === 'mx' ? { ...o, sc: baseScope(o.sc.node) } : o)));
+    setOvs((x) => x.map((o) => {
+      if (o.k === 'cell') {
+        const sc = followFrame(ds, a, fr, o.memo?.sc ?? o.sc);
+        return { k: 'cell', sc, root: o.root, memo: o.memo ? { ...o.memo, sc, orig: followFrame(ds, a, fr, o.memo.orig) } : undefined };
+      }
+      if (o.k === 'mx') return { ...o, sc: followFrame(ds, a, fr, o.sc) };
+      // 売り切れ：グラフから持ってきた日・店は、表の指定でその範囲を変えたら外す
+      const st = { ...o.st };
+      if (dif.dates) { delete st.dates; st.d = null; }
+      if (dif.store) delete st.store;
+      return { k: 'so', st };
+    }));
   }, [vk]); // eslint-disable-line react-hooks/exhaustive-deps
   useHintOnce('tb', !!data);
   const pdates = useMemo(() => viewDays(ds, v), [ds, v.period, v.from, v.to, v.cmp]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tableHours = useMemo(() => ds.hours.filter((h) => hourIn(v, h)), [ds, v]);
+  const tableHours = useMemo(() => frameHours(ds, v), [ds, v.h1, v.h2]); // eslint-disable-line react-hooks/exhaustive-deps
   const colors = useMemo(() => (data ? rankColors(data.rows, data.level, ds) : new Map<number, string>()), [data, ds]);
   const openCell = (rowId: number | null, colKey: number | null) => {
     const node: Node = rowId != null && data ? [data.level, rowId] : v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
@@ -209,10 +230,37 @@ function Main({ onImport }: { onImport: () => void }) {
   // 下の切り替え（見方）。表の今の階層・店・期間・時間帯のまま、見方だけを替える。もう一度押すと、その見方の最初に戻る
   const curNode: Node = v.path.length ? [v.path.length - 1, v.path[v.path.length - 1]] : ROOT;
   const tab: TabKey | null = !ovs.length ? 'table' : ovs[0].k === 'cell' ? 'graph' : ovs[0].k === 'mx' ? 'mx' : ovs[0].k === 'so' ? 'so' : null;
+  /** いちばん上の画面が見ている項目と範囲（表なら null） */
+  const nowScope = (): Scope | null => {
+    if (!top) return null;
+    if (top.k === 'cell') return top.memo?.sc ?? top.sc;
+    if (top.k === 'mx') return top.sc;
+    const s = top.st;
+    return { node: s.it != null ? [3, s.it] : curNode, store: s.store ?? (s.st != null ? s.st : v.store), dates: s.dates ?? (s.d != null ? [s.d] : pdates), hours: tableHours };
+  };
+  /** 項目と範囲から、売り切れの画面の始めの状態（商品・店・日を引き継ぐ。UI-04） */
+  const soFrom = (sc: Scope): SoState => ({
+    st: sc.store >= 0 ? sc.store : null, d: sc.dates.length === 1 ? sc.dates[0] : null, it: sc.node[0] === 3 ? sc.node[1] : null,
+    ...(sc.dates.join() !== pdates.join() ? { dates: sc.dates } : {}), ...(sc.store !== v.store ? { store: sc.store } : {}),
+  });
   const goTab = (k: TabKey) => {
     setSheet(null); setCal(null); setCond(false); setMenu(false); setChk(false); setTset(false);
     setGen((g) => g + 1);
-    setOvs(k === 'table' ? [] : k === 'graph' ? [{ k: 'cell', sc: baseScope(curNode), root: true }] : k === 'mx' ? [{ k: 'mx', sc: baseScope(curNode), root: true }] : [{ k: 'so', st: { st: null, d: null, it: null } }]);
+    // 見方を変えても、見ている項目と範囲はそのまま（UI-01）。今いちばん上の画面の項目・範囲を、次の見方に渡す
+    const cur = nowScope();
+    // 表・売り切れは表の指定で範囲を決める画面なので、今の項目の階層・範囲を表の指定にする（単品はそのクラス。単品だけには絞らない）
+    const toTable = (sc: Scope) => {
+      const nv = scopeView(ds, v, sc);
+      const ch = changedKeys(v, { store: nv.store, period: nv.period, from: nv.from, to: nv.to, h1: nv.h1, h2: nv.h2, path: nv.path, flat: nv.flat });
+      if (Object.keys(ch).length) set(ch);
+    };
+    if (k === 'table') { if (cur) toTable(cur); setOvs([]); }
+    else if (k === 'graph') setOvs([{ k: 'cell', sc: cur ?? baseScope(curNode), root: true }]);
+    else if (k === 'mx') setOvs([{ k: 'mx', sc: cur ?? baseScope(curNode), root: true }]);
+    else {
+      if (cur) toTable(cur);
+      setOvs([{ k: 'so', st: cur ? { st: cur.store >= 0 ? cur.store : null, d: cur.dates.length === 1 ? cur.dates[0] : null, it: cur.node[0] === 3 ? cur.node[1] : null } : { st: null, d: null, it: null } }]);
+    }
     window.scrollTo(0, 0);
   };
   // 下の切り替えから開いた画面は、表の階層が変わったら（構成のグラフから中へ入ったときなど）その階層で出し直す
@@ -347,12 +395,12 @@ function Main({ onImport }: { onImport: () => void }) {
       {top?.k === 'cell' && data && (
         <LoadGuard onClose={pop}>
         <CellPanel key={ovs.length + ':' + gen} init={top.sc} pdates={pdates} tableHours={tableHours}
-          onClose={pop} onExit={exitAll} onStockout={(it, st, d) => openSo({ st, d, it })} onMatrix={(sc) => push({ k: 'mx', sc })}
+          onClose={pop} onExit={exitAll} onStockout={(sc) => openSo(soFrom(sc))} onMatrix={(sc) => push({ k: 'mx', sc })}
           memo={top.memo} onMemo={(m) => saveTop({ k: 'cell', sc: top.sc, memo: m, root: top.root })} />
         </LoadGuard>
       )}
       {top?.k === 'so' && (
-        <StockoutB key={ovs.length} init={top.st} onClose={pop}
+        <StockoutB key={ovs.length + ':' + gen} init={top.st} onClose={pop}
           onChange={(st) => saveTop({ k: 'so', st })}
           onOpenCell={(sc) => push({ k: 'cell', sc })} />
       )}

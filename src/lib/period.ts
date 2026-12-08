@@ -14,6 +14,18 @@ export function presets(ds: Dataset): Preset[] {
   return out;
 }
 
+/**
+ * 日の集まりを、期間の指定にする（そのまま同じ日になる形）。全部→全期間、1日→その日、続いている→範囲、とびとび→日の一覧（s:）。
+ * 連続した期間に広げない（UIレビュー UI-06：12/1 と 12/8 を選んだら、その2日のまま）
+ */
+export function datesPeriod(ds: Dataset, dates: number[]): { period: string; from: number; to: number } {
+  const d = [...new Set(dates)].sort((a, b) => a - b);
+  if (!d.length || d.length === ds.dates.length) return { period: 'all', from: 0, to: 0 };
+  if (d.length === 1) return { period: `d:${d[0]}`, from: 0, to: 0 };
+  if (d[d.length - 1] - d[0] + 1 === d.length) return { period: 'custom', from: d[0], to: d[d.length - 1] };
+  return { period: 's:' + d.join(','), from: 0, to: 0 };
+}
+
 /** 期間に入る日の番号 */
 export function periodDates(ds: Dataset, period: string, from = 0, to = 0): number[] {
   const all = ds.dates.map((_, i) => i);
@@ -21,6 +33,8 @@ export function periodDates(ds: Dataset, period: string, from = 0, to = 0): numb
   if (period === 'ny') return all.filter((i) => { const x = md(ds.dates[i].ymd); return (x.m === 12 && x.d >= 24) || (x.m === 1 && x.d <= 7); });
   if (period.startsWith('m:')) return all.filter((i) => ds.dates[i].ymd.startsWith(period.slice(2)));
   if (period.startsWith('d:')) { const i = +period.slice(2); return i >= 0 && i < all.length ? [i] : all; }
+  // とびとびの日（曜日だけ集めた日など）。連続した期間に広げない（UIレビュー UI-06）
+  if (period.startsWith('s:')) return [...new Set(period.slice(2).split(',').map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < all.length).sort((a, b) => a - b);
   if (period === 'custom') { const a = Math.max(0, Math.min(from, to)), b = Math.min(all.length - 1, Math.max(from, to)); return all.slice(a, b + 1); }
   return all;
 }
@@ -30,6 +44,7 @@ export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): stri
   if (p) return p.label;
   const d = periodDates(ds, period, from, to);
   if (!d.length) return '—';
+  if (period.startsWith('s:')) return dText(ds, d);
   const l = (i: number) => ds.dates[i].label.replace(/\(.\)/, '');
   return d.length === 1 ? ds.dates[d[0]].label : `${l(d[0])}〜${l(d[d.length - 1])}`;
 }
@@ -80,6 +95,8 @@ export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: 
   if (!d.length) return [];
   const a = Date.parse(ds.dates[d[0]].ymd), b = Date.parse(ds.dates[d[d.length - 1]].ymd);
   const span = Math.round((b - a) / 864e5) + 1, step = Math.ceil(span / 7) * 7;
+  // さかのぼるのは選んだ日そのもの（とびとびの日なら、同じ並びのとびとびの日。間の日を足さない）
+  const offs = v.period.startsWith('s:') ? d.map((i) => Math.round((Date.parse(ds.dates[i].ymd) - a) / 864e5)) : Array.from({ length: span }, (_, j) => j);
   const idx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
   const out: { k: number; dates: number[] }[] = [];
   const first = Date.parse(ds.dates[0].ymd);
@@ -87,7 +104,7 @@ export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: 
     // データの始まりより前にかかるまとまりは、日数が足りず比べられないので出さない
     if (k > 0 && a - k * step * 864e5 < first) break;
     const dates: number[] = [];
-    for (let j = 0; j < span; j++) { const i = idx.get(new Date(a + (j - k * step) * 864e5).toISOString().slice(0, 10)); if (i != null) dates.push(i); }
+    for (const j of offs) { const i = idx.get(new Date(a + (j - k * step) * 864e5).toISOString().slice(0, 10)); if (i != null) dates.push(i); }
     if (dates.length) out.push({ k, dates });
   }
   return out.reverse();
