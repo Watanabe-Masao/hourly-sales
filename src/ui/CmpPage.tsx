@@ -64,14 +64,14 @@ export function CmpPage({ sc, onPick, onFind, onStore, onTable }: {
             <p className="mut">そろえる条件：{k === 'date' ? `${nodeName(ds, node)}・${storeTxt}・${hLabel(sc.hours, ds.hours)}` : k === 'store' ? `${nodeName(ds, node)}・${selLabel(ds, sc.sel)}・${hLabel(sc.hours, ds.hours)}` : `${storeTxt}・${selLabel(ds, sc.sel)}・${hLabel(sc.hours, ds.hours)}`}（変えるときは上の帯から）</p>
             <p><b className="cpb">B</b>{name && kindOf(c) === k ? name : <span className="mut">下から選んでください（A と同じものは選べません）</span>}</p>
           </div>
-          <CmpPicks node={node} store={sc.store} period={v.period} only={k} onPick={onPick} onFind={onFind} />
+          <CmpPicks node={node} store={sc.store} period={v.period} only={k} noRel onPick={onPick} onFind={onFind} />
         </section>
       )}
       {c.k !== 'off' && (
         <section className="cps" ref={res}>
           <h3><i>3</i>結果</h3>
           <p className="mut">A：{aTxt}</p>
-          <CmpView sc={sc} cond={cond} mi={mi as 0 | 1} onChange={() => window.scrollTo(0, 0)} onOff={() => { setKind(null); onPick({ k: 'off' }); }} />
+          <CmpView sc={sc} cond={cond} mi={mi as 0 | 1} onOff={() => { setKind(null); onPick({ k: 'off' }); }} />
           <h4>中身の差</h4>
           <div className="opts">
             <button onClick={() => onTable('a')}>下がった順に表で見る</button>

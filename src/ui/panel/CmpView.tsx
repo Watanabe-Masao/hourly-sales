@@ -19,7 +19,7 @@ import { SqlNote } from '../SqlNote';
 
 type Row = { x: number; q: number; a: number; disc?: number; dx?: number };
 
-export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Cond; mi: 0 | 1; onChange: () => void; onOff: () => void }) {
+export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Cond; mi: 0 | 1; /** 比べるタブの中では無し（相手はその画面の上で選ぶ） */ onChange?: () => void; onOff: () => void }) {
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const set = useApp((s) => s.set);
@@ -51,7 +51,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
   const head = (
     <div className="cvh">
       <span><b>比べる</b>：今と <b>{name}</b>（{hLabel(sc.hours, ds.hours)}・{mi ? '金額' : '数量'}）</span>
-      <button onClick={onChange}>変える</button><button onClick={onOff}>やめる</button>
+      {onChange && <button onClick={onChange}>変える</button>}<button onClick={onOff}>やめる</button>
     </div>
   );
   // 記録が無い側は 0 として並べない（記録なし・未取込は 0 円ではない。UI71-02）。
@@ -153,7 +153,7 @@ export function CmpView({ sc, cond, mi, onChange, onOff }: { sc: Scope; cond: Co
             {(['h', 'd'] as const).map((k) => <button key={k} aria-pressed={k === 'h' ? g === 'h' : g !== 'h'} onClick={() => set({ cg: k })}>{k === 'h' ? '時間帯' : '日付'}</button>)}
           </div>
         )}
-        {g !== 'h' && !slotAvg && slotUneven && <p className="gbn neg">記録のある日の数が違う枠があります。合計は日数の違いも含みます（1日平均で見るときは「1日平均」）</p>}
+        {g !== 'h' && !slotAvg && slotUneven && <p className="gbn neg">記録のある日の数が違う枠があります。合計は日数の違いも含みます</p>}
         {g !== 'h' && <p className="gbn">{g === 'd' ? '日' : g === 'w' ? '週（月曜はじまり）' : '月'}のまとまりを、{sides.shift != null || sides.dayMap ? '今の側の枠で作り、相手は対応する日（' + (sides.shift != null ? `${sides.shift}日前` : 'i 番目の日どうし') + '）で並べています' : 'それぞれの側の何番目どうしで並べています'}{c.k === 'node' || c.k === 'store' ? '（同じ日付）' : ''}。日数が足りないまとまりは「一部」</p>}
         <div className="cvb" role="img" aria-label={`${g === 'h' ? '時台' : GRAIN_LABEL[g]}に今と${name}を並べた棒`}>
           {slots.map((s) => (

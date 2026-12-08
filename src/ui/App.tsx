@@ -464,7 +464,6 @@ function Main({ onImport }: { onImport: () => void }) {
       {/* 指定した期間に取り込んだ日が無い：期間はそのまま、記録が無いことを出す。全期間へは自分で切り替える（UI75b-01・INV-D01） */}
       {!vsel.dates.length && <p className="exn" role="status">{selLabel(ds, vsel)}（対象{vsel.calendar.length}日・取得0日）は、このデータに記録がありません。<button className="link" onClick={() => changeView('全期間にしました', () => set({ period: 'all', from: 0, to: 0 }))}>全期間を見る</button></p>}
       {/* 日・週・月は期間の長さで決める（lib/grain.ts autoGrain）。合計・1日平均や列の並びのボタンは置かない（意味の無い選択肢を出さない） */}
-      {v.per === 'day' && v.metric !== 'l' && <p className="exn">1日平均＝合計 ÷ 記録のある日（列ごと。売れなかった日も入り、記録なし・未取込の日は入りません）。{v.metric === 'p' ? '単価は合計から計算し直すので、1日平均でも同じ値です。' : ''}</p>}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">
           <span>{cmpNow.k === 'node' ? <>並べる相手：<b>{cmpName}</b>。表の「計」の下に、相手の行と差（今−相手）の行を出しています（同じ店・期間・時間帯・列）。行ごとの差は、行の中身が違うため出しません{cmpNow.k === 'node' && !sameNode(cmpNow.node, curNode) && (coversNode(ds, curNode, cmpNow.node) ? `。${cmpName}は今（${nodeName(ds, curNode)}）の内訳です（別々のものどうしではありません）` : coversNode(ds, cmpNow.node, curNode) ? `。今（${nodeName(ds, curNode)}）は${cmpName}の内訳です` : '')}</>

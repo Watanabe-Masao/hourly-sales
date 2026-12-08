@@ -11,15 +11,16 @@ import { Shell } from './Shell';
  * 比べる相手の選び方（「比べる」タブの2つ目の段で、選んだ種類の分だけ出す）。only：期間どうし・店どうし・商品どうし。
  * 同じもの同士は選べない（今の期間と同じ期間・今の店・今の項目は出さないか押せない。課題17）
  */
-export function CmpPicks({ node, store, period, only, onPick, onFind }: {
+export function CmpPicks({ node, store, period, only, noRel, onPick, onFind }: {
+  /** 前日・前週・前の期間を出さない（1つ目の段の「すぐ比べる」と同じボタンを2回置かない） */ noRel?: boolean;
   node: Node; store: number; /** 今の期間（同じ期間を相手に選べないように） */ period: string; only: 'date' | 'store' | 'node';
   onPick: (c: Cmp) => void; onFind: () => void;
 }) {
-  return <CmpSheet node={node} store={store} period={period} only={only} onPick={onPick} onFind={onFind} onClose={() => {}} embed />;
+  return <CmpSheet node={node} store={store} period={period} only={only} noRel={noRel} onPick={onPick} onFind={onFind} onClose={() => {}} embed />;
 }
 
-export function CmpSheet({ node, store, period, only, embed, onPick, onFind, onClose }: {
-  period?: string; only?: 'date' | 'store' | 'node'; embed?: boolean;
+export function CmpSheet({ node, store, period, only, embed, noRel, onPick, onFind, onClose }: {
+  period?: string; only?: 'date' | 'store' | 'node'; embed?: boolean; noRel?: boolean;
   /** 今見ている項目・店 */ node: Node; store: number;
   onPick: (c: Cmp) => void; /** ほかの項目を探して並べる */ onFind: () => void; onClose: () => void;
 }) {
@@ -53,12 +54,14 @@ export function CmpSheet({ node, store, period, only, embed, onPick, onFind, onC
   const body = (
       <div className="cmps">
         {show('date') && <>
+        {!noRel && <>
         <h4>{embed ? 'いまの期間とずらして' : '日付'}</h4>
         <div className="opts">
           {btn({ k: 'rel', mode: 'day' }, '前日')}
           {btn({ k: 'rel', mode: 'wk' }, '前週（同じ曜日）')}
           {btn({ k: 'rel', mode: 'prev' }, '前の期間（同じ日数）')}
         </div>
+        </>}
         <h4>期間を選ぶ<small>長さが違ってもよい（そのときは1日平均で比べます）</small></h4>
         {cs && <p className="mut">いまの相手：{selLabel(ds, cs)}・対象{cs.calendar.length}日{cs.missing.length ? `（取得${cs.dates.length}日）` : ''}</p>}
         {/* 月・週の決まったボタンは置かない。はじめとおわりの日で選ぶ */}
