@@ -115,11 +115,43 @@ export function viewDays(ds: Dataset, v: { period: string; from: number; to: num
  * 返すのは [何まとまり前（0＝今の期間）, その日の番号] の並び。古い順。データの始まりより前にかかるまとまりは出さない（最大 TREND_MAX）
  */
 /** shift：暦の上で何日さかのぼったか（k × 週の数 × 7） */
-export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: number }): { k: number; dates: number[]; shift: number }[] {
+/**
+ * 推移の並べ方（日別・同曜日別・週別）。選んだ区間が7日より短ければ 同曜日別・日別、7日以上なら 週別・日別（先頭が既定）。
+ * グラフ・時間帯・表の推移の列で同じ決め方（lib/trend.ts の trendModes もこれ）
+ */
+export type TrendMode = 'd' | 's' | 'w';
+export function trendModes(cal: string[]): TrendMode[] {
+  if (!cal.length) return ['w', 'd'];
+  // とびとびの日（選んだ日・何年分かの年末年始）は、その並びのままさかのぼる同曜日別だけ（間の日を足さない。UI72c-01）
+  if (cal.some((y, i) => i > 0 && Math.round((Date.parse(y) - Date.parse(cal[i - 1])) / 864e5) !== 1)) return ['s'];
+  const span = Math.round((Date.parse(cal[cal.length - 1]) - Date.parse(cal[0])) / 864e5) + 1;
+  return span < 7 ? ['s', 'd'] : ['w', 'd'];
+}
+/** 指定の並べ方（tm）が今の区間で使えなければ、既定（先頭）にする */
+export const trendModeOf = (cal: string[], tm?: TrendMode): TrendMode => { const ms = trendModes(cal); return tm && ms.includes(tm) ? tm : ms[0]; };
+
+/** from・to：日別・週別のまとまりの暦のはじめとおわり（同曜日別は選んだ日をずらしたものなので無し。名前と範囲は shift から） */
+export function trendBlocks(ds: Dataset, v: { period: string; from: number; to: number; tm?: TrendMode }): { k: number; dates: number[]; shift: number; from?: string; to?: string }[] {
   // さかのぼる間隔は、指定の暦（はじめ〜おわり）で決める。取得できた日の端で決めない（欠けで間隔を変えない。UI75-04）
   const cal = calendarOfPeriod(ds, v.period, v.from, v.to);
   if (!cal.length || !ds.dates.length) return [];
   const a = Date.parse(cal[0]), b = Date.parse(cal[cal.length - 1]);
+  const tm = trendModeOf(cal, v.tm);
+  // 日別（14日）・週別（7日ずつ8週）：選んだ期間の最後の暦の日から。データの最初の日より前にかかるまとまりは入れない
+  if (tm !== 's') {
+    const len = tm === 'd' ? 1 : 7, max = tm === 'd' ? 14 : 8;
+    const idx = new Map(ds.dates.map((x, i) => [x.ymd, i])), first = Date.parse(ds.dates[0].ymd);
+    const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
+    const out: { k: number; dates: number[]; shift: number; from: string; to: string }[] = [];
+    for (let k = 0; k < max; k++) {
+      const hi = b - k * len * 864e5, lo = hi - (len - 1) * 864e5;
+      if (lo < first) break;
+      const dates: number[] = [];
+      for (let t = lo; t <= hi; t += 864e5) { const i = idx.get(ymd(t)); if (i != null) dates.push(i); }
+      out.push({ k, dates, shift: Math.round((b - hi) / 864e5), from: ymd(lo), to: ymd(hi) });
+    }
+    return out.reverse();
+  }
   const span = Math.round((b - a) / 864e5) + 1, step = Math.ceil(span / 7) * 7;
   // さかのぼるのは選んだ日そのもの（とびとびの日なら、同じ並びのとびとびの日。間の日を足さない）
   // さかのぼる日は、期間の暦の日（calendarOfPeriod）。とびとびの日・複数年の年末年始は、その日だけ（間の日を足さない。UI72c-01）

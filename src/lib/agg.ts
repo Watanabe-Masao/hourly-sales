@@ -7,7 +7,7 @@ import { LCOL, datesW, exNode, SUMS, inList } from './sql';
 import { SD } from './compare';
 import { selWhere } from './cond';
 import { trendBlocks } from './period';
-import { selLabel, selOfView, selShift, selSub, type DateSelection } from './datesel';
+import { selLabel, selOfView, selRange, selShift, selSub, type DateSelection } from './datesel';
 import { dateCols } from './grain';
 import { dayState, recDays } from './coverage';
 
@@ -210,7 +210,7 @@ export const cmpDiffVal = (a: Cell | undefined, b: Cell | null | undefined, m: V
 /** 表の列の名前（表・上の帯・マスの読み上げで同じ）。週・月の枠は、足りない枠に「一部」 */
 export function colLabelOf(ds: Dataset, v: View, k: number): string {
   // 推移のまとまりの名前は、期間の暦をずらしたもの（取得できた日の端から作らない。UI75-06・UI75b-05）
-  if (v.axis === 'trend') { const b = trendBlocks(ds, v).find((x) => x.k === k); return b ? selLabel(ds, selShift(ds, selOfView(ds, v), -b.shift)).replace(/\(.\)/g, '') : ''; }
+  if (v.axis === 'trend') { const b = trendBlocks(ds, v).find((x) => x.k === k); return !b ? '' : b.from && b.to ? selLabel(ds, selRange(ds, b.from, b.to)).replace(b.from === b.to ? /$^/ : /\(.\)/g, '') : selLabel(ds, selShift(ds, selOfView(ds, v), -b.shift)).replace(/\(.\)/g, ''); }
   if (v.axis === 'date') {
     const dc = dateCols(ds, v);
     const b = dc?.bs[k];
@@ -226,7 +226,7 @@ export function colLabelOf(ds: Dataset, v: View, k: number): string {
  */
 export function colSelOf(ds: Dataset, v: View, k: number, vsel: DateSelection): DateSelection {
   if (v.axis === 'date') { const b = dateCols(ds, v)?.bs[k]; return b ? selSub(ds, vsel, b.ymds) : selSub(ds, vsel, []); }
-  if (v.axis === 'trend') { const b = trendBlocks(ds, v).find((x) => x.k === k); return b ? selShift(ds, vsel, -b.shift) : vsel; }
+  if (v.axis === 'trend') { const b = trendBlocks(ds, v).find((x) => x.k === k); return !b ? vsel : b.from && b.to ? selRange(ds, b.from, b.to) : selShift(ds, vsel, -b.shift); }
   return vsel;
 }
 /** 表の列に入る日（取得できた日） */

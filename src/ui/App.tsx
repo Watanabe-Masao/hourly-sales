@@ -47,6 +47,8 @@ import { useTable, useCompare, useCmpRow, readyOf } from './useTable';
 import { cmpKey, cmpLabel, cmpSides, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpPage, kindOf, type Kind } from './CmpPage';
 import { TrendHours } from './TrendHours';
+import { trendModeOf } from '../lib/period';
+import { TREND_LABEL, trendModes } from '../lib/trend';
 
 /** 下の切り替え（見方） */
 type TabKey = 'table' | 'graph' | 'mx' | 'so' | 'cmp';
@@ -563,6 +565,12 @@ function Main({ onImport }: { onImport: () => void }) {
       {/* 日の並べ方（日・週・月）を、数字のすぐ上で切り替える（表の設定の奥だけに置かない。UI73-09）。グラフの日別と同じ設定 */}
       {/* 指定した期間に取り込んだ日が無い：期間はそのまま、記録が無いことを出す。全期間へは自分で切り替える（UI75b-01・INV-D01） */}
       {!vsel.dates.length && <p className="exn" role="status">{selLabel(ds, vsel)}（対象{vsel.calendar.length}日・取得0日）は、このデータに記録がありません。<button className="link" onClick={() => changeView('全期間にしました', () => set({ period: 'all', from: 0, to: 0 }))}>全期間を見る</button></p>}
+      {/* 推移の表：グラフ・時間帯と同じ並べ方（日別・同曜日別・週別）。今の区間で意味のある2つだけ */}
+      {mode === 'trend' && trendModes(vsel.calendar).length > 1 && (
+        <div className="gbq tmq" role="group" aria-label="推移の並べ方">
+          {trendModes(vsel.calendar).map((k) => <button key={k} aria-pressed={trendModeOf(vsel.calendar, v.tm) === k} onClick={() => set({ tm: k })}>{TREND_LABEL[k]}</button>)}
+        </div>
+      )}
       {/* 日・週・月は期間の長さで決める（lib/grain.ts autoGrain）。合計・1日平均や列の並びのボタンは置かない（意味の無い選択肢を出さない） */}
       {cmpNow.k !== 'off' && (
         <div className="exb cmpbar">

@@ -121,13 +121,14 @@ describe('UI75 の受入（データの有無で、指定した分析の範囲�
     expect(s.calendar).toEqual([]);
     expect(selOfView(ds, s.spec).dates).toEqual([]);
   });
-  it('T75-04 期間のはじめ・おわりが欠けても、推移の間隔は指定の暦で決まる（14日の範囲なら14日ずつ）', () => {
+  it('T75-04 期間のはじめ・おわりが欠けても、推移の間隔は指定の暦で決まる（14日の範囲は週別：暦の最後の日から7日ずつ）', () => {
     // 12/29〜1/11（14日）。12/31・1/1 は欠け。はじめ・おわりの日が欠けたときも同じ
     const v = { period: 'r:2025-12-29:2026-01-11', from: 0, to: 0 };
     const b = trendBlocks(ds, v);
-    expect(b.find((x) => x.k === 1)!.shift).toBe(14);
+    expect(b.find((x) => x.k === 1)!.shift).toBe(7);
+    expect(b.find((x) => x.k === 0)).toMatchObject({ from: '2026-01-05', to: '2026-01-11' });
     const ds3 = buildDataset(recs.filter((r) => !['2026-01-10', '2026-01-11', '2025-12-29'].includes(r.ymd)), ['t.csv']);
-    expect(trendBlocks(ds3, v).find((x) => x.k === 1)!.shift).toBe(14);
+    expect(trendBlocks(ds3, v).find((x) => x.k === 1)!.shift).toBe(7);
   });
   it('T75-06 全日が未取込でも、指定した期間と相手の暦は残る', () => {
     const s = selRange(ds, '2025-12-31', '2026-01-01');
