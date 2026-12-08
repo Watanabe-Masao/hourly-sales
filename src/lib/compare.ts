@@ -80,7 +80,7 @@ export const ratio = (cur: number, base: number | undefined) => (base && base > 
 // 既定は、前日・前週・前の期間＝対応日、選んだ期間＝取得実績（今までと同じ）。表の指定の cpop で選ぶ（表・グラフで共通）
 import type { Node } from './scope';
 import type { Cond } from './cond';
-import { dayStates, recDays } from './coverage';
+import { coversOf, recDays } from './coverage';
 
 export type Pop = 'all' | 'st' | 'pair';
 export const POP_LABEL: Record<Pop, string> = { all: '取得実績', st: '共通店舗', pair: '共通店舗・対応日' };
@@ -167,7 +167,6 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   // 取得できた日が無くても、指定した暦があれば両側を作る（相手の暦を消さない。今の側は空＝並べない、と画面が出す。UI75-09）
   if (c.k === 'off' || !sel.calendar.length) return null;
   const has = storeDays(ds);
-  const ymdIdx = new Map(ds.dates.map((x, i) => [x.ymd, i]));
   const stores = store >= 0 ? [store] : ds.stores.map((_, i) => i);
   const rec = (sts: number[], ds2: number[]) => sts.flatMap((s) => ds2.filter((d) => has.has(s * SD + d)).map((d) => s * SD + d));
   const curYmds = sel.calendar;
@@ -177,9 +176,10 @@ export function cmpSides(ds: Dataset, c: Cmp, sel: DateSelection, store: number,
   const baseStore = c.k === 'store' ? c.store : store;
   type PopInfo = Pick<Sides, 'pop' | 'popAvail' | 'popFall' | 'popAsked' | 'popStores' | 'popCount' | 'dayMap' | 'wdDiff'>;
   const noPop: PopInfo = { pop: null, popAvail: [], popFall: null, popAsked: null, popStores: null, popCount: null, dayMap: null, wdDiff: 0 };
-  // 取り込んだ日：その側の店（店を並べるなら相手の店）のファイルの取得範囲に入る暦の日（coverage.ts。データ全体に日があるかではない。UI77-01）
-  const cov = dayStates(ds).covered;
-  const impOf = (ys: string[], sts: number[]) => ys.filter((y) => { const i = ymdIdx.get(y); return i != null && sts.some((s) => cov.has(s * SD + i)); }).length;
+  // 取り込んだ日：その側の店（店を並べるなら相手の店）のファイルの取得範囲（coversOf の暦の はじめ〜おわり と店のコード）に入る暦の日。
+  // データの日の番号は経由しない（全店に明細の無い日は ds.dates に無いことがある。それでも取り込んだ日。UI77-01・UI77b-01）
+  const covs = coversOf(ds);
+  const impOf = (ys: string[], sts: number[]) => { const codes = new Set(sts.map((x) => ds.stores[x])); return ys.filter((y) => covs.some((c) => codes.has(c.store) && y >= c.from && y <= c.to)).length; };
   const mk = (cur: number[], base: number[], baseNode: Node, pairs: Sides['pairs'], baseYmds: string[] = curYmds, shift: number | null = null, pi: PopInfo = noPop): Sides => ({
     curImp: impOf(curYmds, stores), baseImp: impOf(baseYmds, c.k === 'store' ? [c.store] : stores),
     cmp: c, cur, base, curNode: node, baseNode, curDays: recOf(cur, store), baseDays: recOf(base, baseStore), pairs, curYmds, baseYmds, shift,

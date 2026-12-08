@@ -4,7 +4,7 @@
 //   比べ方（指定した方式・実際の方式）・比べた店×日と日の対応（Sides）・元の集計値・分母・尺度・指標の値・差・増減率・要因・算出の状態・鮮度（どの条件の集計か）
 // 画面は差や増減率を計算し直さない（値の正本は agg.ts の cmpVal、増減率は metrics.ts の diffRate、要因は decompose）。
 import type { Dataset } from '../data/importer';
-import { cmpVal, zero, type Cell, type CmpVal } from './agg';
+import { cmpVal, type Cell, type CmpVal } from './agg';
 import { POP_LABEL, type Sides } from './compare';
 import { decompose, scaled, type M } from './metrics';
 import type { View } from '../state/store';
@@ -39,7 +39,8 @@ export function statusText(st: CmpStatus, curName: string, baseName: string): st
 /** 集計の前に決まる状態（比べる組から）。店・項目を並べるときは、それぞれの側に組があるかだけ */
 export function sidesStatus(s: Sides): CmpStatus {
   if (!s.curImp) return 'no-data';
-  if (s.pop && !s.baseImp) return 'no-base-data';
+  // 相手の側の未取込は、店を並べるとき（相手の店だけが未取込）も見る（UI77b-01）
+  if (!s.baseImp) return 'no-base-data';
   const n = s.popCount;
   if (n && !n.curAll) return 'no-cur';
   if (n && !n.baseAll) return 'no-base';
@@ -55,10 +56,10 @@ export type CmpResult = {
   sides: Sides;
   /** 比べ方：指定した方式と実際の方式（日付の相手のとき） */ asked: Sides['popAsked']; pop: Sides['pop'];
   status: CmpStatus;
-  /** 元の集計値（数量・金額・値引・外税値引。尺度をかける前） */ raw: { cur: Cell; base: Cell };
+  /** 元の集計値（数量・金額・値引・外税値引。尺度をかける前）。null＝集計していない・届いていない・失敗・記録なし（0 にしない。UI77b-02） */ raw: { cur: Cell | null; base: Cell | null };
   /** 分母：記録のある日・店×日 */ den: { curDays: number; baseDays: number; curSD: number; baseSD: number };
   /** 上の数字の尺度：合計か1日平均か（長さの違う期間は、比べるための1日平均） */ scale: 'sum' | 'day'; forced: boolean;
-  /** 尺度をかけた値（cur・base） */ shown: { cur: Cell; base: Cell };
+  /** 尺度をかけた値（cur・base）。raw が null の側は null */ shown: { cur: Cell | null; base: Cell | null };
   /** 選んだ指標の 今・相手・差・増減率 */ val: CmpVal;
   /** 金額の 今・相手・差・増減率（要約に使う） */ amt: CmpVal;
   /** 金額の差の要因（数量の分・単価の分。足すと金額の差。尺度をかけた値で） */ decomp: { qty: M; price: M };
@@ -75,28 +76,29 @@ export const cmpResultKey = (v: Pick<View, 'cmp' | 'cpop' | 'per' | 'metric'>, e
  */
 export function cmpResult(_ds: Dataset, sides: Sides, cur: Cell | null, base: Cell | null, metric: View['metric'], per: 'sum' | 'day', key: string, error?: string | null): CmpResult {
   const s0 = sidesStatus(sides);
-  // 集計の値が届いていない側があれば pending（失敗なら error）。0 で埋めて結果を作らない（UI77-02）。
-  // 組が無い側（記録なし・未取込など）は、集計しないので null のまま（状態は組から決まる）
+  // 値の決まり（UI77-02・UI77b-02）：0 で埋めない。
+  //  ・その側に組（記録のある店×日）が無い：集計しないので null（記録なし・未取込などは状態で書く）
+  //  ・組はあるのに値が無い：集計待ち（pending）。失敗なら error。どちらも null のまま
+  //  ・片方が未取込でも、もう片方の値が届いていなければ pending（届いていない値を 0 にしない）
   const needCur = sides.cur.length > 0, needBase = sides.base.length > 0;
   const missing = (needCur && cur == null) || (needBase && base == null);
-  const st0: CmpStatus = error ? 'error' : missing && s0 === 'ok' ? 'pending' : s0;
-  const rc = cur ?? zero(), rb = base ?? zero();
+  const st0: CmpStatus = error ? 'error' : missing ? 'pending' : s0;
+  const rc: Cell | null = error || !needCur ? null : cur, rb: Cell | null = error || !needBase ? null : base;
   // 上の数字の尺度：選んだ尺度。ただし長さの違う期間（日数が違う）は、比べるための1日平均（そう書く。UI71-01）
   const scale: 'sum' | 'day' = sides.perDay || per === 'day' ? 'day' : 'sum';
-  const sc = (c: Cell, days: number): Cell => { if (scale === 'sum') return c; const f = (x: number) => scaled(x, days, 'day').shown.v ?? 0; return [f(c[0]), f(c[1]), f(c[2]), f(c[3])] as Cell; };
+  const sc = (c: Cell | null, days: number): Cell | null => { if (!c || scale === 'sum') return c; const f = (x: number) => scaled(x, days, 'day').shown.v ?? 0; return [f(c[0]), f(c[1]), f(c[2]), f(c[3])] as Cell; };
   const sCur = sc(rc, sides.curDays), sBase = sc(rb, sides.baseDays);
   const ok = st0 === 'ok';
-  // 記録の無い側は null（記録なし。0 として差を作らない）
-  const a = ok || st0 === 'no-base' || st0 === 'no-base-data' ? sCur : null, b = ok || st0 === 'no-cur' || st0 === 'no-data' ? sBase : null;
-  const status: CmpStatus = ok && !rc[0] && !rc[1] && !rc[2] && !rb[0] && !rb[1] && !rb[2] ? 'net-zero' : st0;
-  const dc = decompose(sBase[0], sBase[1], sCur[0], sCur[1]);
+  const status: CmpStatus = ok && rc && rb && !rc[0] && !rc[1] && !rc[2] && !rb[0] && !rb[1] && !rb[2] ? 'net-zero' : st0;
+  const dc = ok && sCur && sBase ? decompose(sBase[0], sBase[1], sCur[0], sCur[1]) : null;
   return {
     key, sides, asked: sides.popAsked, pop: sides.pop, status,
     raw: { cur: rc, base: rb },
     den: { curDays: sides.curDays, baseDays: sides.baseDays, curSD: sides.cur.length, baseSD: sides.base.length },
     scale, forced: sides.perDay && per !== 'day',
     shown: { cur: sCur, base: sBase },
-    val: cmpVal(a, b, metric), amt: cmpVal(a, b, 'a'),
-    decomp: ok ? { qty: dc.qty, price: dc.price } : { qty: { v: null, why: 'empty' }, price: { v: null, why: 'empty' } },
+    // 値の正本 cmpVal：null の側は「記録なし」（差・率を出さない）
+    val: cmpVal(sCur, sBase, metric), amt: cmpVal(sCur, sBase, 'a'),
+    decomp: dc ? { qty: dc.qty, price: dc.price } : { qty: { v: null, why: 'empty' }, price: { v: null, why: 'empty' } },
   };
 }

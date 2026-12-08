@@ -64,7 +64,7 @@ describe('表とグラフが同じ比較結果（T76-06）', () => {
       }
       // 日・週・月で、比べる組と元の集計値は変わらない
       expect(new Set(results.map((x) => x.s.cur.join() + '|' + x.s.base.join())).size).toBe(1);
-      expect(new Set(results.map((x) => x.r.raw.cur.join() + '|' + x.r.raw.base.join())).size).toBe(1);
+      expect(new Set(results.map((x) => x.r.raw.cur?.join() + '|' + x.r.raw.base?.join())).size).toBe(1);
     });
   }
   it('審査の例の数字：取得実績 600→330（−45%）、共通店舗 300→330（＋10%）', async () => {
@@ -206,7 +206,7 @@ describe('複数の商品・時間帯・値引・返品・欠けがあっても�
       await expect(q7(tableSql(ds7, v))).resolves.toBeDefined();
     }
   });
-  it('T77-06 新しく売れた行と、今は売れていない行を対称に扱う：行の差の合計＝全体の差', async () => {
+  it('T77-06 新しく売れた行と、相手にのみ明細がある行を対称に扱う：行の差の合計＝全体の差', async () => {
     // 前週 みかん100・りんご80、今週 みかん120・いちご50 → 行の差 ＋20・−80・＋50 ＝ −10
     const mk = (id: number, a: number): [number, Cell] => [id, [1, a, 0, 0] as Cell];
     const cur = new Map([mk(0, 120), mk(2, 50)]), base = new Map([mk(0, 100), mk(1, 80)]);
@@ -214,5 +214,44 @@ describe('複数の商品・時間帯・値引・返品・欠けがあっても�
     expect(rows.map((r) => r.id).sort()).toEqual([0, 1, 2]);
     const sum = rows.reduce((s, r) => s + cmpVal(cur.get(r.id), base.get(r.id), 'a').diff.v!, 0);
     expect(sum).toBe(-10);
+  });
+});
+
+describe('UI77b の受入', () => {
+  const R = (store: string, ymd: string, a: number): Rec => ({ store, ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'], hours: [{ h: 10, q: 1, a, d: 0 }] });
+  it('T77b-01 両方の店がファイルを取り込んでいて、全店に明細の無い日（データの日の一覧にも無い）は記録なし', () => {
+    // 01店・05店とも 12/1〜12/3 のファイル。12/2 はどちらの店も明細なし
+    const d = buildDataset([R('01', '2025-12-01', 100), R('01', '2025-12-03', 120), R('05', '2025-12-01', 200), R('05', '2025-12-03', 220)], ['t.csv']);
+    d.cover = [{ store: '01', from: '2025-12-01', to: '2025-12-03', file: 'a.csv', h0: 9, h1: 20 }, { store: '05', from: '2025-12-01', to: '2025-12-03', file: 'b.csv', h0: 9, h1: 20 }];
+    expect(d.dates.some((x) => x.ymd === '2025-12-02')).toBe(false);
+    const s = cmpSides(d, parseCmp('day'), selRange(d, '2025-12-02', '2025-12-02'), -1, ROOT)!;
+    expect(sidesStatus(s)).toBe('no-cur');
+    // 取得範囲の外（12/4）は全日未取込
+    expect(sidesStatus(cmpSides(d, parseCmp('day'), selRange(d, '2025-12-04', '2025-12-04'), -1, ROOT)!)).toBe('no-data');
+  });
+  it('T77b-02 店を並べるとき、相手の店だけが未取込なら、相手の側の全日未取込', () => {
+    const d = buildDataset([R('01', '2025-12-01', 100), R('01', '2025-12-02', 100), R('05', '2025-12-01', 200)], ['t.csv']);
+    d.cover = [{ store: '01', from: '2025-12-01', to: '2025-12-02', file: 'a.csv', h0: 9, h1: 20 }, { store: '05', from: '2025-12-01', to: '2025-12-01', file: 'b.csv', h0: 9, h1: 20 }];
+    const s = cmpSides(d, parseCmp('st:1'), selRange(d, '2025-12-02', '2025-12-02'), 0, ROOT)!;
+    expect(sidesStatus(s)).toBe('no-base-data');
+  });
+  it('T77b-03 未集計・失敗のとき、元の集計値と尺度をかけた値も null（0 を持たない）', () => {
+    const s = cmpSides(ds, parseCmp('wk'), selRange(ds, '2025-12-08', '2025-12-14'), -1, ROOT)!;
+    const p = cmpResult(ds, s, [1, 100, 0, 0] as Cell, null, 'a', 'day', '');
+    expect(p.status).toBe('pending');
+    expect([p.raw.base, p.shown.base]).toEqual([null, null]);
+    const e = cmpResult(ds, s, [1, 100, 0, 0] as Cell, [1, 80, 0, 0] as Cell, 'a', 'sum', '', 'x');
+    expect([e.raw.cur, e.raw.base, e.shown.cur, e.shown.base]).toEqual([null, null, null, null]);
+  });
+  it('T77b-04 相手の側が未取込でも、今の側の値が届いていなければ pending（0 にしない）', () => {
+    // 取得実績で比べる（今の側には組がある）。前日 11/30 は未取込
+    const s = cmpSides(ds, parseCmp('day'), selRange(ds, '2025-12-01', '2025-12-01'), -1, ROOT, 'all')!;
+    expect(sidesStatus(s)).toBe('no-base-data');
+    const r = cmpResult(ds, s, null, null, 'a', 'sum', '');
+    expect(r.status).toBe('pending');
+    expect([r.raw.cur, r.shown.cur, r.amt.cur.v]).toEqual([null, null, null]);
+    // 届けば、記録のある側の値は出し、状態は相手の側の全日未取込
+    const r2 = cmpResult(ds, s, [1, 100, 0, 0] as Cell, null, 'a', 'sum', '');
+    expect([r2.status, r2.amt.cur.v, r2.amt.base.v]).toEqual(['no-base-data', 100, null]);
   });
 });

@@ -453,7 +453,7 @@ function Main({ onImport }: { onImport: () => void }) {
               {v.store < 0 && !storeMix(base.sides).sameDays && (base.sides.pop !== 'all' || storeMix(base.sides).same) ? `・${mixNote(ds, storeMix(base.sides))}` : ''}
               {/* 要約は比較結果の正本（base.res）から読む。差・要因を画面で計算し直さない（lib/cmpres.ts） */}
               {base.res.status === 'net-zero' ? `・${statusText('net-zero', '', '')}` : <>　金額の差{base.res.scale === 'day' ? '（1日平均）' : ''} <b>{base.res.amt.diff.v == null ? '—' : sgnMoney(base.res.amt.diff.v, v.unit)}</b>
-              {base.res.forced ? <>（日数が違うので、差の列も1日平均です。今 {money(base.res.shown.cur[1], v.unit)}・相手 {money(base.res.shown.base[1], v.unit)}）</>
+              {base.res.forced ? <>（日数が違うので、差の列も1日平均です。今 {base.res.amt.cur.v == null ? '—' : money(base.res.amt.cur.v, v.unit)}・相手 {base.res.amt.base.v == null ? '—' : money(base.res.amt.base.v, v.unit)}）</>
                 : base.res.decomp.qty.v != null && base.res.decomp.price.v != null
                   ? <>（数量で {sgnMoney(base.res.decomp.qty.v, v.unit)}・単価で {sgnMoney(base.res.decomp.price.v, v.unit)}。単価の分には、商品の組み合わせの変化も入ります）</>
                   : <>（数量と単価には分けられません：{WHY_LONG[base.res.decomp.qty.why!]}）</>}。「差」の見出しで落ちた順・伸びた順</>}</>

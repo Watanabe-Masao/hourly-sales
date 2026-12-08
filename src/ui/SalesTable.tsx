@@ -3,7 +3,7 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { metricScale, shownCell } from '../lib/metrics';
-import { cmpDiffVal, cmpVal, colLabelOf, sortRows, metricVal, withBaseRows, type TableData, type Cell } from '../lib/agg';
+import { cmpDiffVal, cmpVal, colLabelOf, sortRows, metricVal, withBaseRows, zero, type TableData, type Cell } from '../lib/agg';
 import { hn, hRange } from '../lib/period';
 import { cellMain, cellSub, fmtInt, fmtQty, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
@@ -67,7 +67,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const gsize = useMemo(() => new Map((ds.groups ?? []).map((g) => [g.id, g.members.length])), [ds]);
   const swallowed = () => swipe.swallowed() || lp.fired();
 
-  // 並べているときは、今の行と相手の行の和集合（相手だけにある行＝今は売れていない行も出す。差の列の合計が全体の差と合う。UI77-05）
+  // 並べているときは、今の行と相手の行の和集合（相手の側にだけ明細がある行も出す。差の列の合計が全体の差と合う。UI77-05）
   const rowsAll = useMemo(() => withBaseRows(data.rows, base), [data.rows, base]);
   const onlyBase = useMemo(() => new Set(rowsAll.filter((r) => !data.rows.includes(r)).map((r) => r.id)), [rowsAll, data.rows]);
   const sorted = useMemo(() => sortRows(ds, v, rowsAll, base?.rows, base?.cur), [ds, v, rowsAll, base]);
@@ -136,6 +136,8 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
     const c = shown(c0, k);
     const ox = k != null && outH(k);
     // 数量・金額が 0 でも、値引があれば空欄にしない（値引だけの明細を見落とさない）
+    // 相手にのみ明細がある行の合計のマス：今は 0 として、増減率（−100% など）を出す（差の列と同じ cmpVal。UI77b）
+    if (k == null && rowId != null && onlyBase.has(rowId) && base) return <td key="t" className="n" tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}><span className="mut">0</span>{dl(zero(), rowId)}</td>;
     if (!c || (!c[0] && !c[1] && !c[2])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
@@ -212,7 +214,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
                     )}
                     <span className="tx">{name}{lvl === 3 && gn ? <small className="gmk" title={`${gn}つの商品をまとめた単品`}>まとめ {gn}</small> : lvl === 3 && code ? <small>{code}</small> : null}</span>
                     {r.ex && <i className="exg">除外</i>}
-                    {onlyBase.has(r.id) && <i className="exg" title="並べる相手では売れていて、今の範囲では売れていない行">今は売れていない</i>}
+                    {onlyBase.has(r.id) && <i className="exg" title="並べる相手の側にだけ明細がある行（今の側には明細がありません）">相手にのみ明細あり</i>}
                     {mg && lvl === 3 && (
                       <button className="ck2 mk2" aria-pressed={picked.has(r.id)} aria-label={`${name}をまとめる商品に選ぶ`}
                         onClick={(e) => { e.stopPropagation(); pick(r.id); }}>
