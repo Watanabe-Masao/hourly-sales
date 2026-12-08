@@ -882,3 +882,9 @@ button { font: inherit; color: inherit; }
 .gbr .t i.neg { background: var(--mut); }
 .gbhr .c .bx.neg, .sobs.mk .bx.neg { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); border-radius: 2px; }
 .gbn.neg { color: var(--ink); }
+
+/* 重ねられない棒（内訳か全体にマイナス）：斜線。推移の小さな棒のマイナス。売り切れの帯のマイナスの時台 */
+.gbb .b.ox { background: repeating-linear-gradient(135deg, var(--gb0) 0 3px, transparent 3px 6px); }
+.mv .sp i.neg { background: var(--mut); }
+.sobs.mk .bx i.n { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }
+.stb .str.neg { background: var(--mut); }

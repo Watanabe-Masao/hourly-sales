@@ -11,14 +11,16 @@ import { reach } from '../../lib/scope';
 import { hasNeg, pctTxt, shareOk } from '../../lib/net';
 
 /**
- * 帯に付ける印：売上の30%・50%・80%に届く時台（at：位置 → 届いた割合。同じ時台に2つ届くこともある）と、最後に売れた時台（last。無ければ -1）。
- * マイナスを含む並びでは、30・50・80% は出さない（at は空。lib/net.ts）。最後に売れた時台は、プラスの最後の時台
+ * 帯に付ける印：30%・50%・80%に届く時台（at：位置 → 届いた割合。同じ時台に2つ届くこともある）と、最後に売れた時台（last。無ければ -1）。
+ *  ・30・50・80% は、選んでいる数字（vals：金額か数量）で数える。マイナスを含む並びでは出さない（at は空。lib/net.ts）
+ *  ・最後に売れた時台は、いつも数量（qty）で決める：その時台の差し引き数量がプラスの、最後の時台（lib/lastsale.ts と同じ決まり）。
+ *    金額と数量を切り替えても × は動かない（PR #66 レビュー R66-03）
  */
-export function marksOf(vals: number[]): { at: Map<number, number[]>; last: number } {
+export function marksOf(vals: number[], qty: number[] = vals): { at: Map<number, number[]>; last: number } {
   const at = new Map<number, number[]>();
   for (const p of [30, 50, 80]) { const k = reach(vals, p / 100); if (k != null) at.set(k, [...(at.get(k) ?? []), p]); }
   let last = -1;
-  vals.forEach((x, k) => { if (x > 0) last = k; });
+  qty.forEach((x, k) => { if (x > 0) last = k; });
   return { at, last };
 }
 
@@ -50,6 +52,7 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
   const g = useRef<{ i0: number; x: number; y: number; on: boolean; id: number } | null>(null);
   // 値は差し引きのまま。マイナスは 0 の線から下に描く（0 に置きかえると、棒の値の和が表の合計と合わなくなる）
   const vals = Array.from({ length: n }, (_, i) => value(i));
+  const oxN = over ? vals.filter((x, i) => { const ov = over(i); return ov !== 0 && !(x > 0 && ov >= 0 && ov <= x); }).length : 0;
   const top = niceMax(Math.max(0, ...vals)), lo = Math.min(0, ...vals), bot = lo < 0 ? -niceMax(-lo) : 0;
   const span = top - bot, z = (-bot / span) * 100; // 0 の線の高さ（%）
   let pk = -1;
@@ -96,10 +99,14 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
           aria-valuetext={peek != null ? `${tick(peek) || peek + 1} ${cap(vals[peek])}` : '未選択（左右の矢印で読む、Enter でその範囲に絞る）'}
           onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)} onKeyDown={key}>
           {vals.map((x, i) => {
-            const o = over && x > 0 ? Math.max(0, Math.min(x, over(i))) : null;
+            // 重ねる：内訳がその棒の中に収まるときだけ（棒がプラスで、内訳が 0〜棒の値）。
+            // 内訳にマイナスがある・内訳が棒より大きい（ほかの内訳のマイナスで棒が小さくなった）時台は重ねず、印を付ける（R66-04）
+            const ov = over ? over(i) : null;
+            const o = ov != null && x > 0 && ov >= 0 && ov <= x ? ov : null;
+            const ox = ov != null && ov !== 0 && o == null;
             const h = (Math.abs(x) / span) * 100;
             return (
-              <span key={i} className={'b' + (x < 0 ? ' neg' : '') + (lit(i) && o == null ? '' : ' soft') + (peek === i ? ' pk' : '')} style={{ height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` }}>
+              <span key={i} className={'b' + (x < 0 ? ' neg' : '') + (lit(i) && o == null && !ox ? '' : ' soft') + (ox ? ' ox' : '') + (peek === i ? ' pk' : '')} style={{ height: `${h}%`, bottom: `${x < 0 ? z - h : z}%` }}>
                 {o != null && x > 0 && <i className={lit(i) ? '' : 'soft'} style={{ height: `${(o / x) * 100}%` }} />}
                 {i === pk && o == null && <b className={i < 2 ? 'l' : i > n - 3 ? 'r' : ''}>{cap(x)}</b>}
               </span>
@@ -108,6 +115,7 @@ export function Bars({ n, value, over, on, tick, mark, yfmt, unit, cap, peek, on
         </div>
       </div>
       <div className="gbx" aria-hidden="true">{vals.map((_, i) => <span key={i} className={mark?.(i) || ''}><em>{tick(i)}</em></span>)}</div>
+      {oxN > 0 && <p className="gbn neg">斜線の棒（{oxN}本）は、内訳か全体にマイナス（返品など）があるため、選んだ項目を重ねていません</p>}
     </div>
   );
 }
@@ -119,7 +127,7 @@ export function RankBars({ rows, total, amount, onPick, max = 40 }: {
   const top = Math.max(1e-9, ...rows.map((r) => Math.abs(r.v))), rest = rows.slice(max);
   // 割合：中にマイナスの行があれば、どの行も出さない（分母の合計が差し引きなので、100% を超える。lib/net.ts）
   const neg = hasNeg(rows.map((r) => r.v));
-  const pct = (x: number) => (neg ? '—' : pctTxt(shareOk(x, total)));
+  const pct = (x: number) => pctTxt(shareOk(x, total, !neg));
   return (
     <ul className="gbr">
       {rows.slice(0, max).map((r) => (
@@ -163,7 +171,7 @@ export function HeatRows({ hours, rows, hl, onPick, note, amount, expand, head =
   const scrubbed = useRef(false);
   // 濃さ：行の中のいちばん大きい値に対する割合。マイナスのマスは濃さを付けず、斜線の印にする（0 と見分ける）
   const share = rows.map((r) => { const m = Math.max(0, ...r.vals) || 1; return r.vals.map((x) => (x > 0 ? x / m : 0)); });
-  const marks = rows.map((r) => marksOf(r.vals));
+  const marks = rows.map((r) => marksOf(r.vals, r.q));
   const cols = `minmax(64px, 88px) repeat(${hours.length}, minmax(0, 1fr)) 44px`;
   const at = (x: number, y: number) => {
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-c]');
@@ -246,12 +254,12 @@ export function MoveList({ rows, onPick, max = 30 }: {
   return (
     <ul className="gbm">
       {rows.slice(0, max).map((r) => {
-        const top = Math.max(1e-9, ...r.w), n = Math.abs(r.m.streak);
+        const top = Math.max(1e-9, ...r.w.map(Math.abs)), n = Math.abs(r.m.streak);
         return (
           <li key={r.id}>
             <button onClick={() => onPick(r.id, r.name)} aria-label={`${r.name}：${r.say}${n >= 2 ? `、${n}週続けて${r.m.diff > 0 ? '伸びている' : '下がっている'}` : ''}。押すと中へ`}>
               <span className="n">{r.name}</span>
-              <span className="sp" aria-hidden="true">{r.w.map((x, i) => <i key={i} style={{ height: `${Math.max(4, (Math.max(0, x) / top) * 100)}%` }} />)}</span>
+              <span className="sp" aria-hidden="true">{r.w.map((x, i) => <i key={i} className={x < 0 ? 'neg' : ''} style={{ height: `${Math.max(4, (Math.abs(x) / top) * 100)}%` }} />)}</span>
               {r.main}
               <em>{r.sub}<small>{n >= 2 ? `${n}週続けて` : '　'}</small></em>
             </button>

@@ -2,6 +2,7 @@
 //  ・列が日別（5日以上）→ 日ごとの構成比（100% の柱）
 //  ・列が店舗（全店・2店以上）→ 店舗比較（構成の棒＋時間帯の形）
 //  ・商品（20件以上）→ 構成比／ABC／値引 を切り替え
+import { shapeOk } from '../lib/net';
 import { useMemo, useRef } from 'react';
 import { useSql } from '../data/useSql';
 import { useApp, LV } from '../state/store';
@@ -95,7 +96,7 @@ export function Band({ data, colors, onTap, onPeek, onCell }: {
 
 function AbcView({ items, on, onPick }: { items: { id: number; v: number }[]; on: string | null; onPick: (k: 'A' | 'B' | 'C') => void }) {
   const key = items.map((x) => x.id + ':' + Math.round(x.v)).join(',');
-  const { cum, nA, nB, N } = useMemo(() => abcOf(items), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { cum, nA, nB, N, out } = useMemo(() => abcOf(items), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (N < 2) return null;
   const W = 340, L = 30, R = 6, T0 = 6, B = 18, Ht = 130, x = (i: number) => L + ((W - L - R) * i) / (N - 1), y = (c: number) => T0 + (Ht - T0 - B) * (1 - c);
   const st = Math.max(1, Math.ceil(N / 300));
@@ -116,13 +117,15 @@ function AbcView({ items, on, onPick }: { items: { id: number; v: number }[]; on
         {[0, 0.5, 1].map((p) => <text key={p} x={x((N - 1) * p)} y={Ht - 4} textAnchor={p === 0 ? 'start' : p === 1 ? 'end' : 'middle'} className="tax">{p === 1 ? N + '品' : Math.round(N * p)}</text>)}
       </svg>
       <p className="cxn">{N}品のうち<b>上位{nA}品（{((nA / N) * 100).toFixed(0)}%）で売上の8割</b>。A＝欠品させない、C＝棚を絞る候補。</p>
+      <p className="cxn">差し引きの売上がプラスの商品で分けています{out > 0 ? `（0円以下の${out}品は対象外）` : ''}。</p>
     </>
   );
 }
 
 function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string][][] }; rows: TableData['rows']; onPick: (id: number) => void }) {
   const dsAll = useApp((s) => s.ds)!;
-  const its = rows.map((r) => [r.id, r.t[1], discRate(r.t)] as const).filter((x): x is readonly [number, number, number] => x[1] > 0 && x[2] != null).sort((a, b) => b[1] - a[1]).slice(0, 300);
+  const all = rows.map((r) => [r.id, r.t[1], discRate(r.t)] as const).filter((x): x is readonly [number, number, number] => x[1] > 0 && x[2] != null).sort((a, b) => b[1] - a[1]);
+  const its = all.slice(0, 300);
   if (its.length < 2) return <p className="cxn">値引のある商品がありません</p>;
   // 部門をたどる
   const dept = (id: number) => { let x = id; for (let l = 3; l > 0; l--) x = ds.levels[l][x][1]; return x; };
@@ -145,7 +148,7 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
       <svg className="tsv" viewBox={`0 0 ${W} ${Ht}`} role="group" aria-label="値引率と売上">
         {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="tg" /><text x={L - 3} y={y(t) + 3} textAnchor="end" className="tax">{yl(t)}</text></g>)}
         {[0, 0.1, 0.2, 0.3, 0.4, 0.5].filter((r) => r <= mr + 1e-9).map((r) => <g key={r}><line x1={x(r)} x2={x(r)} y1={T} y2={Ht - B} className="tg" /><text x={x(r)} y={Ht - 5} textAnchor={r === 0 ? 'start' : Math.abs(r - mr) < 1e-9 ? 'end' : 'middle'} className="tax">{Math.round(r * 100)}%</text></g>)}
-        {its.map(([id, a, r]) => <circle key={id} cx={x(r)} cy={y(a)} r={4.5} fill={dcol(dept(id))} fillOpacity={0.85} stroke="var(--zone)" strokeWidth={1.2} pointerEvents="none" />)}
+        {its.map(([id, a, r]) => <circle key={id} cx={x(r)} cy={y(a)} r={4.5} fill={dcol(dept(id))} fillOpacity={0.85} stroke={r > mr ? 'var(--ink)' : 'var(--zone)'} strokeWidth={r > mr ? 1.8 : 1.2} pointerEvents="none" />)}
         {/* 当たり判定は見た目より大きく（小さい点でも押せるように）。キーボードで止まるのは売上の上位30まで */}
         {its.map(([id, a, r], i) => (
           <circle key={'h' + id} cx={x(r)} cy={y(a)} r={11} fill="transparent" className="dpt"
@@ -154,6 +157,7 @@ function DiscView({ ds, rows, onPick }: { ds: { levels: [string, number, string]
       </svg>
       <div className="cxleg">{deps.map((d) => <span key={d}><i style={{ background: dcol(d) }} />{ds.levels[0][d][0]}</span>)}</div>
       <p className="cxn">右へ行くほど値引に頼って売れている。左上＝値引なしで売れる強い商品。縦は売上（千円・対数の目盛り）。</p>
+      <p className="cxn">{all.length > its.length ? `売上の上位${its.length}品を表示（全${all.length}品）。` : `${its.length}品を表示。`}{its.some((z) => z[2] > mr) ? `横軸は${Math.round(mr * 100)}%まで。それより高い${its.filter((z) => z[2] > mr).length}品は右端に寄せています（白い縁）。` : ''}差し引きの売上がプラスで、値引率を出せる商品だけです。</p>
     </>
   );
 }
@@ -162,35 +166,43 @@ function StoreView({ data, top, val }: { data: TableData; top: { id: number; c: 
   const ds = useApp((s) => s.ds)!;
   const v = useApp((s) => s.v);
   const ks = data.colKeys, live = data.rows.filter((r) => !r.ex);
-  const tot = ks.map((k) => live.reduce((a, r) => a + val(r.c.get(k)), 0)), mx = Math.max(1, ...tot);
+  // 店の合計は差し引き（表と同じ）。val はマイナスを 0 にするので使わない
+  const raw = (c: { 0: number; 1: number } | undefined) => (c ? (v.metric === 'q' ? c[0] : c[1]) : 0);
+  const tot = ks.map((k) => live.reduce((a, r) => a + raw(r.c.get(k)), 0)), mx = Math.max(1, ...tot.map(Math.abs));
+  const negIn = ks.map((k) => live.some((r) => raw(r.c.get(k)) < 0));
   // 店ごとの時間帯の形（各店の1日＝100%）
   const node = v.path.length ? nodeWhere([v.path.length - 1, v.path[v.path.length - 1]]) : [];
   const w = [datesW(viewDays(ds, v)), ...node, ...selWhere(v.sel), ...exWhere(ds, effectiveEx(ds, v))];
   const q = useSql([`SELECT store, h, sum(a)::DOUBLE AS a FROM facts WHERE ${w.join(' AND ')} GROUP BY 1, 2`], ([r]) => r);
   const hs = ds.hours, NH = hs.length;
+  // 時間帯の形（各店の1日＝100%）：マイナスの時台がある店は、形を出さない（lib/net.ts）
   const sh = ks.map((k) => {
     const a = hs.map((h) => Number(q.data?.find((z) => Number(z.store) === k && Number(z.h) === h)?.a || 0));
-    const t = a.reduce((p, x) => p + x, 0) || 1;
+    if (!shapeOk(a)) return null;
+    const t = a.reduce((p, x) => p + x, 0);
     return a.map((x) => x / t);
   });
-  const my = Math.max(0.01, ...sh.flat()) * 1.1;
+  const okSh = sh.filter((r): r is number[] => r != null);
+  const my = Math.max(0.01, ...okSh.flat()) * 1.1;
   const W = 340, L = 30, R = 6, T = 6, B = 18, Ht = 120, x = (k: number) => L + ((W - L - R) * k) / Math.max(1, NH - 1), y = (u: number) => T + (Ht - T - B) * (1 - u / my);
   const out = (h: number) => v.h1 != null && v.h2 != null && (h < v.h1 || h > v.h2);
   let note: React.ReactNode = null;
-  if (q.data && sh.length >= 2) {
-    const d = hs.map((_, k) => sh[0][k] - sh[1][k]), a = d.indexOf(Math.max(...d)), b = d.indexOf(Math.min(...d));
+  if (q.data && sh.length >= 2 && sh[0] && sh[1]) {
+    const s0 = sh[0], s1 = sh[1];
+    const d = hs.map((_, k) => s0[k] - s1[k]), a = d.indexOf(Math.max(...d)), b = d.indexOf(Math.min(...d));
     note = <>{ds.stores[ks[0]]}店は<b>{hn(hs[a])}</b>、{ds.stores[ks[1]]}店は<b>{hn(hs[b])}</b>の割合が相手より高い</>;
   }
   return (
     <>
       <div className="stw">{ks.map((k, i) => {
         const vs = top.map((g) => val(data.rows.find((r) => r.id === g.id)?.c.get(k)));
-        const oth = Math.max(0, tot[i] - vs.reduce((a, b) => a + b, 0));
+        // 構成の帯：店の中にマイナスの項目があれば、帯を分けず、差し引きの長さだけを出す
+        const oth = negIn[i] ? 0 : Math.max(0, tot[i] - vs.reduce((a, b) => a + b, 0));
         return (
           <div key={k} className="stb">
             <span className="stn"><i style={{ background: STC[i % STC.length] }} />{ds.stores[k]}店</span>
             <span className="stv">{money(tot[i], v.unit)}</span>
-            <span className="str" style={{ width: `${((tot[i] / mx) * 100).toFixed(1)}%` }}>{vs.map((z, j) => (z > 0 ? <i key={j} style={{ flex: z, background: top[j].c }} /> : null))}{oth > 0 && <i style={{ flex: oth, background: OTHER }} />}</span>
+            <span className={'str' + (negIn[i] ? ' neg' : '')} style={{ width: `${((Math.abs(tot[i]) / mx) * 100).toFixed(1)}%` }}>{!negIn[i] && vs.map((z, j) => (z > 0 ? <i key={j} style={{ flex: z, background: top[j].c }} /> : null))}{oth > 0 && <i style={{ flex: oth, background: OTHER }} />}</span>
           </div>
         );
       })}</div>
@@ -200,10 +212,11 @@ function StoreView({ data, top, val }: { data: TableData; top: { id: number; c: 
         {[0, 0.5, 1].map((u) => <g key={u}><line x1={L} x2={W - R} y1={y(my * u)} y2={y(my * u)} className="tg" /><text x={L - 3} y={y(my * u) + 3} textAnchor="end" className="tax">{(my * u * 100).toFixed(0)}%</text></g>)}
         {hs.map((h, k) => (k % 2 ? null : <text key={h} x={x(k)} y={Ht - 4} textAnchor="middle" className="tax">{h}</text>))}
         {hs.map((h, k) => (out(h) ? <rect key={'o' + h} x={x(k) - (W - L - R) / Math.max(1, NH - 1) / 2} y={T} width={(W - L - R) / Math.max(1, NH - 1)} height={Ht - T - B} fill="rgba(139,149,173,.08)" /> : null))}
-        {q.data && sh.map((r, i) => <polyline key={i} points={r.map((u, k) => `${x(k)},${y(u)}`).join(' ')} fill="none" stroke={STC[i % STC.length]} strokeWidth={2} strokeLinejoin="round" />)}
+        {q.data && sh.map((r, i) => (r ? <polyline key={i} points={r.map((u, k) => `${x(k)},${y(u)}`).join(' ')} fill="none" stroke={STC[i % STC.length]} strokeWidth={2} strokeLinejoin="round" /> : null))}
       </svg>
       <div className="cxleg">{ks.map((k, i) => <span key={k}><i style={{ background: STC[i % STC.length] }} />{ds.stores[k]}店</span>)}</div>
       {note && <p className="cxn">{note}</p>}
+      {(negIn.some(Boolean) || (q.data && sh.some((r) => r == null))) && <p className="cxn">マイナス（返品など）のある店は、構成の帯{q.data && sh.some((r) => r == null) ? '・時間帯の形' : ''}を出していません（灰色の帯は差し引きの合計）。</p>}
     </>
   );
 }

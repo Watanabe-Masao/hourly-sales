@@ -75,9 +75,10 @@ export function StockoutB({ init, onChange, onClose, onOpenCell }: {
         for (const r of flag.values()) hits.push({ st, d: day, i: r.i, L: r.L, ex: r.ex, yen: r.yen });
         // その日に売れた単品すべて（疑いの無いものも並べる）
         for (const [i, hs] of dm) {
+          // 画面に出す数量は差し引き（表と同じ）。推定（soCalc）は、プラスの時台の数量を使う（別の数字。lib/stockout.ts）
           let qq = 0, aa = 0, L = -1;
-          hs.forEach(([x, y], k) => { aa += y; if (x > 0) { qq += x; L = k; } });
-          if (qq <= 0 || L < 0) continue;
+          hs.forEach(([x, y], k) => { aa += y; qq += x; if (x > 0) L = k; });
+          if (L < 0) continue;
           const f = flag.get(i);
           rows.push({ kind: 'day', st, i, q: qq, a: aa, ex: f?.ex ?? 0, yen: f?.yen ?? 0, ref: f?.ref, L, C, hq: hs.map(([x]) => x) });
         }
@@ -355,7 +356,7 @@ function HourStrip({ hours, hq, L, C, bad, axis = true }: { hours: number[]; hq:
       <span className="sobs mk" aria-hidden="true">{hours.map((h, k) => (
         <span key={h} className="c">
           <span className="bx">
-            {k > C ? <i className="z" /> : k > L ? <i className={bad ? 'x' : ''} /> : hq[k] > 0 ? <i className="s" style={{ opacity: (0.3 + 0.7 * (hq[k] / mx)).toFixed(2) }} /> : <i />}
+            {k > C ? <i className="z" /> : hq[k] < 0 ? <i className="n" /> : k > L ? <i className={bad ? 'x' : ''} /> : hq[k] > 0 ? <i className="s" style={{ opacity: (0.3 + 0.7 * (hq[k] / mx)).toFixed(2) }} /> : <i />}
             {k === L && <b>×</b>}
           </span>
           <u>{mk.at.get(k)?.map((p) => <s key={p}>{p}</s>)}</u>

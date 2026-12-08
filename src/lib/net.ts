@@ -13,8 +13,15 @@ export const shapeOk = (vals: readonly number[]): boolean => vals.every((x) => x
 /** 並びにマイナスがあるか */
 export const hasNeg = (vals: readonly number[]): boolean => vals.some((x) => x < 0);
 
-/** 割合（a ÷ b）。b がプラスで、a・b ともマイナスでないときだけ。出せなければ null */
-export const shareOk = (a: number, b: number): number | null => (b > 0 && a >= 0 ? a / b : null);
+/**
+ * 構成比（a ÷ b）。出せなければ null。
+ * 分子と分母だけでは決められない（A 100円・B −50円 なら、合計 50円に対して A は 200%）。
+ * partsOk に「分母を作る項目（同じ分け方の項目すべて）にマイナスが無いか」を必ず渡す。呼ぶ側が省けないよう、引数にしている
+ */
+export const shareOk = (a: number, b: number, partsOk: boolean): number | null => (partsOk && b > 0 && a >= 0 && a <= b ? a / b : null);
+
+/** 単価（金額 ÷ 数量）。数量が 0 以下なら出さない */
+export const unitPrice = (q: number, a: number): number | null => (q > 0 ? a / q : null);
 
 /** 割合の文字（10% 未満は小数1桁）。出せなければ「—」 */
 export const pctTxt = (r: number | null): string => (r == null ? '—' : `${(r * 100).toFixed(r < 0.1 ? 1 : 0)}%`);

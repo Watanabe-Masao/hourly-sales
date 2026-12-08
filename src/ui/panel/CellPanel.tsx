@@ -23,7 +23,7 @@ import { useBack } from '../useBack';
 import { BACK } from '../../lib/back';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
 import { HeatDrill, discRow, halfOf } from './HeatDrill';
-import { hasNeg, pctTxt, shapeOk, shareOk, NEG_NOTE } from '../../lib/net';
+import { hasNeg, pctTxt, shapeOk, shareOk, unitPrice, NEG_NOTE } from '../../lib/net';
 import { discAmt, discPct, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -174,15 +174,17 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
     : { c: sumAt(serD, dsc.dates), t: dText(ds, dsc.dates) + (hk ? '・' + hlName : '') };
 
   // ---- KPI
-  const sh = (a: Cell, b: Cell) => { const r = shareOk(a[1], b[1]); return r == null ? '—' : (r * 100).toFixed(r < 0.01 ? 2 : 1) + '%'; };
+  // 構成比：分母を作る同じ階層の項目にマイナスがあれば出さない（lib/net.ts）
+  const sh = (a: Cell, b: Cell, ok: boolean) => { const r = shareOk(a[1], b[1], ok); return r == null ? '—' : (r * 100).toFixed(r < 0.01 ? 2 : 1) + '%'; };
+  const kidsOk = !hasNeg([...data.kidsH.values()].map((H) => sumAt(H, hIdx)[1]));
   const r = discRate(c);
   const kp: [string, ReactNode][] = [
-    ['金額', money(c[1], v.unit)], ['数量', <>{fmtInt(c[0])}<small>点</small></>], ['単価', c[0] ? <>{fmtInt(c[1] / c[0])}<small>円</small></> : '—'],
+    ['金額', money(c[1], v.unit)], ['数量', <>{fmtInt(c[0])}<small>点</small></>], ['単価', unitPrice(c[0], c[1]) != null ? <>{fmtInt(unitPrice(c[0], c[1])!)}<small>円</small></> : '—'],
     ['値引', <>{money(c[2] ? -c[2] : 0, v.unit)}<small>{r != null ? ` ${(r * 100).toFixed(1)}%` : ''}</small></>],
   ];
-  if (hk) kp.push([`${nodeName(ds, dsc.node)}内の比率`, sh(c, data.cell)]);
-  else if (dsc.node[0] > 0) kp.push([`${nodeName(ds, parentOf(ds, dsc.node))}内の比率`, sh(c, data.parT)]);
-  if (hk || dsc.node[0] >= 0) kp.push(['全体比', sh(c, data.allT)]);
+  if (hk) kp.push([`${nodeName(ds, dsc.node)}内の比率`, sh(c, data.cell, kidsOk)]);
+  else if (dsc.node[0] > 0) kp.push([`${nodeName(ds, parentOf(ds, dsc.node))}内の比率`, sh(c, data.parT, data.parOk)]);
+  if (hk || dsc.node[0] >= 0) kp.push(['全体比', sh(c, data.allT, hk ? kidsOk && data.allOk : data.allOk)]);
 
   // ---- 表と範囲がずれたとき：表に反映／表で開く
   const moved = !sameArr(sc.hours, orig.hours) || !sameArr(sc.dates, orig.dates);
@@ -234,7 +236,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 
   // 1つのグラフは1つの問いに答える。時間帯・内訳・日別・推移を切り替え、棒は一色、目盛りは1つ
   // 内訳：差し引きのまま（マイナスも行に残す。0 の行は出さない）。並びは多い順（マイナスは最後）
-  const kids = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], v: sumAt(H, hIdx)[mi], H })).filter((x) => x.v !== 0).sort((a, b) => b.v - a.v) : [];
+  const kids = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], v: sumAt(H, hIdx)[mi], H })).filter((x) => x.v !== 0 || x.H.some((z) => z[0] !== 0 || z[1] !== 0)).sort((a, b) => b.v - a.v) : [];
   const kTot = kids.reduce((a, x) => a + x.v, 0);
   const hasD = dIdx.length > 1;
   const hasT = weeks.length >= 2;
@@ -259,7 +261,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const dAll = sumAt(serD, dIdx), dIn = sumAt(serD, dsc.dates);
   const dPart = dsc.dates.length < dIdx.length, dMoved = !sameArr(sc.dates, orig.dates);
   // 選んだ範囲が全体の何%か。並びにマイナスがあれば出さない（分母が差し引きなので、100% を超えることがある）
-  const pctOf = (a: Cell, b: Cell, series: number[]) => (hasNeg(series) ? '—' : pctTxt(shareOk(a[mi], b[mi])));
+  const pctOf = (a: Cell, b: Cell, series: number[]) => pctTxt(shareOk(a[mi], b[mi], !hasNeg(series)));
   const hlChip = hk && (
     <div className="hlb"><i className="gbsw" /><b>{hlName}</b>の分を重ねています
       <button onClick={() => goTo([data.CL, hlOk!], hlName)}>中へ ›</button>
@@ -269,7 +271,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
     <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale} foot={foot}>
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
       {sibPanel}
-      <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{c[0] ? `・単価${fmtInt(c[1] / c[0])}円` : ''}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT)}` : ''}</p>
+      <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{unitPrice(c[0], c[1]) != null ? `・単価${fmtInt(unitPrice(c[0], c[1])!)}円` : ''}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
       {tabs.length > 1 && (
         <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
       )}
@@ -281,7 +283,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
             {hlChip}
             {dragH ? <Readout c={rdH.c} t={rdH.t} unit={v.unit} extra={peekBtn('h')} />
               : hPart ? <p className="gbs sel"><span><b>{hLabel(dsc.hours, ds.hours)}</b>の売上　<b>{money(hIn[1], v.unit)}</b>・{fmtInt(hIn[0])}点・1日の{pctOf(hIn, hAll, hv)}</span>{hMoved && <button className="rs" onClick={() => setSc({ ...sc, hours: orig.hours })}>元に戻す</button>}</p>
-              : <p className="gbs">{pkH >= 0 ? <>いちばん売れる <b>{hn(ds.hours[pkH])}</b>{r5 != null && <>・半分に届く <b>{hn(ds.hours[r5])}</b></>}{r8 != null && <>・8割 <b>{hn(ds.hours[r8])}</b></>}</> : '売上がありません'}</p>}
+              : <p className="gbs">{pkH >= 0 ? <>いちばん売れる <b>{hn(ds.hours[pkH])}</b>{r5 != null && <>・半分に届く <b>{hn(ds.hours[r5])}</b></>}{r8 != null && <>・8割 <b>{hn(ds.hours[r8])}</b></>}</> : (hv.some((x) => x !== 0) ? 'プラスの売上の時台がありません（差し引きはマイナス）' : '売上がありません')}</p>}
             <Bars n={ds.hours.length} value={(i) => data.byH[i][mi]} over={hk ? (i) => hk.H[i][mi] : undefined} on={(i) => hSel.has(i)}
               tick={(i) => (i % 2 ? '' : String(ds.hours[i] >= 24 ? ds.hours[i] - 24 : ds.hours[i]))} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
               peek={peekOf('h')} onPeek={setPeek('h')} onNarrow={(lo, hi) => narrow('h', lo, hi)} onRange={(r) => setDrag(r ? { k: 'h', lo: r[0], hi: r[1] } : null)} label="時間ごとの売上（左右の矢印で読む）" />
@@ -317,7 +319,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
           {hlChip}
           {dragD ? <Readout c={rdD.c} t={rdD.t} unit={v.unit} extra={peekBtn('d')} />
             : dPart ? <p className="gbs sel"><span><b>{dText(ds, dsc.dates)}</b>の売上　<b>{money(dIn[1], v.unit)}</b>・{fmtInt(dIn[0])}点・期間の{pctOf(dIn, dAll, dv)}</span>{dMoved && <button className="rs" onClick={() => setSc({ ...sc, dates: orig.dates })}>元に戻す</button>}</p>
-            : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{dRec.length ? fmt(dSum / dRec.length) : '—'}</b><small>（記録のある{dRec.length}日で割る）</small></> : '売上がありません'}</p>}
+            : <p className="gbs">{pkD >= 0 ? <>いちばん売れた日 <b>{ds.dates[dIdx[pkD]].label}</b>・1日平均 <b>{dRec.length ? fmt(dSum / dRec.length) : '—'}</b><small>（記録のある{dRec.length}日で割る）</small></> : (dv.some((x) => x !== 0) ? 'プラスの売上の日がありません（差し引きはマイナス）' : '売上がありません')}</p>}
           <Bars n={dIdx.length} value={(n) => data.byD[dIdx[n]][mi]} over={hk ? (n) => (hk.D?.[dIdx[n]]?.[mi]) || 0 : undefined} on={(n) => dSelN.has(n)}
             tick={dTick} mark={wd} yfmt={yAxis.fmt} unit={yAxis.unit} cap={cap}
             peek={peekOf('d')} onPeek={setPeek('d')} onNarrow={(lo, hi) => narrow('d', lo, hi)} onRange={(r) => setDrag(r ? { k: 'd', lo: r[0], hi: r[1] } : null)} label="日ごとの売上（左右の矢印で読む）" />
@@ -453,7 +455,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 function Readout({ c, t, unit, extra }: { c: Cell; t: string; unit: 'k' | 'y'; extra?: ReactNode }) {
   return (
     <div className="rd" aria-live="polite">
-      <span>{money(c[1], unit)}<small>{fmtInt(c[0])}点{c[0] ? '・単価' + fmtInt(c[1] / c[0]) + '円' : ''}</small><small>{t}</small></span>
+      <span>{money(c[1], unit)}<small>{fmtInt(c[0])}点{unitPrice(c[0], c[1]) != null ? '・単価' + fmtInt(unitPrice(c[0], c[1])!) + '円' : ''}</small><small>{t}</small></span>
       {extra}
     </div>
   );

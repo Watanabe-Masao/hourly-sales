@@ -40,11 +40,12 @@ export function HeatDrill({ node, sc, cond, mi, amount, depth = 1, disc }: {
   if (!q.data) return <p className="mut gbhl">集計中…</p>;
   const kids = [...q.data.entries()].flatMap(([id, H]) => {
     const v = disc ? H.reduce((a, z) => a + discAmt(z), 0) : H.reduce((a, z) => a + z[mi], 0);
-    return v !== 0 && ds.levels[CL][id] ? [{ id, name: ds.levels[CL][id][0], H, v }] : [];
+    // 差し引き 0 でも、時台に売上（または返品）があれば残す（正負が打ち消し合った項目を消さない）
+    return (v !== 0 || H.some((z) => z[mi] !== 0 || z[0] !== 0)) && ds.levels[CL][id] ? [{ id, name: ds.levels[CL][id][0], H, v }] : [];
   }).sort((a, b) => b.v - a.v);
   if (!kids.length) return <p className="mut gbhl">{disc ? 'この中に値引はありません' : 'この中に売上がありません'}</p>;
   const tot = kids.reduce((a, x) => a + x.v, 0), neg = kids.some((x) => x.v < 0);
-  const pc = (v: number) => (neg ? '—' : pctTxt(shareOk(v, tot)));
+  const pc = (v: number) => pctTxt(shareOk(v, tot, !neg));
   const sub = (v: number) => (disc ? `値引 ${amount(v)}・この中の${pc(v)}` : `${mi === 1 ? amount(v) : Math.round(v).toLocaleString() + '点'}・${pc(v)}`);
   return (
     <div className={'gbhx d' + Math.min(depth, 3)}>
