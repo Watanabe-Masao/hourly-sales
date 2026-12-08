@@ -2,8 +2,8 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { resetView, useApp, LV, type View } from '../state/store';
 import { loadDataset, clearDataset } from '../data/persist';
 import { showData } from '../data/show';
-import { periodLabel, hourLabel, viewDays, trendBlocks } from '../lib/period';
-import { pathExcluded } from '../lib/agg';
+import { periodLabel, hourLabel, viewDays } from '../lib/period';
+import { colDatesOf, pathExcluded } from '../lib/agg';
 import { ROOT, coversNode, nodeName, sameArr, sameNode, type Scope, type Node } from '../lib/scope';
 import { changedKeys, followFrame, frameDiff, frameHours, type Frame } from '../lib/context';
 import { money } from '../lib/fmt';
@@ -186,7 +186,8 @@ function Main({ onImport }: { onImport: () => void }) {
     push({ k: 'cell', sc: {
       node,
       store: colKey != null && v.axis === 'store' ? colKey : v.store,
-      dates: colKey != null && v.axis === 'date' ? [colKey] : colKey != null && v.axis === 'trend' ? trendBlocks(ds, v).find((b) => b.k === colKey)?.dates ?? pdates : pdates,
+      // 列のマスは、その列の日（日・週・月の枠・推移のまとまり）で開く（lib/agg.ts の colDatesOf）
+      dates: colKey != null && (v.axis === 'date' || v.axis === 'trend') ? colDatesOf(ds, v, colKey, pdates) : pdates,
       hours: colKey != null && v.axis === 'hour' ? [colKey] : tableHours,
     } });
   };

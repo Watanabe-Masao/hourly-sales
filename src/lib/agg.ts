@@ -7,6 +7,8 @@ import { LCOL, datesW, exNode, SUMS, inList } from './sql';
 import { SD } from './compare';
 import { selWhere } from './cond';
 import { viewDays, trendBlocks } from './period';
+import { dateCols } from './grain';
+import { dayState } from './coverage';
 
 /** [数量, 金額, 値引(税込・マイナス), 値引(税抜・マイナス)] */
 /** [数量, 金額, 値引(税込), 値引(税抜)]。指標が最終販売のときだけ、l＝最終販売の時台 */
@@ -35,6 +37,9 @@ export const hourIn = (v: View, h: number) => v.h1 == null || v.h2 == null || (h
 export const colKeyOf = (v: View) => (v.axis === 'date' ? 'd' : v.axis === 'hour' ? 'h' : 'store');
 /** 列の式。推移は、日をまとまり（何まとまり前か）に読み替える */
 export function colExpr(ds: Dataset, v: View): string {
+  // 日別で週・月にまとめるとき：日を枠の番号に読み替える（lib/grain.ts の dateCols。表・並べる行・最終販売で同じ読み替え）
+  const dc = dateCols(ds, v);
+  if (dc) return `CASE ${dc.bs.map((b, k) => (b.dates.length ? `WHEN d IN ${inList(b.dates)} THEN ${k}` : '')).filter(Boolean).join(' ')} ELSE -1 END`;
   if (v.axis !== 'trend') return colKeyOf(v);
   const bs = trendBlocks(ds, v);
   return `CASE ${bs.map((b) => `WHEN d IN ${inList(b.dates)} THEN ${b.k | 0}`).join(' ')} ELSE -1 END`;
@@ -150,7 +155,7 @@ export function shapeTable(ds: Dataset, v: View, res: Res[]): TableData {
     totCol.set(k, addTo(totCol.get(k) || zero(), cell));
   }
   let colKeys: number[];
-  if (v.axis === 'date') colKeys = viewDays(ds, v);
+  if (v.axis === 'date') colKeys = dateCols(ds, v)?.keys ?? viewDays(ds, v);
   else if (v.axis === 'hour') colKeys = ds.hours.slice();
   else if (v.axis === 'trend') colKeys = trendBlocks(ds, v).map((b) => b.k);
   else colKeys = ds.stores.map((_, i) => i).filter((i) => v.store < 0 || i === v.store);
@@ -179,4 +184,21 @@ export function cmpDiffVal(a: Cell | undefined, b: Cell | null | undefined, m: V
   if (b === null) return null;
   const z = zero(), x = metricVal(a ?? z, m), y = metricVal(b ?? z, m);
   return x == null || y == null ? null : x - y;
+}
+
+/** 表の列の名前（表・上の帯・マスの読み上げで同じ）。週・月の枠は、足りない枠に「一部」 */
+export function colLabelOf(ds: Dataset, v: View, k: number): string {
+  if (v.axis === 'trend') { const d = trendBlocks(ds, v).find((b) => b.k === k)?.dates ?? []; const a = ds.dates[d[0]]?.label ?? '', b = ds.dates[d[d.length - 1]]?.label ?? ''; return d.length > 1 ? `${a.replace(/\(.\)$/, '')}〜${b.replace(/\(.\)$/, '')}` : a; }
+  if (v.axis === 'date') {
+    const dc = dateCols(ds, v);
+    if (dc) { const b = dc.bs[k]; if (!b) return ''; const rec = b.dates.some((d) => dayState(ds, v.store, d) === 'rec'); return b.label + (b.partial ? '（一部）' : '') + (rec ? '' : '（記録なし）'); }
+    return ds.dates[k]?.label ?? '';
+  }
+  return v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`;
+}
+/** 表の列に入る日（マスを開くとき、その列の範囲で開く） */
+export function colDatesOf(ds: Dataset, v: View, k: number, pdates: number[]): number[] {
+  if (v.axis === 'date') { const dc = dateCols(ds, v); return dc ? dc.bs[k]?.dates ?? [] : [k]; }
+  if (v.axis === 'trend') return trendBlocks(ds, v).find((b) => b.k === k)?.dates ?? pdates;
+  return pdates;
 }

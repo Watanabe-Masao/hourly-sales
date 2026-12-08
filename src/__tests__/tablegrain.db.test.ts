@@ -1,0 +1,68 @@
+// 表の日別を週・月にまとめる（CA04 の表側）。表とグラフで同じ暦・同じ枠（lib/grain.ts の dateCols）を使うことを、本物の DuckDB で確かめる。
+// INV-T01（欠測で枠を消さない）・INV-T03（粒度を変えても合計は同じ）・日→列の読み替えが表・最終販売・マスを開く範囲で同じ
+import { beforeAll, describe, expect, it } from 'vitest';
+import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
+import { buildDataset } from '../data/importer';
+import type { Rec } from '../data/csv';
+import { colDatesOf, colLabelOf, shapeTable, tableSql } from '../lib/agg';
+import { buckets, calendarOfPeriod, dateCols } from '../lib/grain';
+import { fillLast, lastRowsSql } from '../lib/lastsale';
+import { initialView, type View } from '../state/store';
+
+// 1店・2025-12-01〜2026-01-11。ただし 12/8〜12/14 の週は丸ごと記録なし。金額＝日の数字（日にちがわかるように）、最後に売れた時台は日ごとに 18 か 20
+const recs: Rec[] = [];
+for (let t = Date.UTC(2025, 11, 1); t <= Date.UTC(2026, 0, 11); t += 864e5) {
+  const ymd = new Date(t).toISOString().slice(0, 10);
+  if (ymd >= '2025-12-08' && ymd <= '2025-12-14') continue;
+  const day = +ymd.slice(8, 10);
+  recs.push({ store: '01', ymd, label: ymd.slice(5), dept: ['61', '果物'], line: ['611', 'L'], cls: ['6111', 'C'], item: ['1', 'みかん'],
+    hours: [{ h: 10, q: 1, a: day, d: 0 }, { h: day % 2 ? 18 : 20, q: 1, a: 0, d: 0 }] });
+}
+const ds = buildDataset(recs, ['t.csv']);
+const amt = (ymd: string) => recs.find((r) => r.ymd === ymd)?.hours[0].a ?? 0;
+
+let c: DuckDBConnection;
+const q = async (sql: string) => (await c.runAndReadAll(sql)).getRowObjectsJS().map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v])));
+beforeAll(async () => {
+  c = await (await DuckDBInstance.create(':memory:')).connect();
+  const f = ds.facts;
+  await c.run('CREATE TABLE facts (store SMALLINT, d SMALLINT, dept INTEGER, line INTEGER, cls INTEGER, item INTEGER, h TINYINT, q INTEGER, a DOUBLE, disc DOUBLE, disc_ex DOUBLE)');
+  await c.run(`INSERT INTO facts VALUES ${[...f.a].map((_, i) => `(${f.store[i]},${f.d[i]},${f.dept[i]},${f.line[i]},${f.cls[i]},${f.item[i]},${f.h[i]},${f.q[i]},${f.a[i]},${f.disc[i]},${f.discEx[i]})`).join(',')}`);
+});
+const view = (p: Partial<View>): View => ({ ...initialView, axis: 'date', period: 'all', ...p });
+const table = async (v: View) => shapeTable(ds, v, await q(tableSql(ds, v)) as never);
+
+describe('表の日別を週・月に', () => {
+  it('週：列は暦の週。記録の無い週（12/8〜12/14）も列に残る（INV-T01）。名前に「記録なし」。年をまたぐので年を書く', async () => {
+    const v = view({ dg: 'w' });
+    const t = await table(v);
+    expect(t.colKeys.map((k) => colLabelOf(ds, v, k))).toEqual([
+      '2025/12/1〜12/7', '2025/12/8〜12/14（記録なし）', '2025/12/15〜12/21', '2025/12/22〜12/28', '2025/12/29〜1/4', '2026/1/5〜1/11',
+    ]);
+    expect(t.totCol.get(1)).toBeUndefined();
+    expect(t.totCol.get(0)![1]).toBe(1 + 2 + 3 + 4 + 5 + 6 + 7);
+  });
+  it('INV-T03 日・週・月のどれでも、列の合計は同じ。グラフの日別の枠（buckets）と列ごとに同じ値', async () => {
+    const sum = (m: Map<number, { 1: number }>) => [...m.values()].reduce((s, x) => s + x[1], 0);
+    const d = await table(view({ dg: 'd' })), w = await table(view({ dg: 'w' })), m = await table(view({ dg: 'm' }));
+    expect(sum(w.totCol)).toBe(sum(d.totCol));
+    expect(sum(m.totCol)).toBe(sum(d.totCol));
+    const bs = buckets(ds, calendarOfPeriod(ds, 'all'), 'm');
+    bs.forEach((b, k) => expect(m.totCol.get(k)?.[1] ?? 0).toBe(b.ymds.reduce((s, y) => s + amt(y), 0)));
+  });
+  it('マスを開く範囲は、その列の日（表とグラフで同じ範囲）', () => {
+    const v = view({ dg: 'w' });
+    const dc = dateCols(ds, v)!;
+    expect(colDatesOf(ds, v, 0, [])).toEqual(dc.bs[0].dates);
+    expect(colDatesOf(ds, v, 1, [])).toEqual([]);
+  });
+  it('最終販売：週の列も、その週の店×日の中央値（日→列の読み替えが表と同じ）', async () => {
+    const v = view({ dg: 'w', metric: 'l' });
+    const t = await table(v);
+    const lr = (await q(lastRowsSql(ds, v))).map((x) => ({ id: Number(x.id), sd: Number(x.sd), hx: x.hx == null ? null : Number(x.hx), ha: x.ha == null ? null : Number(x.ha) }));
+    fillLast(v, t, lr, ds);
+    // 12/1〜12/7：日の奇数は18・偶数は20 → 18,20,18,20,18,20,18 の中央値（下側）は 18
+    expect(t.totCol.get(0)!.l).toBe(18);
+    expect(t.totCol.get(1)).toBeUndefined();
+  });
+});

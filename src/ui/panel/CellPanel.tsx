@@ -66,7 +66,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const [view, setView] = useState<GView>(memo?.view ?? 'h');
   // 値引のグラフ：時間帯ごとか、日ごとか
   const [vAx, setVAx] = useState<'h' | 'd'>(memo?.vAx ?? 'h');
-  const [dg, setDg] = useState<Grain>(memo?.dg ?? 'd');
+  // 日の並べ方は表と共通の設定（表の指定の dg）。表で週にしていれば、グラフの日別も週
+  const dg: Grain = v.dg ?? 'd';
+  const setDg = (g: Grain) => set({ dg: g });
   const [gPeek, setGPeek] = useState<number | null>(null);
   const memoRef = useRef(onMemo);
   memoRef.current = onMemo;
@@ -93,7 +95,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const [mvTab, setMvTab] = useState<'up' | 'dn'>(memo?.mv?.[0] ?? 'up');
   // 推移の見方：売上の差／構成比の差（全体の増減に左右されずに、中で何が伸びたかを見る）
   const [mvKind, setMvKind] = useState<'amt' | 'share'>(memo?.mv?.[1] ?? 'amt');
-  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, view, vAx, mv: [mvTab, mvKind], dg }); }, [sc, orig, stack, hl, dp, view, vAx, mvTab, mvKind, dg]);
+  useEffect(() => { memoRef.current?.({ sc, orig, stack, hl, dp, view, vAx, mv: [mvTab, mvKind] }); }, [sc, orig, stack, hl, dp, view, vAx, mvTab, mvKind]);
   const [wPeek, setWPeek] = useState<number | null>(null);
 
   // 結果は、それを問い合わせたときの範囲と組にして持つ。今の範囲と違えば薄く出しておく

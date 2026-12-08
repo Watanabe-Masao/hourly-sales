@@ -67,3 +67,17 @@ export function shiftBucket(ds: Dataset, b: Bucket, days: number, year = false):
   const label = ymds.length === 1 ? (year ? f(ymds[0]) : dates.length ? ds.dates[dates[0]].label : f(ymds[0])) : `${f(ymds[0])}〜${f(ymds[ymds.length - 1], false)}`;
   return { key: b.key, label, ymds, dates, partial: b.partial, span: b.span };
 }
+
+// ---------------------------------------------------------------- 表の日別の列（日・週・月）
+/**
+ * 表の列が日別で、並べ方が週・月のとき：列＝期間の暦の枠（記録の無い枠も列に残す。INV-T01）。
+ * 列の番号は枠の何番目。日の番号から列、列から日を引ける。表の集計（列の式）・並べる行・最終販売・マスを開く範囲が、すべてこれを使う
+ */
+export type DateCols = { keys: number[]; bs: Bucket[]; colOf: Map<number, number> };
+export function dateCols(ds: Dataset, v: { axis: string; dg?: Grain; period: string; from: number; to: number }): DateCols | null {
+  if (v.axis !== 'date' || !v.dg || v.dg === 'd') return null;
+  const bs = buckets(ds, calendarOfPeriod(ds, v.period, v.from, v.to), v.dg);
+  const colOf = new Map<number, number>();
+  bs.forEach((b, k) => b.dates.forEach((d) => colOf.set(d, k)));
+  return { keys: bs.map((_, k) => k), bs, colOf };
+}

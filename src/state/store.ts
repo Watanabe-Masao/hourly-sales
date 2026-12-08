@@ -30,13 +30,15 @@ export type View = {
   cmp: string;
   /** 並べるときの並べ方（時間帯・日・週・月。CA04）。見方を変えても残す */
   cg: 'h' | 'd' | 'w' | 'm';
+  /** 日の並べ方（日・週・月。CA04）。表の日別の列・グラフの日別・並べる欄の日付の並べ方で、同じ1つの設定 */
+  dg: 'd' | 'w' | 'm';
   /** 日・週・月で並べるときの枠の値：自動・合計・1日平均（UI72-05） */
   cs: 'auto' | 'sum' | 'avg';
 };
 
 export const initialView: View = {
   path: [], flat: null, period: 'all', from: 0, to: 0, h1: null, h2: null, store: -1, axis: 'date', metric: 'a', sub: 'q', sub2: 'none', unit: 'k',
-  sk: 'tot', sd: 'd', sx: false, ex: [], sel: NOSEL, hideEx: false, cv: 'band', abc: null, cmp: 'off', cg: 'h', cs: 'auto',
+  sk: 'tot', sd: 'd', sx: false, ex: [], sel: NOSEL, hideEx: false, cv: 'band', abc: null, cmp: 'off', cg: 'h', dg: 'd', cs: 'auto',
 };
 
 const LS = 'hourly-sales.view';

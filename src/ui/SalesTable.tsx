@@ -2,8 +2,8 @@
 // 名前を右へスワイプ → 集計から外すチェック。外した行は左へスワイプで戻す。
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
-import { cmpDiffVal, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
-import { hn, hRange, trendBlocks } from '../lib/period';
+import { cmpDiffVal, colLabelOf, sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
+import { hn, hRange } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
@@ -71,11 +71,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
   const abcCls = useMemo(() => (abcActive(v, lvl) ? abcOf(data.rows.filter((r) => !r.ex).map((r) => ({ id: r.id, v: r.t[1] }))).cls : null), [lvl, v.abc, data.rows]);
   const rows0 = hidden ? sorted.filter((r) => !r.ex) : sorted;
   const rows = abcCls ? rows0.filter((r) => abcCls.get(r.id) === v.abc) : rows0;
-  const blocks = useMemo(() => (v.axis === 'trend' ? new Map(trendBlocks(ds, v).map((b) => [b.k, b.dates])) : null), [ds, v]);
-  const colLabel = (k: number) => {
-    if (v.axis === 'trend') { const d = blocks?.get(k) ?? []; const a = ds.dates[d[0]]?.label ?? '', b = ds.dates[d[d.length - 1]]?.label ?? ''; return d.length > 1 ? `${a.replace(/\(.\)$/, '')}〜${b.replace(/\(.\)$/, '')}` : a; }
-    return v.axis === 'date' ? ds.dates[k].label : v.axis === 'hour' ? `${k}時` : `${ds.stores[k]}店`;
-  };
+  const colLabel = (k: number) => colLabelOf(ds, v, k);
   const outH = (k: number) => v.axis === 'hour' && v.h1 != null && v.h2 != null && (k < v.h1 || k > v.h2);
   const maxCol = Math.max(1, ...rows.filter((r) => !r.ex).flatMap((r) => data.colKeys.map((k) => { const c = r.c.get(k); const x = c ? metricVal(c, v.metric) : 0; return x && Number.isFinite(x) ? Math.abs(x) : 0; })));
   // 差は「落ちた順」から（どこが落ちたかを先に見たいので）。ほかは大きい順から
