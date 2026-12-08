@@ -38,6 +38,8 @@ export function periodLabel(ds: Dataset, period: string, from = 0, to = 0): stri
  * 時台の名前。CSV の「24:00」の列は深夜0時台（翌0〜1時）なので「翌0時台」とする
  */
 export const hn = (h: number) => (h >= 24 ? `翌${h - 24}時台` : `${h}時台`);
+/** 時台の範囲（15〜19時台）。同じなら1つ */
+export const hRange = (a: number, b: number) => (a === b ? hn(a) : `${hn(a).replace(/時台$/, '')}〜${hn(b)}`);
 /** 時台の終わりの時刻（23時台→24時、24時台＝翌0時台→翌1時） */
 export const endTime = (h: number) => (h >= 24 ? `翌${h - 23}時` : `${h + 1}時`);
 /** 時間帯の表示。終わりは「その時台の終わり」（12時台〜16時台 → 12〜17時） */

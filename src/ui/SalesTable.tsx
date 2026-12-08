@@ -3,7 +3,7 @@
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { useApp, LV } from '../state/store';
 import { sortRows, metricVal, type TableData, type Cell } from '../lib/agg';
-import { trendBlocks } from '../lib/period';
+import { hn, hRange, trendBlocks } from '../lib/period';
 import { cellMain, cellSub, fmtInt, money, unitLabel } from '../lib/fmt';
 import { useSwipe, useEdgeCue, buzz } from './useSwipe';
 import { useLongPress } from './useLongPress';
@@ -124,11 +124,13 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
     if (!c || (!c[0] && !c[1] && !c[2])) return <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '')} tabIndex={-1} onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))} />;
     const x = metricVal(c, v.metric) || 0;
     const bg = v.metric === 'l' ? undefined : heat && k != null && !ox ? `color-mix(in srgb, var(--co) ${Math.round((Math.abs(x) / maxCol) * 45)}%, transparent)` : undefined;
+    const lsay = v.metric === 'l' && c.ls ? `店×日${c.ls.n}件の中央値 ${hn(c.l!)}${c.ls.q1 != null ? `・真ん中の半分 ${hRange(c.ls.q1, c.ls.q3!)}` : ''}・日ごとの遅い店 ${hn(c.ls.top)}` : undefined;
     return (
-      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1}
+      <td key={k ?? 't'} className={'n' + (ox ? ' ox' : '') + (k == null ? ' tot' : '')} style={{ background: bg }} tabIndex={-1} title={lsay} aria-label={lsay}
         onClick={() => cellTap(rowId, k)} onKeyDown={keyPress(() => cellTap(rowId, k))}>
         {cellMain(c, v)}
-        {k == null && base !== undefined ? dl(c, rowId) : (cellSub(c, v) || cellSub(c, v, 'sub2')) ? <small className="sub2"><span>{cellSub(c, v)}</span>{cellSub(c, v, 'sub2') && <span>{cellSub(c, v, 'sub2')}</span>}</small> : null}
+        {v.metric === 'l' ? (c.ls?.q1 != null && c.ls.q3 != null && c.ls.q1 !== c.ls.q3 ? <small className="sub2"><span>{hRange(c.ls.q1, c.ls.q3)}</span></small> : null)
+          : k == null && base !== undefined ? dl(c, rowId) : (cellSub(c, v) || cellSub(c, v, 'sub2')) ? <small className="sub2"><span>{cellSub(c, v)}</span>{cellSub(c, v, 'sub2') && <span>{cellSub(c, v, 'sub2')}</span>}</small> : null}
       </td>
     );
   };
@@ -144,7 +146,7 @@ export function SalesTable({ data, base, color, onCell, onPeek, onScope, chk, se
               {mg && <button className="ckdone" onClick={(e) => { e.stopPropagation(); setMg(false); }}>閉じる</button>}
               {LV[lvl]}（{rows.length}）{arrow('name')}
             </th>
-            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間の中央値' : `合計(${unitLabel(v)})`}{arrow('tot')}</th>
+            <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `合計(${unitLabel(v)})`}{arrow('tot')}</th>
             {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{arrow('chg')}</th>}
             {data.colKeys.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
           </tr>
