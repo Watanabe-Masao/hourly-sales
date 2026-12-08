@@ -199,7 +199,8 @@ function LsMatrix({ st, d, pd, ids, it, onPick }: { st: number; d: number; pd: n
   const cls = ds.levels[3][it][1];
   const q = useSql([
     closeSql(st, pd),
-    `SELECT item AS k, d, max(h) AS h FROM facts WHERE store = ${st | 0} AND d IN ${inList(pd)} AND cls = ${cls | 0} AND q > 0 GROUP BY 1, 2`,
+    // 売れた時台＝その時台の差し引き数量がプラス（表・売り切れと同じ。lib/lastsale.ts）
+    `SELECT k, d, max(h) AS h FROM (SELECT item AS k, d, h FROM facts WHERE store = ${st | 0} AND d IN ${inList(pd)} AND cls = ${cls | 0} GROUP BY 1, 2, 3 HAVING sum(q) > 0) GROUP BY 1, 2`,
   ], ([c, r]) => {
     const close = new Map(c.map((z) => [Number(z.d), Number(z.c)]));
     const last = new Map<number, Map<number, number>>();

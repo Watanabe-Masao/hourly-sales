@@ -873,3 +873,19 @@ button { font: inherit; color: inherit; }
 /* 日×時間帯：記録のある日に売上が無いときの 0、取得状況の説明 */
 .mx td.t.z { color: var(--mut); }
 .mxn { margin: 8px 0 0; font-size: 11px; line-height: 1.6; }
+
+/* マイナス（返品などで差し引きマイナス）：棒は 0 の線から下へ、色は灰（増減の赤・青と混ぜない）。濃淡のマスは斜線 */
+.gbb .b.neg { background: var(--mut); border-radius: 0 0 4px 4px; }
+.gbb .b.neg.soft { background: color-mix(in srgb, var(--mut) 45%, var(--zone)); }
+.gbb .b.neg b { bottom: auto; top: 100%; margin: 3px 0 0; }
+.gbl.z { border-top-color: var(--mut); }
+.gbr .t i.neg { background: var(--mut); }
+.gbhr .c .bx.neg, .sobs.mk .bx.neg { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); border-radius: 2px; }
+.gbn.neg { color: var(--ink); }
+
+/* 重ねられない棒（内訳か全体にマイナス）：斜線。推移の小さな棒のマイナス。売り切れの帯のマイナスの時台 */
+.gbb .b.ox { background: repeating-linear-gradient(135deg, var(--gb0) 0 3px, transparent 3px 6px); }
+.mv .sp i.neg { background: var(--mut); }
+.sobs.mk .bx i.n { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }
+.stb .str.neg { background: var(--mut); }
+.cdc span.neg { background: repeating-linear-gradient(135deg, var(--mut) 0 2px, transparent 2px 5px); }

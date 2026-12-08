@@ -19,7 +19,8 @@ describe('最終販売のまとめ方', () => {
     const r = { id: 5, t: c(), c: new Map([[1, c()], [2, c()]]), ex: null };
     const t: TableData = { level: 3, rows: [r], tot: c(), totCol: new Map([[1, c()], [2, c()]]), colKeys: [1, 2] };
     const v = { ...initialView, metric: 'l' as const, axis: 'date' as const };
-    fillLast(v, t, [{ id: 5, sd: sd(0, 1), hx: 12, ha: 12 }, { id: 5, sd: sd(0, 2), hx: 19, ha: 19 }]);
+    // 合計行は、SQL が返す合計（id ＝ −1）から入れる（行の最大では求めない）
+    fillLast(v, t, [{ id: 5, sd: sd(0, 1), hx: 12, ha: 12 }, { id: 5, sd: sd(0, 2), hx: 19, ha: 19 }, { id: -1, sd: sd(0, 1), hx: 12, ha: null }, { id: -1, sd: sd(0, 2), hx: 19, ha: null }]);
     expect([r.c.get(1)!.l, r.c.get(2)!.l, r.t.l, t.tot.l]).toEqual([12, 19, 12, 12]);
   });
 });
