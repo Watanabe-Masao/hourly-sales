@@ -7,10 +7,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSql } from '../../data/useSql';
 import { useApp, useCond, LV } from '../../state/store';
-import { discRate, type Cell } from '../../lib/agg';
+import { type Cell } from '../../lib/agg';
 import { money, fmtInt } from '../../lib/fmt';
 import {
-  ancestors, nodeName, panelSql, parentOf, reach, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
+  ancestors, nodeName, panelSql, parentOf, sameArr, sameNode, shapePanel, siblings, siblingSql, sumAt,
   type Node, type PanelData, type Row, type Scope,
 } from '../../lib/scope';
 import { Shell } from '../Shell';
@@ -23,7 +23,8 @@ import { useBack } from '../useBack';
 import { BACK } from '../../lib/back';
 import { Bars, HeatRows, MoveList, RankBars, Rate } from './GraphB';
 import { HeatDrill, discRow, halfOf } from './HeatDrill';
-import { hasNeg, pctTxt, shapeOk, shareOk, unitPrice, NEG_NOTE } from '../../lib/net';
+import { hasNeg, NEG_NOTE } from '../../lib/net';
+import { cumShare, dash, discRate, pct, pctFine, price, ptTxt, reachAt, share, shareBy } from '../../lib/metrics';
 import { discAmt, discPct, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { haveSql, moveOf, shapeTrend, shareOf, trendSql, weekBlocks, weekLabel } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
@@ -163,7 +164,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 
   // ---- 読み出し（なぞっている・タップした棒があればその範囲）
   // 累積：マイナスを含む並びでは出さない（lib/net.ts）
-  const cumTo = (vals: number[], end: number) => { if (!shapeOk(vals)) return ''; const T = vals.reduce((a, b) => a + b, 0); let a = 0; vals.forEach((x, i) => { if (i <= end) a += x; }); return ` ・累積${pctTxt(a / T)}`; };
+  const cumTo = (vals: number[], end: number) => { const m = cumShare(vals, end); return m.v == null ? '' : ` ・累積${pct(m)}`; };
   const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
   const hLab = (lo: number, hi: number) => (lo === hi ? hn(ds.hours[lo]) : hourLabel(ds.hours[lo], ds.hours[hi]));
   const rdH = dragH
@@ -175,12 +176,12 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 
   // ---- KPI
   // 構成比：分母を作る同じ階層の項目にマイナスがあれば出さない（lib/net.ts）
-  const sh = (a: Cell, b: Cell, ok: boolean) => { const r = shareOk(a[1], b[1], ok); return r == null ? '—' : (r * 100).toFixed(r < 0.01 ? 2 : 1) + '%'; };
+  const sh = (a: Cell, b: Cell, ok: boolean) => pctFine(shareBy(a[1], b[1], ok));
   const kidsOk = !hasNeg([...data.kidsH.values()].map((H) => sumAt(H, hIdx)[1]));
-  const r = discRate(c);
+  const dr = discRate(c);
   const kp: [string, ReactNode][] = [
-    ['金額', money(c[1], v.unit)], ['数量', <>{fmtInt(c[0])}<small>点</small></>], ['単価', unitPrice(c[0], c[1]) != null ? <>{fmtInt(unitPrice(c[0], c[1])!)}<small>円</small></> : '—'],
-    ['値引', <>{money(c[2] ? -c[2] : 0, v.unit)}<small>{r != null ? ` ${(r * 100).toFixed(1)}%` : ''}</small></>],
+    ['金額', money(c[1], v.unit)], ['数量', <>{fmtInt(c[0])}<small>点</small></>], ['単価', price(c[0], c[1]).v != null ? <>{fmtInt(price(c[0], c[1]).v!)}<small>円</small></> : '—'],
+    ['値引', <>{money(c[2] ? -c[2] : 0, v.unit)}<small>{dr.v != null ? ` ${pct(dr, { digits: 1 })}` : ''}</small></>],
   ];
   if (hk) kp.push([`${nodeName(ds, dsc.node)}内の比率`, sh(c, data.cell, kidsOk)]);
   else if (dsc.node[0] > 0) kp.push([`${nodeName(ds, parentOf(ds, dsc.node))}内の比率`, sh(c, data.parT, data.parOk)]);
@@ -227,9 +228,9 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const sibPanel = sibOpen && (
     <div className="sibp" role="listbox" aria-label={`同じ${LV[sc.node[0]]}`}>
       <p>同じ{LV[sc.node[0]]}に切り替え（今の範囲の{mi ? '金額' : '数量'}）</p>
-      {!sibQ.data ? <p className="mut">集計中…</p> : (() => { const T = sibQ.data.reduce((a, b) => a + b.v, 0); return sibQ.data.map((s) => (
+      {!sibQ.data ? <p className="mut">集計中…</p> : (() => { const parts = sibQ.data.map((x) => x.v); return sibQ.data.map((s) => (
         <button key={s.id} role="option" aria-selected={s.id === sc.node[1]} disabled={!s.v || s.id === sc.node[1]} onClick={() => goTo([sc.node[0], s.id])}>
-          <span>{ds.levels[sc.node[0]][s.id][0]}</span><b>{fmt(s.v)}</b><em>{T ? ((s.v / T) * 100).toFixed(s.v / T < 0.1 ? 1 : 0) + '%' : ''}</em>
+          <span>{ds.levels[sc.node[0]][s.id][0]}</span><b>{fmt(s.v)}</b><em>{dash(share(s.v, parts), () => pct(share(s.v, parts)))}</em>
         </button>)); })()}
     </div>
   );
@@ -247,7 +248,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const peekOf = (k: 'h' | 'd') => (drag?.peek && drag.k === k ? drag.lo : null);
   const setPeek = (k: 'h' | 'd') => (i: number | null) => setDrag(i == null ? null : { k, lo: i, hi: i, peek: true });
   const hv = serH.map((x) => x[mi]);
-  const r5 = reach(hv, 0.5), r8 = reach(hv, 0.8);
+  const r5 = reachAt(hv, 0.5), r8 = reachAt(hv, 0.8);
   let pkH = -1; hv.forEach((x, i) => { if (x > 0 && (pkH < 0 || x > hv[pkH])) pkH = i; });
   const dv = dIdx.map((k) => serD[k][mi]);
   // 1日平均の分母：店の明細がある日（記録のある日）。その項目が売れなかった日も入れる（売れた日だけで割ると、たまにしか売れない項目の平均が高く出る。R06）
@@ -261,7 +262,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
   const dAll = sumAt(serD, dIdx), dIn = sumAt(serD, dsc.dates);
   const dPart = dsc.dates.length < dIdx.length, dMoved = !sameArr(sc.dates, orig.dates);
   // 選んだ範囲が全体の何%か。並びにマイナスがあれば出さない（分母が差し引きなので、100% を超えることがある）
-  const pctOf = (a: Cell, b: Cell, series: number[]) => pctTxt(shareOk(a[mi], b[mi], !hasNeg(series)));
+  const pctOf = (a: Cell, b: Cell, series: number[]) => dash(shareBy(a[mi], b[mi], !hasNeg(series)), () => pct(shareBy(a[mi], b[mi], !hasNeg(series))));
   const hlChip = hk && (
     <div className="hlb"><i className="gbsw" /><b>{hlName}</b>の分を重ねています
       <button onClick={() => goTo([data.CL, hlOk!], hlName)}>中へ ›</button>
@@ -271,7 +272,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
     <Shell titleId={titleId} title={title} sub={sub} onClose={onClose} onBack={stack.length ? back : undefined} busy={stale} foot={foot}>
       {q.error && <p className="err">集計できませんでした：{q.error}</p>}
       {sibPanel}
-      <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{unitPrice(c[0], c[1]) != null ? `・単価${fmtInt(unitPrice(c[0], c[1])!)}円` : ''}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
+      <p className="gbk"><b>{money(c[1], v.unit)}</b>・{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => `・単価${fmtInt(x)}円`).replace(/^—$/, '')}・値引{rateOf(c)}{hk ? `・${name}の${sh(c, data.cell, kidsOk)}` : dsc.node[0] >= 0 ? `・全体の${sh(c, data.allT, data.allOk)}` : ''}</p>
       {tabs.length > 1 && (
         <div className="gbt" role="tablist" aria-label="グラフ">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={vw === k} onClick={() => { setDrag(null); setView(k); }}>{l}</button>)}</div>
       )}
@@ -395,7 +396,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
         const share = mvKind === 'share';
         // 構成比を出せない：そろう分の全体が 0 以下、または中にマイナス（返品などで差し引きマイナス）の項目がある
         const noShare = !lp || lp.neg || lp.tot[0] <= 0 || lp.tot[1] <= 0;
-        const pt = (x: number) => (Math.abs(x) * 100).toFixed(1);
+        const pt = ptTxt;
         const sg = (x: number) => (x > 0 ? '＋' : x < 0 ? '−' : '±');
         const rows = sc.node[0] < 3 ? [...t.kids.entries()].flatMap(([id, w0]) => {
           if (!ds.levels[data.CL][id]) return [];
@@ -455,7 +456,7 @@ export function CellPanel({ init, pdates, tableHours, onClose, onExit, onStockou
 function Readout({ c, t, unit, extra }: { c: Cell; t: string; unit: 'k' | 'y'; extra?: ReactNode }) {
   return (
     <div className="rd" aria-live="polite">
-      <span>{money(c[1], unit)}<small>{fmtInt(c[0])}点{unitPrice(c[0], c[1]) != null ? '・単価' + fmtInt(unitPrice(c[0], c[1])!) + '円' : ''}</small><small>{t}</small></span>
+      <span>{money(c[1], unit)}<small>{fmtInt(c[0])}点{dash(price(c[0], c[1]), (x) => '・単価' + fmtInt(x) + '円').replace(/^—$/, '')}</small><small>{t}</small></span>
       {extra}
     </div>
   );
@@ -466,24 +467,22 @@ function Readout({ c, t, unit, extra }: { c: Cell; t: string; unit: 'k' | 'y'; e
 function ShareTable({ keys, label, src, sel, ox, mi, unit, onPick }: {
   keys: number[]; label: (k: number) => string; src: Cell[]; sel: Set<number>; ox?: (k: number) => boolean; mi: number; unit: 'k' | 'y'; onPick: (k: number) => void;
 }) {
-  const T = keys.reduce((a, k) => a + (src[k]?.[mi] || 0), 0);
-  // 構成比・累積：マイナスを含めば出さない（金額・点数は出す。lib/net.ts）
-  const ok = shapeOk(keys.map((k) => src[k]?.[mi] || 0));
-  if (!T && ok) return null;
-  let run = 0;
+  // 構成比・累積：metrics.ts の share・cumShare（マイナスを含めば出さない。金額・点数は出す）
+  const vals = keys.map((k) => src[k]?.[mi] || 0);
+  if (vals.every((x) => x === 0)) return null;
   return (
     <details className="ctd">
       <summary>表で見る（構成比・累積構成比）</summary>
       <table className="ctb">
         <thead><tr><th /><th>金額</th><th>点数</th><th>構成比</th><th>累積</th></tr></thead>
         <tbody>
-          {keys.map((k) => {
-            const x = src[k]; run += x[mi];
+          {keys.map((k, n) => {
+            const x = src[k], cu = cumShare(vals, n);
             const z = !x[0] && !x[1];
             return (
               <tr key={k} className={(sel.has(k) ? 'on' : '') + (ox?.(k) ? ' ox' : '') + (z ? ' zr' : '')} {...(z ? {} : tapRow(() => onPick(k)))}>
-                <th>{label(k)}</th><td>{money(x[1], unit)}</td><td>{fmtInt(x[0])}</td><td>{ok ? `${((x[mi] / T) * 100).toFixed(1)}%` : '—'}</td>
-                <td className="cu">{ok ? <><span style={{ width: `${((run / T) * 100).toFixed(1)}%` }} />{((run / T) * 100).toFixed(1)}%</> : '—'}</td>
+                <th>{label(k)}</th><td>{money(x[1], unit)}</td><td>{fmtInt(x[0])}</td><td>{dash(share(x[mi], vals), () => pct(share(x[mi], vals), { digits: 1 }))}</td>
+                <td className="cu">{cu.v != null ? <><span style={{ width: `${(cu.v * 100).toFixed(1)}%` }} />{pct(cu, { digits: 1 })}</> : '—'}</td>
               </tr>
             );
           })}

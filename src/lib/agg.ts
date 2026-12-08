@@ -1,5 +1,6 @@
 // 表の集計：SQL を組み立て、結果を表の形にする
 import { unitPrice } from './net';
+import { discRate as mDiscRate } from './metrics';
 import type { Dataset } from '../data/importer';
 import { rowLevel, type View } from '../state/store';
 import { LCOL, datesW, exNode, SUMS, inList } from './sql';
@@ -20,7 +21,7 @@ export const addTo = (a: Cell, b: Cell) => { a[0] += b[0]; a[1] += b[1]; a[2] +=
  *  ・差し引きの売上がマイナス（返品など）、または値引がマイナス（値引の取り消し）。割合として読めない
  *    （売上 −50円・値引 100円 を、そのまま割ると 200% になってしまう）。金額はそのまま出し、率だけ出さない
  */
-export const discRate = (c: Cell) => { const d = -c[3], base = c[1] + d; return c[1] >= 0 && d >= 0 && base > 0 ? d / base : null; };
+export const discRate = (c: Cell): number | null => mDiscRate(c).v; // 正本は metrics.ts
 export function metricVal(c: Cell, m: View['metric']): number | null {
   if (m === 'q') return c[0];
   if (m === 'a') return c[1];
