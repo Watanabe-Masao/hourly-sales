@@ -32,6 +32,8 @@ import { recDays } from '../../lib/coverage';
 import { buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
 import { RUN_MIN } from '../../lib/claims';
+import { discEvent } from '../../lib/profiles';
+import { SellShape } from './SellShape';
 import { dayBlocks, haveSql, moveOf, sameDowBlocks, shapeTrend, shareOf, TREND_LABEL, trendModes, trendSql, weekBlocks, weekLabel, type TrendMode } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
 import { SD } from '../../lib/compare';
@@ -335,6 +337,7 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
                 note={kids.length > 12 ? `。上位12件（全${kids.length}件は「内訳」に）` : ''} />
             </section>
           )}
+          {kids.length > 1 && <SellShape sc={dsc} cond={cond} kids={kids.slice(0, 12).map((x) => ({ id: x.id, name: x.name }))} level={data.CL} />}
           {sc.node[0] === 3 && onStockout && (
             <div className="sobtn"><button onClick={() => onStockout(sc)}>最後に売れた時刻の日別推移（売り切れの疑い）</button></div>
           )}
@@ -408,8 +411,23 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
         const part = day ? dPart : hPart, moved = day ? dMoved : hMoved;
         const line = (cl: Cell) => <>値引率 <b>{rateOf(cl)}</b>・値引 <b>{money(discAmt(cl), v.unit)}</b>（売上 {money(cl[1], v.unit)}）</>;
         const dk = kidsOK ? [...data.kidsH.entries()].map(([id, H]) => ({ id, name: ds.levels[data.CL][id][0], H, v: discAmt(sumAt(H, hIdx)) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v) : [];
+        // 値引の出来事（イベント型・時間差型）：始まり・山・終わりと、売上の山から何時間後か。時間帯の並びで見る
+        const ev = discEvent(ds.hours, serH.map(discAmt), serH.map((c) => c[1]));
+        const hh = (h: number) => (h >= 24 ? `翌${h - 24}時台` : `${h}時台`);
         return (
           <>
+            {ev && (
+              <section className="ch gb">
+                <h4>値引はいつ起きたか<small>{selLabel(ds, dsc.sel)}・時台ごとの値引の合計</small></h4>
+                <div className="evg">
+                  <div><small>始まり</small><b>{hh(ev.first)}</b></div>
+                  <div><small>山</small><b>{hh(ev.peak)}</b></div>
+                  <div><small>終わり</small><b>{hh(ev.last)}</b></div>
+                  <div><small>売上の山（{hh(ev.salesPeak)}）から</small><b>{ev.lag === 0 ? '同じ時台' : ev.lag > 0 ? `${ev.lag}時間後` : `${-ev.lag}時間前`}</b></div>
+                </div>
+                <p className="gbn">値引のあった時台 {ev.hours}・範囲の中の合計で見た山（日ごとの山の真ん中ではない）</p>
+              </section>
+            )}
             <section className="ch gb">
               <h4>いつ値引きしているか<small>{day ? hLabel(dsc.hours, ds.hours) : selLabel(ds, dsc.sel)}・値引率</small></h4>
               {hasD && (

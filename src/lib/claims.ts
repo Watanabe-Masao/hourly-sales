@@ -29,3 +29,15 @@ export function lastShift(d: number, na: number, nb: number): Verdict {
   if (na < LAST_MIN_SD || nb < LAST_MIN_SD) return 'na';
   return Math.abs(d) >= LAST_SHIFT ? 'yes' : 'no';
 }
+
+/** 売れ方の型：点数がこれ未満の店×日は型を決めるのに使わない */
+export const SHAPE_MIN_Q = 5;
+/** 同じく：型を名乗るのに要る店×日の数 */
+export const SHAPE_MIN_DAYS = 5;
+/** 同じく：いちばん多い型の日の割合がこれ以上なら、その型と言う（未満なら「日によって違う」） */
+export const SHAPE_SHARE = 0.75;
+
+/** 日の状態：同じ店・同じ曜日の真ん中から、この割合を超えて上・下なら「高い・低い」 */
+export const STATE_BAND = 0.15;
+/** 同じく：比べる同じ店・同じ曜日の日がこれ未満なら決められない */
+export const STATE_MIN_DAYS = 4;

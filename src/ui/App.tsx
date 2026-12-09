@@ -47,6 +47,10 @@ import { useTable, useCompare, useCmpRow, readyOf } from './useTable';
 import { cmpKey, cmpLabel, cmpSides, mixNote, parseCmp, storeMix } from '../lib/compare';
 import { CmpPage, kindOf, type Kind } from './CmpPage';
 import { TrendHours } from './TrendHours';
+import { dayStates } from '../lib/profiles';
+import { useSql } from '../data/useSql';
+import { tableWhere } from '../lib/agg';
+import { dateCols } from '../lib/grain';
 import { trendModeOf } from '../lib/period';
 import { TREND_LABEL, trendModes } from '../lib/trend';
 
@@ -490,6 +494,16 @@ function Main({ onImport }: { onImport: () => void }) {
   const moved = (x: View) => x.store >= 0 || x.period !== 'all' || x.h1 != null || x.h2 != null || x.path.length > 0 || x.flat != null || selCount(x.sel) > 0 || x.cmp !== 'off';
   /** はじめから：範囲・階層・絞り込み・比べる相手を初期に戻す（列や数字の設定はそのまま）。元に戻せる */
   const restart = () => { snap(); leaveTrend(); setMode('see'); setOvs([]); setResume(false); changeView('はじめからにしました', () => set({ store: -1, period: 'all', from: 0, to: 0, h1: null, h2: null, path: [], flat: null, sel: NOSEL, cmp: 'off' })); };
+  // 日の状態（状態型）：見るの表で列が日付のとき、日の売上を同じ曜日の真ん中と比べた位置を列の頭に。比べる相手はデータ全体の同じ曜日
+  const dsq = useSql(mode === 'see' && v.axis === 'date' && ds ? [`SELECT d AS sd, sum(a)::DOUBLE AS a FROM facts WHERE ${tableWhere(ds, { ...v, period: 'all', from: 0, to: 0 }).join(' AND ')} GROUP BY 1`] : null,
+    ([r]) => dayStates(ds!, new Map(r.map((x) => [Number(x.sd), Number(x.a)]))), [ds]);
+  const dayState = (() => {
+    if (!dsq.data || mode !== 'see' || v.axis !== 'date') return undefined;
+    const dc = dateCols(ds, v); if (!dc) return undefined;
+    const m = new Map<number, { r: number; st: 'low' | 'mid' | 'high' | null }>();
+    dc.bs.forEach((b, k) => { if (b.dates.length === 1) { const x = dsq.data!.get(b.dates[0]); if (x) m.set(k, x); } });
+    return m;
+  })();
   // 範囲の1行：段ごとの選び（1つなら名前、2つなら「野菜・果物」、それより多ければ「ほか n件」）と、行にする段
   const scopeTxt = (() => {
     const ch = choiceOf(v.path, v.sel);
@@ -621,7 +635,7 @@ function Main({ onImport }: { onImport: () => void }) {
         </div>
       )}
       {/* 条件を変えて、今の条件の結果がまだ来ていない間は、表を薄くして触れなくする（前の条件の数字を、今の条件の数字として見せない） */}
-      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) || cr.stale ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale) || cr.stale} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' || !ready ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : ready ? base : null} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
+      <main className={'wrap' + (tq.stale || (!bq.off && bq.stale) || cr.stale ? ' stale' : '')} aria-busy={tq.stale || (!bq.off && bq.stale) || cr.stale} ref={wrapRef}>{tq.error && <p className="err pad">集計できませんでした：{tq.error}</p>}{data ? <><SalesTable dayState={dayState} onScope={() => setScope(true)} data={data} cmpRow={v.metric === 'l' || !ready ? null : cr.data} base={bq.off || v.metric === 'l' || cmpNow.k === 'node' ? undefined : ready ? base : null} color={colors} onCell={openCell} onPeek={peekRow} chk={chk} setChk={setChk} mg={mg} setMg={setMg} picked={pickedSet} onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))} wrapRef={wrapRef} /></> : <p className="mut pad">集計中…</p>}</main>
       {mg && !pageOpen && <MergeBar ids={picked} onDone={() => setPicked([])} onClose={() => setMg(false)} onList={() => setGrp(true)} />}
       </div>
       <TargetCtx.Provider value={target}>

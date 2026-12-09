@@ -1053,3 +1053,17 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .clbon { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--co) 12%, var(--zone)); font-size: 13px; }
 .clbon .link { border: 0; background: none; color: var(--link); min-height: 32px; font-weight: 700; }
 .clsm { margin: 0; font-size: 11px; }
+/* 値引の出来事・売れ方の型 */
+.evg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.evg > div { display: grid; padding: 8px 10px; border-radius: 8px; background: var(--zone); border: 1px solid var(--line); }
+.evg small { font-size: 11px; color: var(--mut); }
+.evg b { font-size: 17px; }
+.shl { list-style: none; margin: 0; padding: 0; }
+.shl li { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 5.2em; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.shn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shb { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+.shb i { display: block; height: 12px; border-radius: 2px; background: var(--co); }
+.sht { display: grid; justify-items: end; font-weight: 700; color: var(--link); font-size: 12px; }
+.sht.na { color: var(--mut); font-weight: 400; }
+.sht small { font-size: 10px; color: var(--mut); font-weight: 400; }
+.dst { display: block; margin-top: 2px; font-size: 10px; font-weight: 400; border-radius: 4px; padding: 0 4px; } .dst.high { background: color-mix(in srgb, #EF9F27 25%, transparent); } .dst.low { background: color-mix(in srgb, #378ADD 22%, transparent); }
