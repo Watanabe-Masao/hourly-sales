@@ -80,6 +80,8 @@ export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDri
           </button>
         ))}
       </div>
+      {/* 段階で絞っているときは、そう書いて外す手を置く（同じ段階をもう一度押しても外れる） */}
+      {band && <p className="clbon"><span>{BANDS.find((b) => b.k === band)!.mark} {BANDS.find((b) => b.k === band)!.label}だけ（{all.length}件）</span><button className="link" onClick={() => { setBand(null); setMore(1); }}>すべてに戻す</button></p>}
       {/* 並べ方（トップ・ワースト）。今の範囲の中の全部から順位を付ける。行の段（ライン・クラス・商品）は上の条件の1行で選ぶ */}
       <div className="seg" role="group" aria-label="並べ方">
         {SORT_LABEL.map(([k, l]) => <button key={k} aria-pressed={sort === k} onClick={() => { setSort(k); setMore(1); setOpen(null); }}>{l}</button>)}
