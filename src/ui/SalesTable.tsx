@@ -19,7 +19,8 @@ import { exKey, exNode } from '../lib/sql';
 export const CMPC = ['#338ced', '#00a888', '#9887ef', '#e24d8b', '#0aac23', '#1a9fc0', '#8f9a1c'];
 export const OTHER = '#64748b';
 
-export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope, chk, setChk, mg, setMg, picked, onPick, wrapRef }: {
+export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope, chk, setChk, mg, setMg, picked, onPick, wrapRef, dayState }: {
+  /** 日付の列の頭の印（同じ曜日の真ん中と比べた位置。lib/profiles.ts dayStates）。列の番号 → 状態 */ dayState?: Map<number, { r: number; st: 'low' | 'mid' | 'high' | null }>;
   /** 「○○ 計」を押したとき：見る範囲（全部門・野菜・果物…）を選び直す */
   onScope: () => void;
   data: TableData; color: Map<number, string>;
@@ -167,7 +168,7 @@ export function SalesTable({ data, base, cmpRow, color, onCell, onPeek, onScope,
             </th>
             <th className="n" onClick={() => sortBy('tot')} {...sortAttr('tot')}>{v.metric === 'l' ? '期間（中央値）' : `${perOn ? (metricScale(v.metric) === 'ratio' ? '期間の単価' : '1日平均') : '合計'}(${unitLabel(v)})`}{arrow('tot')}</th>
             {base !== undefined && <th className="n chg" onClick={() => sortBy('chg')} {...sortAttr('chg')}>差{base?.sides.perDay || perOn ? '（1日平均）' : ''}{arrow('chg')}</th>}
-            {cols.map((k) => <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}</th>)}
+            {cols.map((k) => { const ds0 = dayState?.get(k); return <th key={k} className={'n' + (outH(k) ? ' ox' : '')} onClick={() => sortBy('c:' + k)} {...sortAttr('c:' + k)}>{colLabel(k)}{arrow('c:' + k)}{ds0 && ds0.st && ds0.st !== 'mid' && <span className={'dst ' + ds0.st} title="同じ曜日の真ん中と比べた位置">{ds0.st === 'high' ? '高い' : '低い'} {ds0.r.toFixed(1)}</span>}</th>; })}
           </tr>
         </thead>
         <tbody>
