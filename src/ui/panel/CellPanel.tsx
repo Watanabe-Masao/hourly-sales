@@ -31,6 +31,7 @@ import { CmpView } from './CmpView';
 import { recDays } from '../../lib/coverage';
 import { buckets, GRAIN_LABEL, type Bucket, type Grain } from '../../lib/grain';
 import { discAmt, peakAmt, peakRate, rateOf } from '../../lib/disc';
+import { RUN_MIN } from '../../lib/claims';
 import { dayBlocks, haveSql, moveOf, sameDowBlocks, shapeTrend, shareOf, TREND_LABEL, trendModes, trendSql, weekBlocks, weekLabel, type TrendMode } from '../../lib/trend';
 import { dayState, dayStates } from '../../lib/coverage';
 import { SD } from '../../lib/compare';
@@ -492,7 +493,8 @@ export function CellPanel({ init, psel, tableHours, onClose, onExit, onStockout,
         const pk = wPeek != null && wPeek <= last ? wPeek : null;
         const pm = pk != null && pk > 0 ? moveOf(t.tot.slice(0, pk + 1), t.ok.slice(0, pk + 1), t.pair(pk)?.tot) : null;
         const pgap = pk != null && pk > 0 && (!t.ok[pk] || !t.ok[pk - 1]);
-        const run = (n: number, up: boolean) => (Math.abs(n) >= 2 ? `（${Math.abs(n)}${U}続けて${up ? '伸びている' : '下がっている'}）` : '');
+        // 「続けて」の文は3回以上のときだけ（五分五分でも2回続くのは4回に1回。偶然でよく出る大きさは文にしない。docs の「数と文の決まり」）
+        const run = (n: number, up: boolean) => (Math.abs(n) >= RUN_MIN ? `（${Math.abs(n)}${U}続けて${up ? '伸びている' : '下がっている'}）` : '');
         return (
           <>
             <section className="ch gb">

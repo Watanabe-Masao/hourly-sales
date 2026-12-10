@@ -8,6 +8,7 @@ import { BANDS, bandOf, cmpLines, SORT_LABEL, type Band, type CmpLine, type CmpS
 
 const MAX = 30;
 import { cmpVal, type Cell } from '../lib/agg';
+import { SMALL_QTY, SMALL_SHARE } from '../lib/claims';
 import { money, fmtQty } from '../lib/fmt';
 
 export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDrill }: {
@@ -23,8 +24,8 @@ export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDri
   // 並べ方：伸びた額（トップ）・落ちた額（ワースト）・伸び率・落ち率。順位を付けて上から MAX 件（もっと見るで増やす）
   const [sort, setSort] = useState<CmpSort>('up');
   const [more, setMore] = useState(1);
-  const lines = cmpLines(cur, base, v.metric, sort);
-  const both = lines.filter((x) => !x.only), onlyA = lines.filter((x) => x.only === 'a'), onlyB = lines.filter((x) => x.only === 'b');
+  const lines = cmpLines(cur, base, v.metric, sort, [curTot, baseTot]);
+  const both = lines.filter((x) => !x.only), nSmall = both.filter((x) => x.small).length, onlyA = lines.filter((x) => x.only === 'a'), onlyB = lines.filter((x) => x.only === 'b');
   const count = (k: Band) => both.filter((x) => x.band === k).length;
   const all = band ? both.filter((x) => x.band === band) : both;
   const shown = all.slice(0, MAX * more);
@@ -41,7 +42,7 @@ export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDri
       <li key={x.id} className={'cl' + (on ? ' on' : '')}>
         <button className="clr" aria-expanded={on} onClick={() => setOpen(on ? null : x.id)}>
           {n != null && <span className="clrk">{n + 1}</span>}
-          <span className={'clb b-' + (x.band ?? 'na')} aria-label={x.band ? BANDS.find((b) => b.k === x.band)!.label : '対比なし'}>{x.only ? '' : mark(x.band)}</span>
+          <span className={'clb b-' + (x.band ?? 'na')} aria-label={x.small ? '少なくて決められない' : x.band ? BANDS.find((b) => b.k === x.band)!.label : '対比なし'}>{x.only ? '' : x.small ? '—' : mark(x.band)}</span>
           <span className="cln">{name(x.id)}<small>{x.only === 'a' ? `${fmt(x.v.cur.v)}（Bは記録なし）` : x.only === 'b' ? `Bは ${fmt(x.v.base.v)}（Aは記録なし）` : `${fmt(x.v.base.v)} → ${fmt(x.v.cur.v)}`}</small></span>
           {!x.only && <span className="cld"><b className={d == null ? '' : d > 0 ? 'up' : d < 0 ? 'dn' : ''}>{d == null ? '—' : `${sg(d)}${fmt(Math.abs(d))}`}</b><small>{rt(r)}</small></span>}
         </button>
@@ -73,6 +74,7 @@ export function CmpList({ cur, base, curTot, baseTot, level, aName, bName, onDri
         </div></div>
       ); })()}
       {/* 対比の5段階の件数。押すとその段階だけ（もう一度押すと全部） */}
+      {nSmall > 0 && <p className="mut clsm">— ＝少なくて決められない {nSmall}件（どちらかで{SMALL_QTY}点未満か、全体の{SMALL_SHARE * 100}%未満）。段階に数えず、率の並びでは最後</p>}
       <div className="clbs" role="group" aria-label="対比の段階で絞る">
         {BANDS.map((b) => (
           <button key={b.k} aria-pressed={band === b.k} disabled={!count(b.k)} onClick={() => setBand(band === b.k ? null : b.k)}>

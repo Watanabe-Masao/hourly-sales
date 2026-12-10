@@ -89,11 +89,11 @@ export function lastSideSql(ds: Dataset, v: View, sd: number[]): string {
       SELECT ${LCOL[rowLevel(v)]} AS id, store * ${SD} + d AS sd, h, sum(q) AS q FROM facts WHERE ${w.join(' AND ')} AND NOT ${exFlag(effectiveEx(ds, v))} GROUP BY 1, 2, 3
     ) GROUP BY 1, 2`;
 }
-/** 行ごとの最終販売（店×日の中央値。表の最終販売と同じ lastOf） */
-export function lastByRow(rows: { id: unknown; sd: unknown; h: unknown }[]): Map<number, number> {
+/** 行ごとの最終販売（店×日の中央値。表の最終販売と同じ lastOf）と、使った店×日の数 */
+export function lastByRow(rows: { id: unknown; sd: unknown; h: unknown }[]): Map<number, { h: number; n: number }> {
   const by = new Map<number, Map<number, number>>();
   for (const r of rows) { if (r.h == null) continue; const id = Number(r.id); let m = by.get(id); if (!m) by.set(id, (m = new Map())); m.set(Number(r.sd), Number(r.h)); }
-  const out = new Map<number, number>();
-  for (const [id, m] of by) { const x = lastOf(m); if (x != null) out.set(id, x); }
+  const out = new Map<number, { h: number; n: number }>();
+  for (const [id, m] of by) { const x = lastOf(m); if (x != null) out.set(id, { h: x, n: m.size }); }
   return out;
 }

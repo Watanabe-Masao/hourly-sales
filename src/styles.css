@@ -1052,3 +1052,4 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .tr2 .scopex { flex: none; }
 .clbon { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--co) 12%, var(--zone)); font-size: 13px; }
 .clbon .link { border: 0; background: none; color: var(--link); min-height: 32px; font-weight: 700; }
+.clsm { margin: 0; font-size: 11px; }
