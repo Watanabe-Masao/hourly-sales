@@ -1061,8 +1061,8 @@ tr.cmpr td, tr.cmpr th { background: color-mix(in srgb, var(--co) 6%, var(--bg))
 .shl { list-style: none; margin: 0; padding: 0; }
 .shl li { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 5.2em; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .shn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shb { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
-.shb i { display: block; height: 12px; border-radius: 2px; background: var(--co); }
+.shl .bar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+.shl .bar i { display: block; height: 12px; border-radius: 2px; background: var(--co); }
 .sht { display: grid; justify-items: end; font-weight: 700; color: var(--link); font-size: 12px; }
 .sht.na { color: var(--mut); font-weight: 400; }
 .sht small { font-size: 10px; color: var(--mut); font-weight: 400; }
