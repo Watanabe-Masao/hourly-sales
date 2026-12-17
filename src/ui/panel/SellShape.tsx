@@ -22,7 +22,7 @@ export function SellShape({ sc, cond, kids, level }: { sc: Scope; cond: Cond; ki
           return (
             <li key={k.id}>
               <span className="shn">{k.name}</span>
-              <span className="shb" aria-hidden="true">{sc.hours.map((h, i) => <i key={h} style={{ opacity: x ? 0.12 + 0.88 * x.hourShare[i] : 0.12 }} />)}</span>
+              <span className="bar" aria-hidden="true">{sc.hours.map((h, i) => <i key={h} style={{ opacity: x ? 0.12 + 0.88 * x.hourShare[i] : 0.12 }} />)}</span>
               <span className={'sht' + (x?.shape ? '' : ' na')}>{x?.shape ? SHAPE_LABEL[x.shape] : '—'}<small>{x ? `${x.days}日` : '0日'}</small></span>
             </li>
           );

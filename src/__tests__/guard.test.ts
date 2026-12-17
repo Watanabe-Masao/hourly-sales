@@ -87,3 +87,22 @@ describe('画面は指標を自分で計算しない', () => {
     expect(bad).toEqual([]);
   });
 });
+
+// CSS01：クラス名は styles.css の中で1つの名前空間。別の部品が同じ名前を裸で（.名前 { … }）書くと、
+// 後から書いた方が先の部品にも効いてしまう（#94 の売れ方の型の .shb が、シートの中身の .shb を横並びにした）
+describe('CSS のクラス名がぶつからない（CSS01）', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '');
+  it('同じクラスを裸で2回以上書くのは、そのクラスを使う画面ファイルが1つのとき（同じ部品の後書き）だけ', () => {
+    const at = new Map<string, number>();
+    for (const m of css.matchAll(/([^{}]+)\{[^{}]*\}/g))
+      for (const sel of m[1].split(',').map((x) => x.trim())) if (/^\.[\w-]+$/.test(sel)) at.set(sel.slice(1), (at.get(sel.slice(1)) ?? 0) + 1);
+    const bad: string[] = [];
+    for (const [c, n] of at) {
+      if (n < 2) continue;
+      const re = new RegExp(`className=[^>]*['"{ \`]${c}(?![\\w-])`);
+      const users = all.filter(({ s }) => re.test(s)).map(({ p }) => p);
+      if (users.length > 1) bad.push(`.${c}（${n}回・${users.join(', ')}）`);
+    }
+    expect(bad).toEqual([]);
+  });
+});
